@@ -1,14 +1,17 @@
-pub trait IncludeMigrations {
-    fn include_cala_migrations(&mut self) -> &Self;
-}
+use es_entity::errlanes::ResultExt;
+use sqlx::PgPool;
 
-impl IncludeMigrations for sqlx::migrate::Migrator {
-    fn include_cala_migrations(&mut self) -> &Self {
-        let mut new_migrations = self.migrations.to_vec();
-        new_migrations.extend_from_slice(&sqlx::migrate!().migrations);
+use crate::error::{CalaFault, Migrate};
+use crate::outbox::CalaMailboxTables;
 
-        self.migrations = std::borrow::Cow::Owned(new_migrations);
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
-        self
-    }
+pub async fn run(pool: &PgPool) -> Result<(), CalaFault> {
+    MIGRATOR.run(pool).await.classify::<Migrate>()?;
+    obix::migrate::migrator::<CalaMailboxTables>()
+        .run(pool)
+        .await
+        .classify::<Migrate>()?;
+    job::MIGRATOR.run(pool).await.classify::<Migrate>()?;
+    Ok(())
 }
