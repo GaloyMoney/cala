@@ -1473,7 +1473,7 @@ dependencies = [
 [[package]]
 name = "job"
 version = "0.21.1-dev"
-source = "git+https://github.com/GaloyMoney/job?branch=sqlx-09#b4824976f705c335f2971b32f6d53680424fe7fd"
+source = "git+https://github.com/GaloyMoney/job?branch=sqlx-09#e5530ebfcffbb9e3c3ebaf10f719e965521c05f5"
 dependencies = [
  "async-trait",
  "bon",
@@ -1633,8 +1633,8 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.21.1-dev"
-source = "git+https://github.com/GaloyMoney/obix?branch=sqlx-09#ec33e5e361f83ea43d8eb69e02cdb700810938fe"
+version = "0.21.2-dev"
+source = "git+https://github.com/GaloyMoney/obix?branch=sqlx-09#801444e6a9ee7fde53a63b7924e8d6a1e29ea460"
 dependencies = [
  "async-trait",
  "bon",
@@ -1654,8 +1654,8 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.21.1-dev"
-source = "git+https://github.com/GaloyMoney/obix?branch=sqlx-09#ec33e5e361f83ea43d8eb69e02cdb700810938fe"
+version = "0.21.2-dev"
+source = "git+https://github.com/GaloyMoney/obix?branch=sqlx-09#801444e6a9ee7fde53a63b7924e8d6a1e29ea460"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
