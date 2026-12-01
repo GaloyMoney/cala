@@ -1,0 +1,14 @@
+[package]
+name = "money-creusot"
+version = "0.37.1-dev"
+edition = "2024"
+publish = false
+
+[dependencies]
+creusot-std = "0.15.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
+
+# Keep this crate out of the main workspace.
+[workspace]
