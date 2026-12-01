@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_Amount_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_clone_PhantomData_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_clone_PositiveAmount_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_clone_u128": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

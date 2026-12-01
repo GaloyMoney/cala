@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_set_MINOR_EXPONENT": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_set_MINOR_EXPONENT'0": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_vc_lemma_exponents": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

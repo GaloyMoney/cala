@@ -200,10 +200,98 @@ Verification runs in `nix develop .#creusot` (Rust `nightly-2026-08-03`).
 | B5 | 7 crates; **`cargo deny` fails on licences** | With `creusot-std = { version = "0.15.0", default-features = false }` (see B7): `money-creusot`, `creusot-std`, and the build-time-only proc-macro chain `creusot-std-proc`, `syn`, `quote`, `proc-macro2`, `unicode-ident`. With default features it is 12, adding `pearlite-syn`, `uuid`, `getrandom`, `cfg-if`, `libc`. `cargo audit`: no advisories. `cargo deny check` with the repo's `deny.toml`: advisories, bans and sources ok; **licenses FAILED: `creusot-std` and `creusot-std-proc` are `LGPL-2.1-or-later`, which `deny.toml` does not allow.** (`money-creusot` itself was unlicensed; I gave it `cala-money`'s `Apache-2.0`.) Shipping the annotated file as the production crate means accepting an LGPL dependency, though only its macros contribute to the stable build; that is a policy decision, not made here |
 | B6 | no | Certificates in `why3find.proofs/` are keyed by goal name (`vc_checked_add`), not by source position. Regenerated certificates, then split `checked_add` over 7 lines with two blank lines (every later span moves) and ran `cargo creusot --replay`: proved 22. Ran `cargo fmt` and replayed again: proved 22. A formatting-only commit does not break a CI `--replay`. The one source of churn is that a full (non-replay) run rewrites the `time` field in certificates, e.g. `0.006` → `0.005`, so CI should run `--replay`, not a full prove |
 | B7 | pass | `#![no_std]` in `lib.rs`: B1–B4 and `make verify-creusot` pass. With `default-features = false` on `creusot-std` (its default `std` feature turned off), both modes still pass, so the whole dependency tree is `no_std` |
-| B8 | per-function only | `_creusot_erasure/` holds binary blobs of THIR bodies that dependencies export for the cross-crate `#[erasure(path::to::f)]` check (guide `erasure.md`, `cargo-creusot/src/main.rs`). `#[erasure(f)]` checks that one annotated function equals another named function after removing ghost code and contracts, modulo A-normal form. There is no built-in check that a whole crate equals an unannotated copy; it would take one `#[erasure(cala_money::raw::f)]` per function, a dependency on the reference crate, and two builds |
+| B8 | per-function only | `_creusot_erasure/` holds binary blobs of function bodies (rustc's typed HIR) that dependencies export for the cross-crate `#[erasure(path::to::f)]` check (guide `erasure.md`, `cargo-creusot/src/main.rs`). `#[erasure(f)]` checks that one annotated function equals another named function after removing ghost code and contracts, modulo A-normal form. There is no built-in check that a whole crate equals an unannotated copy; it would take one `#[erasure(cala_money::raw::f)]` per function, a dependency on the reference crate, and two builds |
 | B9 | same source, different compilers | `creusot-std` 0.15.0 declares no `rust-version`; it is edition 2024 (so Rust ≥ 1.85). Its manifest says the `nightly` feature "must be disabled to build with stable Rust" (it is off by default). Creusot itself is pinned to `nightly-2026-08-03` (`rust-toolchain` in the Creusot repo). The same `raw.rs`, with no `cfg` switches, builds on stable 1.100.0 and verifies on the nightly. `cargo creusot` swaps in its own copy of `creusot-std` from the nix store (a cargo patch). Side effect: the two modes rewrite `Cargo.lock` differently. `cargo creusot` drops the crates.io `source`/`checksum` lines of `creusot-std` and `creusot-std-proc`, and stable cargo adds them back, so every switch between modes dirties the lockfile. The committed lockfile is the stable one; CI would need `--locked` on the stable side only, or a `git checkout Cargo.lock` after verifying |
 
 Code changes for part B, in `verification/money-creusot` only: the B2 test
 module, the three harness rewrites under B3, `#![no_std]`, `default-features =
 false`, `license = "Apache-2.0"`, and the `check-creusot-stable` make target.
 No `#[trusted]`, `#[requires]` or bound was added.
+
+### Part C: composition across crates and through generic types
+
+`verification/creusot-compose/` is one Cargo workspace with two members:
+`compose-amount` (level 2, depends on `money-creusot`) and `compose-facility`
+(level 3, depends on `compose-amount` only). `cargo creusot` handled the
+workspace without changes, so the fallback to two standalone crates was not
+needed. `make -C verification verify-creusot-compose`: **Proved (89 files)**.
+Both crates also pass B1–B4 on stable (`check-creusot-stable`: 6 + 2 unit tests).
+
+All four mutations were caught, each in the crate the handoff predicted. M1 also
+broke level 1 itself, which the handoff did not expect (see the table).
+
+| Id | Result | Note |
+|---|---|---|
+| C1 | proved | `checked_add` / `checked_sub` on `Amount<C, SUB>`: exact sum / difference of `value()`, `None` exactly when out of range. Written with `.map(Self::from_units)` as in the reference |
+| C2 | proved | 10 macro-generated `WidenInto` impls (`SUB` 0..=3): `Ok(t)` gives `t.value() == self.value() * pow10_spec(B - A)`, `Err` exactly on overflow |
+| C3 | proved | 6 macro-generated `NarrowInto` impls: `q * 10^(A-B) + r == self` and `r < 10^(A-B)`; `narrow_exact` likewise |
+| C4 | proved | `narrow_pair` now has `#[requires(k@ <= 12)]` (private helper) and `proof_assert!(false)` in the `None` arm, which Creusot proves unreachable. The arm keeps its fallback value so the erased code is unchanged |
+| C5 | proved | `mul_ratio(num: u64, den: u64, rounding)`: floor or ceiling of `value * num / den` (`ratio_spec`); `None` exactly when `den == 0`, `units > u64::MAX`, or the result exceeds `u64::MAX`. Uses `Option::map` with a closure; no closure annotations needed |
+| C6 | proved | `AnyAmount { units, currency: CurrencyCode }`: `None` exactly when currencies differ or the sum overflows; the result keeps the currency. `currency != other.currency` works with `#[derive(PartialEq, DeepModel)]` on the enum |
+| C7 | proved | `PositiveAmount<C, SUB>` with `impl Invariant` (`value() > 0`) and a constructor returning `Option`. Level 3 `one_less(p)` proves its `None` arm unreachable from the invariant alone |
+| G1 | yes | `Amount<C: StaticCurrency, const SUB: u8 = 0>`, a const generic with a default, is accepted; `Amount<Usd>` means `Amount<Usd, 0>` in specs too |
+| G2 | yes | `#[logic(open)] fn exponent() -> Int { C::MINOR_EXPONENT@ + SUB@ }` is accepted, and the lemma `Amount::<Usd, 3>::exponent() == 5`, `Amount::<Btc>::exponent() == 8` is proved: the trait constant's value is visible to the provers |
+| G3 | yes, poorly named | The generated impls verify. They are named by position, not by pair: `impl_WidenInto_for_Amount_C`, `…_C_0` … `…_C_8` in `verif/` and `why3find.proofs/`. A failure prints the macro's source line and the goal `vc_widen_into_Amount_C`, identical for every pair (M3 printed the same line 10 times). To find the failing pair you open the `.coma` file named in the path |
+| G4 | yes, with a helper trait | The contract can be written once on `WidenInto::widen_into`, but only after adding a helper trait `Precision` (logic `value_of()`, `sub_of()`) as a bound, `trait WidenInto<T: Precision>: Precision`. A generic level 3 function, `to_millisats<A: WidenInto<Amount<Btc, 3>>>`, is proved from the trait contract alone. **Impls do not inherit it**: an impl method without a contract counts as `ensures(true)` and fails the refinement goal, so every impl still restates the contract (in the macro), and Creusot proves each one refines the trait's |
+| G5 | once per impl, generic in `C` and `SUB` | Inherent methods (`checked_add`, `mul_ratio`, …) are proved once for all `C` and `SUB`; level 3's uses at `Usd`/`Btc` do not re-prove them. Each macro-generated impl is proved once for all `C` (7 leaf goals plus a 1-goal refinement for each `WidenInto` impl). In total 288 leaf goals in 89 files (level 2: 220 in 79, level 3: 68 in 10) |
+| G6 | yes | `units` is private and `value()` is a plain `#[logic]` (opaque outside its module). In level 3's generated Why3, `value_Usd` is an abstract function with only the axiom `0 <= value_Usd self <= u128::MAX`; every level 3 proof goes through level 2's contracts |
+| D1 | proved | `total_due`, also with the exact `None` condition |
+| D2 | proved | `interest_for_period` via `mul_ratio(rate_bps * days, 3_650_000, Up)`: `Some(i)` gives `i.value() == interest_spec(p, rate, days)`; `None` exactly when the principal or the interest exceeds `u64::MAX` |
+| D3 | proved | `lemma_daily_accrual` over `Int`, after splitting `x = q * d + m` and the cases `m == 0` / `m > 0` with 11 `proof_assert!`s |
+| D4 | proved, `for` loop and `?` | `for x in xs { total = total.checked_add(*x)?; }`, contract with both `Some` (exact sum) and `None` (sum exceeds `u128::MAX`). About 30 minutes and three attempts. Compared with the index loop of `raw::totals` it needs no index variable or explicit bounds invariant (the `produced` ghost sequence replaces them), but it needed 3 `proof_assert!`s in the body (the element is `xs@[produced.len() - 1]`, a prefix identity, and a monotonicity lemma), and the start value had to be `Amount::from_units(0)`, not `Amount::ZERO` (see below). Creusot handled `?` on `Option` with no annotation |
+| D5 | proved | `sats_to_msats` via `widen_into`: `m.value() == a.value() * 1000`; `pow10_spec(3)` from level 1 unfolds across two crate boundaries |
+| D6 | pass | `amount_owed`, with no contracts, calls `interest_for_period` and `total_due` with `?`. Creusot still proves its absence of panics; its unit test passes on stable |
+| M1 | caught | Without the `ensures` on `raw::checked_add`: level 2 fails in `Amount::checked_add` (`vc_checked_add_C ✘ (1/2)`) and `AnyAmount::checked_add` (`✘ (4/6)`); level 3 passes, because it uses only level 2's contracts. **Level 1 fails too** (3 files: `p2_add_sub_round_trip`, `totals`, `mul_div_64`, which call `checked_add` inside level 1); the handoff expected level 1 to pass |
+| M2 | caught | `raw::checked_sub` in `Amount::checked_add`: level 2 `vc_checked_add_C ✘ (1/2)`; level 1 passes |
+| M3 | caught | `$to - $from + 1` in the widen macro: all 10 `WidenInto` impls fail (`vc_widen_into_Amount_C ✘ (3/5)`); level 1 passes |
+| M4 | caught | `Rounding::Down` in `interest_for_period`: level 3 `vc_interest_for_period ✘ (4/5)`; levels 1 and 2 pass |
+
+What the port needed beyond contracts (all in `compose-amount`, recorded here
+because they change the shape of the reference code):
+
+- **Derives.** The `creusot-std` prelude exports its own `Clone` and `PartialEq`
+  derives, which clash with std's under a glob import; they must be named
+  explicitly. Creusot's `PartialEq` derive and std's `PartialOrd`/`Ord` derives
+  need a `DeepModel` for every field, and `creusot-std` has none for
+  `PhantomData`. So `Amount` has hand-written `DeepModel` (its `value()`),
+  `PartialEq`, `Eq`, `PartialOrd` and `Ord` (about 30 lines), and the currency
+  markers get a `DeepModel` of `()`.
+- **Dropped.** `Hash` on `Amount` and the markers, and `PartialOrd`/`Ord` on the
+  markers. A derived `Hash` does not verify, because `creusot-std` specifies no
+  hashing (the type invariant of `&mut H` cannot be shown after `u128::hash`), so
+  keeping it would need `#[trusted]`. The markers' derived `PartialOrd`/`Ord`
+  failed their refinement goals and are not needed now that `Amount`'s order is
+  hand-written.
+- **Trait signature.** `WidenInto` gained the `Precision` bounds (G4).
+- **Associated consts are opaque.** `Amount::ZERO` and `EXPONENT` can carry no
+  contract, so from another crate Creusot knows neither their value nor their
+  type invariant. Level 3 uses `Amount::from_units(0)`.
+- **Logic items need `#[cfg(creusot)]` on imports.** On stable, `#[logic]`
+  expands to nothing, so `use money_creusot::raw::{ceil_div, pow10_spec}` does
+  not resolve and the stable build fails. Imports and re-exports of logic
+  functions (and of `Precision`, whose methods are all logic) carry
+  `#[cfg(creusot)]` in both crates, as the guide recommends for Creusot-only
+  code. This qualifies B9: the money core needs no `cfg`, but any crate that
+  imports another crate's logic functions does.
+- **rustfmt** reformats a multi-line `#[ensures]` inside a `macro_rules!` arm to
+  a deeper indent on the first run and only reaches a fixed point on the second
+  (B4 caveat; cosmetic).
+
+Build mechanics:
+
+- Contracts cross the crate boundary as metadata: `cargo creusot` writes one
+  `.cmeta` file per crate under `target/creusot/debug/build/<crate>/<hash>/out/`
+  (`libmoney_creusot-….cmeta`, `libcompose_amount-….cmeta`, also for
+  `creusot-std`). Only workspace members are proved; `money-creusot` is compiled
+  for its metadata and verified separately by `make verify-creusot`.
+- Wall time for levels 2 and 3 on macOS arm64: clean (`target/`, `verif/` and
+  certificates deleted, `--no-cache`) **32 s**, of which about 20 s is compiling
+  dependencies; after a comment-only edit in level 3, only `compose-facility` is
+  re-checked by rustc, but why3find re-runs all 89 files: **7.7 s** with
+  `--no-cache`, **0.7 s** with the why3find cache. Level 1 adds 21 s clean.
+- One `why3find.proofs/` per workspace (not per crate): 89 certificate files
+  for levels 2 and 3, plus level 1's 22. A full run after removing an item
+  leaves its certificate behind (11 stale files appeared during development);
+  I deleted the directory and regenerated it. After the M1 cycle,
+  a full run re-searched three unchanged level 1 goals and recorded different
+  proof trees, another reason for CI to use `--replay` (B6).

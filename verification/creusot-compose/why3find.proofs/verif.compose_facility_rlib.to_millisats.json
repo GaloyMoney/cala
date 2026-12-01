@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_to_millisats_A": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_widen_into_A": { "prover": "alt-ergo", "time": 0.009 }
+    }
+  }
+}

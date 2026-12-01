@@ -1,0 +1,26 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_sats_to_msats": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.007 },
+              {
+                "tactic": "split_vc",
+                "children": [
+                  { "prover": "alt-ergo", "time": 0.009 },
+                  { "prover": "alt-ergo", "time": 0.014 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "vc_widen_into_Amount_Btc": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

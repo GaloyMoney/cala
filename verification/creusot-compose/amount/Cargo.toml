@@ -1,0 +1,13 @@
+[package]
+name = "compose-amount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+creusot-std.workspace = true
+money-creusot = { path = "../../money-creusot" }
+
+[lints]
+workspace = true
