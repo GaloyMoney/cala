@@ -50,5 +50,9 @@ operations or with inequalities that cannot overflow. Reduced coverage (see
 - P4: one harness per concrete `k` in `0..=38`; the operand of `narrow` is at most
   `u32::MAX`, the operand of `widen` at most `u8::MAX`.
 - P6: slices of at most 4 entries.
-- P7: operands of at most 16 and 32 bits.
-- P1 is covered on fully symbolic inputs (slices up to 4 entries).
+- P7: operands of at most 15 (4 bits). The `full-width` feature adds 8-bit and
+  64-bit P7 harnesses (8-bit floor/ceiling pass; the rest time out).
+- P1 is covered on fully symbolic inputs (slices up to 4 entries) for the P1–P7
+  functions. The P8 functions (`mul_wide`, `div_wide`, `mul_div`) are only
+  exercised by the `p8` feature (`make -C verification verify-kani-p8`), whose
+  fully symbolic no-panic harness times out.

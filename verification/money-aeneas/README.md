@@ -9,6 +9,7 @@ the generated definitions. The Rust is not annotated.
 - `src/lib.rs`: also holds `checked_add_std`, experiment X1.
 - `lean/MoneyAeneas/MoneyAeneas.lean`: **generated**, committed. Do not edit.
 - `lean/Proofs/Raw.lean`: the proofs (P1–P7, X1).
+- `lean/Proofs/P8.lean`: the P8 stretch (`mul_wide`, `div_wide`, `mul_div`).
 - `lean/Proofs/Axioms.lean`: prints the axioms each main theorem depends on.
 
 ## Install
@@ -45,7 +46,7 @@ make -C verification aeneas-build          # lake build: checks every proof
 Expected end of output:
 
 ```
-Build completed successfully (3618 jobs).
+Build completed successfully (3626 jobs).
 ```
 
 and, from `Proofs/Axioms.lean`, every theorem depends only on

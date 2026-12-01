@@ -350,7 +350,7 @@ theorem totals_loop_spec (entries : Slice raw.RawEntry) (debits credits : Std.U1
           refine ⟨⟨by scalar_tac, ?_, ?_⟩, by scalar_tac⟩
           · rw [j1_post, h1, hd]; simp
           · rw [j1_post, h2, hs, hc]
-    · rename_i hge
+    · rename_i hgeq
       have hj' : j.val = entries.val.length := by scalar_tac
       simp only [WP.spec_ok, totalsPost]
       rw [hj', List.take_length] at hd hc
@@ -436,9 +436,9 @@ theorem sum_lt_two_mul_mod_zero (s d : Nat) (hlt : s < 2 * d) (hmod : s % d = 0)
     rw [Nat.mod_eq_of_lt h] at hmod
     exact hmod
   · right
-    have hge : d ≤ s := Nat.le_of_not_lt h
+    have hgeq : d ≤ s := Nat.le_of_not_lt h
     have hsub : s - d < d := by omega
-    have h1 : s % d = (s - d) % d := Nat.mod_eq_sub_mod hge
+    have h1 : s % d = (s - d) % d := Nat.mod_eq_sub_mod hgeq
     rw [h1, Nat.mod_eq_of_lt hsub] at hmod
     omega
 

@@ -249,7 +249,7 @@ theorem div_wide_loop_spec (high low den rem quot : Std.U128) (i : Std.U32)
           refine ⟨⟨by scalar_tac, by scalar_tac, ?_, ?_⟩, by scalar_tac⟩
           · rw [j1_post, hquot1, hpj]; omega
           · rw [j1_post, hquot1, hq0, hpow, hts]; omega
-    · rename_i hge
+    · rename_i hgeq
       have hj' : j.val = 128 := by scalar_tac
       simp only [topBits, hj', Nat.sub_self, pow_zero, Nat.div_one] at he
       exact (WP.spec_ok _).mpr ⟨hr, he⟩
@@ -312,10 +312,10 @@ theorem mul_div_spec (v n den : Std.U128) (rounding : raw.Rounding) :
     · -- The quotient does not fit: v * n / den ≥ 2^128.
       have hnd : den.val ≤ high.val := by omega
       have hmul : den.val * 2 ^ 128 ≤ high.val * 2 ^ 128 := Nat.mul_le_mul_right _ hnd
-      have hge : den.val * 2 ^ 128 ≤ v.val * n.val := by
+      have hgeq : den.val * 2 ^ 128 ≤ v.val * n.val := by
         rw [← hl_post]; exact Nat.le_add_right_of_le hmul
       have hbig : 2 ^ 128 ≤ v.val * n.val / den.val :=
-        (Nat.le_div_iff_mul_le hden).mpr (by rw [Nat.mul_comm]; exact hge)
+        (Nat.le_div_iff_mul_le hden).mpr (by rw [Nat.mul_comm]; exact hgeq)
       have hceil : v.val * n.val / den.val ≤ ceilDiv (v.val * n.val) den.val := by
         unfold ceilDiv; omega
       cases rounding <;> step*
