@@ -1,6 +1,6 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": { "vc_lemma_sums_monotone": { "prover": "cvc5", "time": 0.071 } }
+    "Coma": { "vc_lemma_sums_monotone": { "prover": "cvc5", "time": 0.068 } }
   }
 }

@@ -184,6 +184,28 @@ Handoff section 13 asks three questions before Creusot is chosen. The
 recommendation above is unchanged; my view on Creusot is at the end of this
 section.
 
+- **A. 128-bit `mul_div` (P8): yes.** `mul_wide`, `div_wide` and `mul_div`
+  (plus split conservation) are proved for all inputs on rung 2 of the ladder:
+  bridging lemmas about `&`, `|`, `<<`, `>>`, each proved by Creusot in
+  `#[bitwise_proof]` mode. Nothing is `#[trusted]`, and the executable code is
+  identical to `cala-money/src/raw.rs`.
+- **B. Stable toolchain: yes, with caveats.** The annotated crate builds, tests,
+  lints and formats on Rust 1.100.0 and is `no_std`. Caveats: `creusot-std` is
+  LGPL-2.1-or-later and fails the repo's `cargo deny` licence policy; loop
+  invariants need an enclosing contract to compile on stable; erased ghost code
+  leaves unused-variable lints that need small rewrites; the two modes rewrite
+  `Cargo.lock` differently.
+- **C. Composition: yes, with caveats.** Three crate levels verify with proofs
+  resting only on the exported contracts (`value()` is opaque to level 3), all
+  four mutations are caught, and the proofs are generic in `C` and `SUB`.
+  Caveats: std derives on `Amount` must be hand-written (no `PhantomData` specs),
+  `Hash` cannot be verified, trait contracts need a helper trait and are not
+  inherited by impls, associated consts are opaque, and imports of logic items
+  need `#[cfg(creusot)]`.
+
+Each part has its own table below (B1–B9, C1–C7 / G1–G6 / D1–D6 / M1–M4, and
+the three part A functions).
+
 ### Part B: the annotated crate on the stable toolchain
 
 Commands run from the repository root in the default dev shell
@@ -226,7 +248,7 @@ broke level 1 itself, which the handoff did not expect (see the table).
 | C2 | proved | 10 macro-generated `WidenInto` impls (`SUB` 0..=3): `Ok(t)` gives `t.value() == self.value() * pow10_spec(B - A)`, `Err` exactly on overflow |
 | C3 | proved | 6 macro-generated `NarrowInto` impls: `q * 10^(A-B) + r == self` and `r < 10^(A-B)`; `narrow_exact` likewise |
 | C4 | proved | `narrow_pair` now has `#[requires(k@ <= 12)]` (private helper) and `proof_assert!(false)` in the `None` arm, which Creusot proves unreachable. The arm keeps its fallback value so the erased code is unchanged |
-| C5 | proved | `mul_ratio(num: u64, den: u64, rounding)`: floor or ceiling of `value * num / den` (`ratio_spec`); `None` exactly when `den == 0`, `units > u64::MAX`, or the result exceeds `u64::MAX`. Uses `Option::map` with a closure; no closure annotations needed |
+| C5 | proved | `mul_ratio(num: u64, den: u64, rounding)`: floor or ceiling of `value * num / den` (`ratio_spec`). First proved on `raw::mul_div_64` (`None` exactly when `den == 0`, `units > u64::MAX`, or the result exceeds `u64::MAX`; written with `Option::map` and a closure, no closure annotations needed). After part A it delegates to `raw::mul_div`, and `None` is exactly `den == 0` or the result exceeds `u128::MAX` |
 | C6 | proved | `AnyAmount { units, currency: CurrencyCode }`: `None` exactly when currencies differ or the sum overflows; the result keeps the currency. `currency != other.currency` works with `#[derive(PartialEq, DeepModel)]` on the enum |
 | C7 | proved | `PositiveAmount<C, SUB>` with `impl Invariant` (`value() > 0`) and a constructor returning `Option`. Level 3 `one_less(p)` proves its `None` arm unreachable from the invariant alone |
 | G1 | yes | `Amount<C: StaticCurrency, const SUB: u8 = 0>`, a const generic with a default, is accepted; `Amount<Usd>` means `Amount<Usd, 0>` in specs too |
@@ -236,7 +258,7 @@ broke level 1 itself, which the handoff did not expect (see the table).
 | G5 | once per impl, generic in `C` and `SUB` | Inherent methods (`checked_add`, `mul_ratio`, …) are proved once for all `C` and `SUB`; level 3's uses at `Usd`/`Btc` do not re-prove them. Each macro-generated impl is proved once for all `C` (7 leaf goals plus a 1-goal refinement for each `WidenInto` impl). In total 288 leaf goals in 89 files (level 2: 220 in 79, level 3: 68 in 10) |
 | G6 | yes | `units` is private and `value()` is a plain `#[logic]` (opaque outside its module). In level 3's generated Why3, `value_Usd` is an abstract function with only the axiom `0 <= value_Usd self <= u128::MAX`; every level 3 proof goes through level 2's contracts |
 | D1 | proved | `total_due`, also with the exact `None` condition |
-| D2 | proved | `interest_for_period` via `mul_ratio(rate_bps * days, 3_650_000, Up)`: `Some(i)` gives `i.value() == interest_spec(p, rate, days)`; `None` exactly when the principal or the interest exceeds `u64::MAX` |
+| D2 | proved | `interest_for_period` via `mul_ratio(rate_bps * days, 3_650_000, Up)`: `Some(i)` gives `i.value() == interest_spec(p, rate, days)`; `None` exactly when the interest exceeds `u128::MAX` (with the `mul_div_64` version: when the principal or the interest exceeded `u64::MAX`) |
 | D3 | proved | `lemma_daily_accrual` over `Int`, after splitting `x = q * d + m` and the cases `m == 0` / `m > 0` with 11 `proof_assert!`s |
 | D4 | proved, `for` loop and `?` | `for x in xs { total = total.checked_add(*x)?; }`, contract with both `Some` (exact sum) and `None` (sum exceeds `u128::MAX`). About 30 minutes and three attempts. Compared with the index loop of `raw::totals` it needs no index variable or explicit bounds invariant (the `produced` ghost sequence replaces them), but it needed 3 `proof_assert!`s in the body (the element is `xs@[produced.len() - 1]`, a prefix identity, and a monotonicity lemma), and the start value had to be `Amount::from_units(0)`, not `Amount::ZERO` (see below). Creusot handled `?` on `Option` with no annotation |
 | D5 | proved | `sats_to_msats` via `widen_into`: `m.value() == a.value() * 1000`; `pow10_spec(3)` from level 1 unfolds across two crate boundaries |
@@ -244,7 +266,7 @@ broke level 1 itself, which the handoff did not expect (see the table).
 | M1 | caught | Without the `ensures` on `raw::checked_add`: level 2 fails in `Amount::checked_add` (`vc_checked_add_C ✘ (1/2)`) and `AnyAmount::checked_add` (`✘ (4/6)`); level 3 passes, because it uses only level 2's contracts. **Level 1 fails too** (3 files: `p2_add_sub_round_trip`, `totals`, `mul_div_64`, which call `checked_add` inside level 1); the handoff expected level 1 to pass |
 | M2 | caught | `raw::checked_sub` in `Amount::checked_add`: level 2 `vc_checked_add_C ✘ (1/2)`; level 1 passes |
 | M3 | caught | `$to - $from + 1` in the widen macro: all 10 `WidenInto` impls fail (`vc_widen_into_Amount_C ✘ (3/5)`); level 1 passes |
-| M4 | caught | `Rounding::Down` in `interest_for_period`: level 3 `vc_interest_for_period ✘ (4/5)`; levels 1 and 2 pass |
+| M4 | caught | `Rounding::Down` in `interest_for_period`: level 3 `vc_interest_for_period ✘ (4/5)`; levels 1 and 2 pass. Re-run after the switch to `mul_div`: same result |
 
 What the port needed beyond contracts (all in `compose-amount`, recorded here
 because they change the shape of the reference code):
@@ -288,10 +310,105 @@ Build mechanics:
   certificates deleted, `--no-cache`) **32 s**, of which about 20 s is compiling
   dependencies; after a comment-only edit in level 3, only `compose-facility` is
   re-checked by rustc, but why3find re-runs all 89 files: **7.7 s** with
-  `--no-cache`, **0.7 s** with the why3find cache. Level 1 adds 21 s clean.
+  `--no-cache`, **0.7 s** with the why3find cache. Level 1 adds 21 s clean
+  before part A, 33 s after.
 - One `why3find.proofs/` per workspace (not per crate): 89 certificate files
   for levels 2 and 3, plus level 1's 22. A full run after removing an item
   leaves its certificate behind (11 stale files appeared during development);
   I deleted the directory and regenerated it. After the M1 cycle,
   a full run re-searched three unchanged level 1 goals and recorded different
   proof trees, another reason for CI to use `--replay` (B6).
+
+### Part A: the 128-bit `mul_div` (P8)
+
+`LOW_64`, `TOP_BIT`, `mul_wide`, `div_wide` and `mul_div` are copied into
+`money-creusot/src/raw.rs`. Executable code is identical to the reference:
+with ghost lines (`proof_assert!`, `snapshot!`) and contracts stripped, the
+three functions diff clean against `cala-money/src/raw.rs`. The five P8 unit
+tests were copied too (14 tests in the crate, all pass on stable).
+
+**How Creusot 0.15 models bit operations** (found before writing proofs): in
+normal (integer) mode, `&`, `|`, `<<` and `>>` on `u128` translate to
+`UInt128.bw_and`, `bw_or`, `shl` and `shr`, which the Why3 prelude
+(`creusot/int.coma`, module `UInt128`) declares as **uninterpreted functions**,
+with no axioms. Rung 1 therefore cannot work in principle. The attribute
+`#[bitwise_proof]` exists (the handoff's guess was right) and switches a
+function to module `UInt128BW`, where `u128` is Why3's `BV128` and the
+operations are real bit-vector operations. The guide does not document it;
+`creusot-std`'s `lib.rs` and Creusot's own tests (`tests/should_succeed/bitvectors/`)
+do.
+
+**Rung reached: 2 (bridging lemmas, proved).** Trusted items: **none**.
+
+| Function | Result | Note |
+|---|---|---|
+| `mul_wide` | proved (rung 2) | Contract `result.0@ * 2^128 + result.1@ == a@ * b@`. Rung 1 left 10 of 17 goals open. Uses `lemma_split_64` (`x == (x >> 64) * 2^64 + (x & LOW_64)`, both parts `<= LOW_64`) and `lemma_join_64` (`lo \| (hi << 64) == lo + hi * 2^64` for 64-bit `lo`, `hi`), both `#[bitwise_proof]`, plus `lemma_wide_identity` over `Int` (Lean's `wide_identity`, proved by the SMT solvers directly) and 5 `proof_assert!`s |
+| `div_wide` | proved (rung 2) | The handoff's contract. Loop invariant from the Lean proof, with the top bits of `low` kept as the `u128` value `low >> (128 - i)` instead of `low / 2^(128-i)` over `Int`: `quot * den + rem == high * 2^i + (low >> (128 - i))`, `rem < den`, `quot < 2^i`, `i <= 128`. Bit-vector lemmas: `lemma_shift_step` (one more bit of `low`), `lemma_shift_ends` (`low >> 128 == 0`, `low >> 0 == low`), `lemma_shift_in` (the `rem` update, with and without carry), `lemma_shift_quot` (the `quot` update and `\|= 1`). Integer lemmas: `pow2(127)`, `pow2(128)` as literals (CVC5 unfolds the recursive definition, 0.14 s), `pow2` positive and monotone. The carry branch (`rem + (u128::MAX - den) + 1`) needed no special lemma, only the `Int` facts asserted with 3 ghost snapshots; 17 `proof_assert!`s in the loop body in total |
+| `mul_div` | proved | The handoff's contract (the `mul_div_64` contract on `u128`), proved from the contracts of `mul_wide` and `div_wide` with no annotations. `p8_split_conserves` (split conservation, as `p7_split_conserves`) also proved with no new lemma |
+
+What worked and what did not with `#[bitwise_proof]`:
+
+- Lemmas whose statement mixes bit-vectors and `Int` (`(x & LOW_64)@ == x@ % 2^64`)
+  were **not proved**: in bit-vector mode `@` becomes a bv-to-int conversion,
+  which the solvers did not handle in the time limits.
+- Lemmas stated as `u128` equalities that use only `+`, `*` and comparisons
+  besides the bit operations were proved at once. Integer mode then interprets
+  `+` and `*` on `u128` through its in-bounds axioms, which turns each equality
+  into an `Int` fact. This is the pattern to reuse.
+- The logic lemma is proved in bit-vector mode but used from integer mode, where
+  the bit operations are the uninterpreted symbols; the same statement is read
+  in both theories.
+- Matching the executable temporaries (`127 - i` computed by the program) with
+  the logic term `127u32 - i` inside a shift took explicit stepping-stone
+  assertions. That was most of the `div_wide` effort.
+
+Time: part A took about 2 hours, against the 1.5-day timebox: `mul_wide` about
+40 minutes, `div_wide` about an hour, `mul_div` none. Clean `make verify-creusot`
+(level 1, 37 files, `--no-cache`): 33 s.
+
+### Totals
+
+| | Level 1 `money-creusot` | Level 2 `compose-amount` | Level 3 `compose-facility` |
+|---|---|---|---|
+| Certificate files | 37 | 79 | 10 |
+| Leaf goals | — | 220 | 68 |
+| Clean run (`--no-cache`) | 33 s | 32 s for levels 2 and 3 together | (with level 2) |
+| Rerun after a level 3 edit | — | 7.7 s with `--no-cache`, 0.7 s cached (levels 2 and 3) | (with level 2) |
+| Spec and proof lines added in this addendum | ≈ 200 for P8 (8 lemmas, contracts, ghost code), around 57 lines of executable code; part B changes are a few lines | ≈ 190, of which ≈ 45 are hand-written `PartialEq`/`Ord`/`DeepModel` impls | ≈ 125 (D3 and D4 lemmas ≈ 55) |
+
+Line counts are approximate (counted by hand, excluding tests, including the
+doc comments on lemmas).
+
+### Corrections to handoff section 13
+
+- 13.3: the uncommitted changes were not a rustfmt reformat of `src/raw.rs` (that
+  file was clean and already formatted). They were `Cargo.lock` (stable cargo
+  adding `source`/`checksum` lines, see B9) and one certificate left at `null`
+  by my own planted-bug positive control in the spike. Both were mine.
+- 13.6 M1: level 1 does not pass when `checked_add` loses its `ensures`;
+  level 1's own callers fail.
+- 13.6 G4: impls do not inherit a trait method's contract; each impl restates it.
+- 13.7: rung 1 cannot succeed for any code using `&`, `|`, `<<`, `>>`, because
+  integer mode treats them as uninterpreted. The attribute is `#[bitwise_proof]`,
+  as guessed.
+- 13.5 B9 ("no `cfg` switches"): true for `money-creusot`, but a crate that
+  imports another crate's logic functions needs `#[cfg(creusot)]` on those
+  imports.
+- 13.6 (sketch) `#[logic] pub fn value(self) -> Int { pearlite! { self.units@ } }`
+  works as written, and plain `#[logic]` is already opaque outside its module;
+  no extra attribute was needed for G6.
+
+### My view: Creusot as the single contract-based prover
+
+**Yes, technically viable; the deciding question is the licence, not the
+proofs.** All three questions came back positive: the hardest code in the core
+(P8's bit-level long division) is proved without trusted lemmas, proofs compose
+across crates through opaque contracts and generic types, and the annotated
+file builds as an ordinary `no_std` crate on stable. The cost is friction, not a
+blocker: hand-written std trait impls around `PhantomData`, a helper trait for
+trait-level contracts, `#[cfg(creusot)]` on logic imports, `--replay` in CI
+because certificates churn, and a nightly-pinned verifier. What could still
+rule it out is B5: `creusot-std` is LGPL-2.1-or-later and fails the repo's
+`cargo deny` policy, and it would be a dependency of the production crate.
+That needs a decision on the licence (or a check that only its proc macros reach
+the built artifact) before Creusot is adopted.

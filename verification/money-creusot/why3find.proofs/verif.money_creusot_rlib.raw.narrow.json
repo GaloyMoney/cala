@@ -3,8 +3,8 @@
   "proofs": {
     "Coma": {
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_narrow": { "prover": "cvc4", "time": 0.149 },
-      "vc_pow10": { "prover": "alt-ergo", "time": 0.005 }
+      "vc_narrow": { "prover": "cvc4", "time": 0.124 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.008 }
     }
   }
 }

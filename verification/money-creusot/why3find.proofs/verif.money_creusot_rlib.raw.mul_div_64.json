@@ -4,74 +4,7 @@
     "Coma": {
       "vc_checked_add": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_mul_div_64": {
-        "tactic": "split_vc",
-        "children": [
-          { "prover": "alt-ergo", "time": 0.008 },
-          { "prover": "alt-ergo", "time": 0.009 },
-          { "prover": "alt-ergo", "time": 0.01 },
-          { "prover": "alt-ergo", "time": 0.008 },
-          { "prover": "alt-ergo", "time": 0.009 },
-          {
-            "tactic": "split_vc",
-            "children": [
-              { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.01 }
-            ]
-          },
-          { "prover": "alt-ergo", "time": 0.01 },
-          { "prover": "alt-ergo", "time": 0.007 },
-          {
-            "tactic": "split_vc",
-            "children": [
-              { "prover": "alt-ergo", "time": 0.023 },
-              {
-                "tactic": "split_vc",
-                "children": [
-                  { "prover": "alt-ergo", "time": 0.025 },
-                  {
-                    "tactic": "split_vc",
-                    "children": [
-                      { "prover": "alt-ergo", "time": 0.009 },
-                      {
-                        "tactic": "split_vc",
-                        "children": [
-                          { "prover": "alt-ergo", "time": 0.016 },
-                          { "prover": "alt-ergo", "time": 0.027 }
-                        ]
-                      }
-                    ]
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "tactic": "split_vc",
-            "children": [
-              { "prover": "alt-ergo", "time": 0.038 },
-              {
-                "tactic": "compute_specified",
-                "children": [
-                  {
-                    "tactic": "split_vc",
-                    "children": [
-                      { "prover": "alt-ergo", "time": 0.008 },
-                      {
-                        "tactic": "split_vc",
-                        "children": [
-                          { "prover": "alt-ergo", "time": 0.015 },
-                          { "prover": "alt-ergo", "time": 0.017 }
-                        ]
-                      }
-                    ]
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      }
+      "vc_mul_div_64": { "prover": "z3", "time": 0.111 }
     }
   }
 }

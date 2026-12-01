@@ -32,12 +32,11 @@ pub fn interest_spec(principal: Int, rate_bps: Int, days: Int) -> Int {
     ceil_div(principal * rate_bps * days, 3_650_000)
 }
 
-/// D2: `interest_spec` on amounts. `None` when the principal or the interest
-/// does not fit in a `u64` (the limit of `mul_ratio`).
+/// D2: `interest_spec` on amounts. `None` exactly when the interest does not
+/// fit in a `u128`.
 #[ensures(match result {
     Some(i) => i.value() == interest_spec(principal.value(), rate_bps@, days@),
-    None => principal.value() > u64::MAX@
-        || interest_spec(principal.value(), rate_bps@, days@) > u64::MAX@,
+    None => interest_spec(principal.value(), rate_bps@, days@) > u128::MAX@,
 })]
 pub fn interest_for_period(
     principal: Amount<Usd>,
@@ -181,8 +180,15 @@ mod tests {
             Some(Amount::from_units(1_004_110))
         );
         assert_eq!(amount_owed(principal, 0, 30), Some(principal));
-        let too_big = Amount::<Usd>::from_units(u64::MAX as u128 + 1);
-        assert_eq!(amount_owed(too_big, 1, 1), None);
+        // Principal above u64::MAX works now that mul_ratio uses the 128-bit mul_div.
+        let big = Amount::<Usd>::from_units(u64::MAX as u128 + 1);
+        assert_eq!(
+            amount_owed(big, 3_650_000, 1),
+            Some(Amount::from_units(2 * (u64::MAX as u128 + 1)))
+        );
+        // Principal plus interest overflows.
+        let max = Amount::<Usd>::from_units(u128::MAX);
+        assert_eq!(amount_owed(max, 1, 1), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": { "vc_lemma_split_conserves": { "prover": "z3", "time": 0.022 } }
+    "Coma": { "vc_lemma_split_conserves": { "prover": "z3", "time": 0.024 } }
   }
 }

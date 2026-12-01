@@ -38,7 +38,7 @@ nix develop ../..#creusot -c cargo creusot
 Expected output:
 
 ```
-Proved (22 files) ✔
+Proved (37 files) ✔
 ```
 
 `why3find.proofs/` holds the proof certificates (which prover closed each goal);
@@ -65,6 +65,14 @@ one.
   contracts, and `p2_add_sub_round_trip`, `p4_widen_then_narrow`,
   `lemma_split_conserves`, `p7_split_conserves`.
 - `checked_add_std` is experiment X1.
+- P8 (proved, nothing trusted): `mul_wide`, `div_wide`, `mul_div` and
+  `p8_split_conserves`. The bit operations are handled by bridging lemmas
+  (`lemma_split_64`, `lemma_join_64`, `lemma_shift_step`, `lemma_shift_ends`,
+  `lemma_shift_in`, `lemma_shift_quot`) proved in `#[bitwise_proof]` mode, plus
+  `Int` lemmas (`lemma_wide_identity`, `pow2` facts). Outside bit-vector mode
+  Creusot treats `&`, `|`, `<<`, `>>` as uninterpreted.
+- `#[cfg(test)] mod tests`: the unit tests from `cala-money/src/raw.rs` for the
+  functions present here, unchanged.
 
 Executable code is unchanged from the reference apart from ghost
-`proof_assert!` statements; see `verification/REPORT.md`.
+`proof_assert!` and `snapshot!` statements; see `verification/REPORT.md`.

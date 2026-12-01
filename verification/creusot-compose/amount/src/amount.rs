@@ -175,23 +175,15 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         raw::checked_sub(self.units, other.units).map(Self::from_units)
     }
 
-    /// C5: `value * num / den`, rounded as `rounding`. `None` when `den == 0`,
-    /// when `self.units() > u64::MAX`, or when the result does not fit in a `u64`.
-    /// (Delegates to `raw::mul_div_64`; with a proved 128-bit `mul_div` the second
-    /// and third cases would become "does not fit in a `u128`".)
+    /// C5: `value * num / den`, rounded as `rounding`. `None` exactly when
+    /// `den == 0` or the result does not fit in a `u128`. Delegates to the 128-bit
+    /// `raw::mul_div` (P8, part A).
     #[ensures(match result {
-        Some(q) => den@ != 0
-            && self.value() <= u64::MAX@
-            && q.value() == ratio_spec(self.value(), num@, den@, rounding),
-        None => den@ == 0
-            || self.value() > u64::MAX@
-            || ratio_spec(self.value(), num@, den@, rounding) > u64::MAX@,
+        Some(q) => den@ != 0 && q.value() == ratio_spec(self.value(), num@, den@, rounding),
+        None => den@ == 0 || ratio_spec(self.value(), num@, den@, rounding) > u128::MAX@,
     })]
     pub fn mul_ratio(self, num: u64, den: u64, rounding: Rounding) -> Option<Self> {
-        if self.units > u64::MAX as u128 {
-            return None;
-        }
-        raw::mul_div_64(self.units as u64, num, den, rounding).map(|q| Self::from_units(q as u128))
+        raw::mul_div(self.units, num as u128, den as u128, rounding).map(Self::from_units)
     }
 }
 
@@ -415,8 +407,9 @@ mod tests {
             Some(Amount::from_units(3))
         );
         assert_eq!(a.mul_ratio(1, 0, Rounding::Down), None);
-        let big = Amount::<Usd>::from_units(u64::MAX as u128 + 1);
-        assert_eq!(big.mul_ratio(1, 1, Rounding::Down), None);
+        let big = Amount::<Usd>::from_units(u128::MAX);
+        assert_eq!(big.mul_ratio(3, 3, Rounding::Down), Some(big));
+        assert_eq!(big.mul_ratio(2, 1, Rounding::Down), None);
     }
 
     #[test]

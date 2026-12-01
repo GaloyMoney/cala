@@ -429,6 +429,325 @@ pub fn p7_split_conserves(v: u64, n: u64, den: u64) -> Option<(u64, u64)> {
     }
 }
 
+// ------------------------------------------------------------------ P8
+
+/// `2^k` in math.
+#[logic(open)]
+#[variant(k)]
+#[requires(k >= 0)]
+pub fn pow2(k: Int) -> Int {
+    if k == 0 { 1 } else { 2 * pow2(k - 1) }
+}
+
+/// The low 64 bits of a `u128`.
+const LOW_64: u128 = 18446744073709551615;
+
+/// `2^127`, the top bit of a `u128`.
+const TOP_BIT: u128 = 170141183460469231731687303715884105728;
+
+// Bridging lemmas. Outside `#[bitwise_proof]`, Creusot models `&`, `|`, `<<`
+// and `>>` on integers as uninterpreted functions, so these lemmas are proved in
+// bit-vector mode. They are stated as `u128` equalities using only `+`, `*` and
+// comparisons, which integer mode interprets (stating them over `Int` directly
+// asks the bit-vector solvers for bv-to-int conversions, which they did not prove).
+
+/// `x` splits into `x >> 64` and `x & LOW_64`, both at most `LOW_64`.
+#[logic]
+#[bitwise_proof]
+#[ensures(x == (x >> 64i32) * 18446744073709551616u128 + (x & LOW_64))]
+#[ensures(x & LOW_64 <= LOW_64 && x >> 64i32 <= LOW_64)]
+pub fn lemma_split_64(x: u128) {}
+
+/// Or-ing a value of at most 64 bits with another shifted left by 64 is addition.
+#[logic]
+#[bitwise_proof]
+#[requires(lo <= LOW_64 && hi <= LOW_64)]
+#[ensures(lo | (hi << 64i32) == lo + hi * 18446744073709551616u128)]
+pub fn lemma_join_64(lo: u128, hi: u128) {}
+
+/// The full 256-bit product `a * b` as `(high, low)` halves, so that
+/// `a * b = high * 2^128 + low`. Schoolbook multiplication on 64-bit limbs.
+#[ensures(result.0@ * 340282366920938463463374607431768211456 + result.1@ == a@ * b@)]
+pub fn mul_wide(a: u128, b: u128) -> (u128, u128) {
+    proof_assert!({
+        lemma_split_64(a);
+        lemma_split_64(b);
+        true
+    });
+    let a0 = a & LOW_64;
+    let a1 = a >> 64;
+    let b0 = b & LOW_64;
+    let b1 = b >> 64;
+    // Each partial product is below 2^128.
+    let p00 = a0 * b0;
+    let p01 = a0 * b1;
+    let p10 = a1 * b0;
+    let p11 = a1 * b1;
+    proof_assert!({
+        lemma_split_64(p00);
+        lemma_split_64(p01);
+        lemma_split_64(p10);
+        true
+    });
+    // Below 3 * 2^64.
+    let mid = (p00 >> 64) + (p01 & LOW_64) + (p10 & LOW_64);
+    proof_assert!({
+        lemma_split_64(mid);
+        lemma_join_64(p00 & LOW_64, mid & LOW_64);
+        true
+    });
+    let low = (p00 & LOW_64) | ((mid & LOW_64) << 64);
+    proof_assert!({
+        lemma_wide_identity(
+            a0@,
+            a1@,
+            b0@,
+            b1@,
+            (p00 >> 64i32)@,
+            (p00 & LOW_64)@,
+            (p01 >> 64i32)@,
+            (p01 & LOW_64)@,
+            (p10 >> 64i32)@,
+            (p10 & LOW_64)@,
+            (mid >> 64i32)@,
+            (mid & LOW_64)@,
+        );
+        true
+    });
+    // The full product is below 2^256, so the high half fits.
+    let high = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    proof_assert!(a@ == a1@ * 18446744073709551616 + a0@);
+    proof_assert!(b@ == b1@ * 18446744073709551616 + b0@);
+    proof_assert!(low == (p00 & LOW_64) | ((mid & LOW_64) << 64i32));
+    proof_assert!(low@ == (p00 & LOW_64)@ + (mid & LOW_64)@ * 18446744073709551616);
+    proof_assert!(high@ == p11@ + (p01 >> 64i32)@ + (p10 >> 64i32)@ + (mid >> 64i32)@);
+    (high, low)
+}
+
+/// The schoolbook identity behind `mul_wide`, over `Int` with `X = 2^64`
+/// (Lean: `wide_identity`).
+#[logic]
+#[requires(18446744073709551616 * q00 + r00 == a0 * b0)]
+#[requires(18446744073709551616 * q01 + r01 == a0 * b1)]
+#[requires(18446744073709551616 * q10 + r10 == a1 * b0)]
+#[requires(18446744073709551616 * qm + rm == q00 + r01 + r10)]
+#[ensures((a1 * b1 + q01 + q10 + qm) * 340282366920938463463374607431768211456
+    + (r00 + rm * 18446744073709551616)
+    == (a1 * 18446744073709551616 + a0) * (b1 * 18446744073709551616 + b0))]
+pub fn lemma_wide_identity(
+    a0: Int,
+    a1: Int,
+    b0: Int,
+    b1: Int,
+    q00: Int,
+    r00: Int,
+    q01: Int,
+    r01: Int,
+    q10: Int,
+    r10: Int,
+    qm: Int,
+    rm: Int,
+) {
+}
+
+/// `2^127` and `2^128` as literals.
+#[logic]
+#[ensures(pow2(127) == 170141183460469231731687303715884105728)]
+#[ensures(pow2(128) == 340282366920938463463374607431768211456)]
+pub fn lemma_pow2_values() {}
+
+/// `pow2` is positive.
+#[logic]
+#[variant(i)]
+#[requires(0 <= i)]
+#[ensures(1 <= pow2(i))]
+pub fn lemma_pow2_pos(i: Int) {
+    if i > 0 {
+        lemma_pow2_pos(i - 1)
+    }
+}
+
+/// `pow2` is positive and monotone.
+#[logic]
+#[variant(j - i)]
+#[requires(0 <= i && i <= j)]
+#[ensures(1 <= pow2(i) && pow2(i) <= pow2(j))]
+pub fn lemma_pow2_mono(i: Int, j: Int) {
+    lemma_pow2_pos(i);
+    if i < j {
+        lemma_pow2_mono(i + 1, j)
+    }
+}
+
+/// Reading `low` from the top, one bit at a time: `low >> s` is `low >> (s + 1)`
+/// shifted left by one, plus the bit `(low >> s) & 1`.
+#[logic]
+#[bitwise_proof]
+#[requires(s <= 127u32)]
+#[ensures(low >> s == (low >> (s + 1u32)) * 2u128 + ((low >> s) & 1u128))]
+#[ensures((low >> s) & 1u128 <= 1u128)]
+#[ensures(low >> (s + 1u32) < TOP_BIT)]
+pub fn lemma_shift_step(low: u128, s: u32) {}
+
+/// The ends of the shift: nothing is left after 128 bits, everything after 0.
+#[logic]
+#[bitwise_proof]
+#[ensures(low >> 128u32 == 0u128)]
+#[ensures(low >> 0u32 == low)]
+pub fn lemma_shift_ends(low: u128) {}
+
+/// Shifting `r` left by one, dropping its top bit, and or-ing in a bit `b`.
+#[logic]
+#[bitwise_proof]
+#[requires(b <= 1u128)]
+#[ensures(r < TOP_BIT ==> ((r & (u128::MAX >> 1i32)) << 1i32) | b == r * 2u128 + b)]
+#[ensures(r >= TOP_BIT ==> ((r & (u128::MAX >> 1i32)) << 1i32) | b == (r - TOP_BIT) * 2u128 + b)]
+pub fn lemma_shift_in(r: u128, b: u128) {}
+
+/// Shifting `q < 2^127` left by one is doubling; or-ing 1 into the result adds 1.
+#[logic]
+#[bitwise_proof]
+#[requires(q < TOP_BIT)]
+#[ensures((q & (u128::MAX >> 1i32)) << 1i32 == q * 2u128)]
+#[ensures(((q & (u128::MAX >> 1i32)) << 1i32) | 1u128 == q * 2u128 + 1u128)]
+pub fn lemma_shift_quot(q: u128) {}
+
+/// `(high * 2^128 + low) / den` and the remainder, by shift-subtract long
+/// division. `None` when `den == 0` or the quotient does not fit in a `u128`
+/// (exactly when `high >= den`).
+#[ensures(match result {
+    Some((q, r)) => high@ < den@
+        && q@ * den@ + r@ == high@ * 340282366920938463463374607431768211456 + low@
+        && r@ < den@,
+    None => den@ == 0 || den@ <= high@,
+})]
+pub fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)> {
+    if den == 0 || high >= den {
+        return None;
+    }
+    proof_assert!({
+        lemma_shift_ends(low);
+        lemma_pow2_values();
+        true
+    });
+    // Invariant: rem < den.
+    let mut rem = high;
+    let mut quot: u128 = 0;
+    let mut i: u32 = 0;
+    #[invariant(i@ <= 128)]
+    #[invariant(rem@ < den@)]
+    #[invariant(quot@ < pow2(i@))]
+    #[invariant(quot@ * den@ + rem@ == high@ * pow2(i@) + (low >> (128u32 - i))@)]
+    #[variant(128 - i@)]
+    while i < 128 {
+        proof_assert!({
+            lemma_pow2_mono(i@, 127);
+            lemma_shift_step(low, 127u32 - i);
+            lemma_shift_quot(quot);
+            true
+        });
+        proof_assert!((127u32 - i) + 1u32 == 128u32 - i);
+        // Ghost snapshots; `_` because on stable they are only read by erased code.
+        let _old_rem = snapshot!(rem);
+        let _old_quot = snapshot!(quot);
+        let _top = snapshot!((low >> (128u32 - i))@);
+        // Shift the next bit of `low` into `rem`; `carry` is the bit shifted out.
+        let carry = rem >= TOP_BIT;
+        proof_assert!((127u32 - i)@ == 127 - i@);
+        let bit = (low >> (127 - i)) & 1;
+        proof_assert!(bit == (low >> (127u32 - i)) & 1u128);
+        proof_assert!(low >> ((127u32 - i) + 1u32) == low >> (128u32 - i));
+        proof_assert!(low >> (127u32 - i) == (low >> (128u32 - i)) * 2u128 + bit);
+        proof_assert!((low >> (128u32 - i)) < TOP_BIT && bit <= 1u128);
+        proof_assert!(bit@ <= 1 && (low >> (127u32 - i))@ == *_top * 2 + bit@);
+        proof_assert!({
+            lemma_shift_in(rem, bit);
+            true
+        });
+        proof_assert!(
+            carry ==> ((rem & (u128::MAX >> 1i32)) << 1i32) | bit == (rem - TOP_BIT) * 2u128 + bit
+        );
+        proof_assert!(!carry ==> ((rem & (u128::MAX >> 1i32)) << 1i32) | bit == rem * 2u128 + bit);
+        rem = ((rem & (u128::MAX >> 1)) << 1) | bit;
+        proof_assert!(
+            carry ==> rem@ == ((*_old_rem)@ - 170141183460469231731687303715884105728) * 2 + bit@
+        );
+        proof_assert!(!carry ==> rem@ == (*_old_rem)@ * 2 + bit@);
+        quot = (quot & (u128::MAX >> 1)) << 1;
+        proof_assert!(quot@ == (*_old_quot)@ * 2);
+        proof_assert!(((*_old_quot)@ * 2 + 1) * den@ == (*_old_quot)@ * den@ * 2 + den@);
+        proof_assert!(((*_old_quot)@ * 2) * den@ == (*_old_quot)@ * den@ * 2);
+        if carry {
+            // The true remainder is rem + 2^128, which is below 2 * den.
+            proof_assert!(rem@ < den@);
+            rem = rem + (u128::MAX - den) + 1;
+            proof_assert!(rem@ == (*_old_rem)@ * 2 + bit@ - den@);
+            quot |= 1;
+            proof_assert!(quot@ == (*_old_quot)@ * 2 + 1);
+        } else if rem >= den {
+            rem -= den;
+            quot |= 1;
+            proof_assert!(quot@ == (*_old_quot)@ * 2 + 1);
+        }
+        i += 1;
+    }
+    Some((quot, rem))
+}
+
+/// Same contract as `mul_div_64` on `u128`, using a 256-bit intermediate:
+/// `value * num / den`, rounded down or up. `None` when `den == 0` or the result
+/// does not fit in a `u128`.
+#[ensures(den@ == 0 ==> result == None)]
+#[ensures(den@ != 0 ==> match rounding {
+    Rounding::Down => match result {
+        Some(q) => q@ == (value@ * num@) / den@,
+        None => (value@ * num@) / den@ > u128::MAX@,
+    },
+    Rounding::Up => match result {
+        Some(q) => q@ == ceil_div(value@ * num@, den@),
+        None => ceil_div(value@ * num@, den@) > u128::MAX@,
+    },
+})]
+pub fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<u128> {
+    if den == 0 {
+        return None;
+    }
+    let (high, low) = mul_wide(value, num);
+    match div_wide(high, low, den) {
+        None => None,
+        Some((quotient, remainder)) => match rounding {
+            Rounding::Down => Some(quotient),
+            Rounding::Up => {
+                if remainder == 0 {
+                    Some(quotient)
+                } else {
+                    checked_add(quotient, 1)
+                }
+            }
+        },
+    }
+}
+
+/// P7 split conservation for the 128-bit `mul_div`: for `n <= den`, the part
+/// rounded up and the rest rounded down are both `Some` and add back to `v`.
+#[requires(den@ != 0 && n@ <= den@)]
+#[ensures(match result {
+    Some((u, d)) => u@ + d@ == v@,
+    None => false,
+})]
+pub fn p8_split_conserves(v: u128, n: u128, den: u128) -> Option<(u128, u128)> {
+    let up = mul_div(v, n, den, Rounding::Up);
+    let down = mul_div(v, den - n, den, Rounding::Down);
+    proof_assert!({
+        lemma_split_conserves(v@, n@, den@);
+        true
+    });
+    match (up, down) {
+        (Some(u), Some(d)) => Some((u, d)),
+        _ => None,
+    }
+}
+
 // Copied unchanged from `cala-money/src/raw.rs` (the tests for functions present here).
 #[cfg(test)]
 mod tests {
@@ -553,6 +872,84 @@ mod tests {
         assert_eq!(mul_div_64(u64::MAX, 2, 1, Rounding::Down), None);
         assert_eq!(mul_div_64(u64::MAX, 3, 2, Rounding::Down), None);
         assert_eq!(mul_div_64(u64::MAX, u64::MAX, 1, Rounding::Down), None);
+    }
+
+    #[test]
+    fn mul_wide_cases() {
+        assert_eq!(mul_wide(0, u128::MAX), (0, 0));
+        assert_eq!(mul_wide(1, u128::MAX), (0, u128::MAX));
+        assert_eq!(mul_wide(u128::MAX, u128::MAX), (u128::MAX - 1, 1));
+        assert_eq!(mul_wide(1 << 64, 1 << 64), (1, 0));
+        assert_eq!(mul_wide(u128::MAX, 2), (1, u128::MAX - 1));
+        assert_eq!(mul_wide(123456789, 987654321), (0, 123456789 * 987654321));
+    }
+
+    #[test]
+    fn div_wide_cases() {
+        assert_eq!(div_wide(0, 100, 0), None);
+        assert_eq!(div_wide(5, 0, 5), None);
+        assert_eq!(div_wide(0, 100, 7), Some((14, 2)));
+        assert_eq!(div_wide(1, 0, 2), Some((1 << 127, 0)));
+        assert_eq!(div_wide(u128::MAX - 1, 1, u128::MAX), Some((u128::MAX, 0)));
+        assert_eq!(
+            div_wide(u128::MAX - 1, 0, u128::MAX),
+            Some((u128::MAX - 1, u128::MAX - 1))
+        );
+    }
+
+    #[test]
+    fn mul_div_cases() {
+        assert_eq!(mul_div(10, 1, 0, Rounding::Down), None);
+        assert_eq!(mul_div(10, 1, 3, Rounding::Down), Some(3));
+        assert_eq!(mul_div(10, 1, 3, Rounding::Up), Some(4));
+        assert_eq!(
+            mul_div(u128::MAX, u128::MAX, u128::MAX, Rounding::Up),
+            Some(u128::MAX)
+        );
+        assert_eq!(mul_div(u128::MAX, 2, 2, Rounding::Down), Some(u128::MAX));
+        assert_eq!(mul_div(u128::MAX, 2, 1, Rounding::Down), None);
+        assert_eq!(mul_div(u128::MAX, 3, 2, Rounding::Up), None);
+        assert_eq!(mul_div(1 << 127, 4, 8, Rounding::Down), Some(1 << 126));
+        // Rounding up overflows only when the floor is u128::MAX.
+        assert_eq!(
+            mul_div(u128::MAX, u128::MAX - 1, u128::MAX - 2, Rounding::Down),
+            None
+        );
+    }
+
+    #[test]
+    fn mul_div_agrees_with_mul_div_64() {
+        let values: [u64; 6] = [0, 1, 7, 1000, u32::MAX as u64, u64::MAX];
+        for v in values {
+            for n in values {
+                for den in values {
+                    for rounding in [Rounding::Down, Rounding::Up] {
+                        let wide = mul_div(v as u128, n as u128, den as u128, rounding);
+                        let narrow = mul_div_64(v, n, den, rounding);
+                        match narrow {
+                            Some(q) => assert_eq!(wide, Some(q as u128)),
+                            // Only None when den == 0 or the result exceeds u64.
+                            None => assert!(wide.is_none_or(|q| q > u64::MAX as u128)),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mul_div_split_conserves() {
+        let cases: [(u128, u128, u128); 4] = [
+            (u128::MAX, 1, 3),
+            (u128::MAX, u128::MAX / 3, u128::MAX),
+            (1 << 100, 7, 9),
+            (12345, 0, 1),
+        ];
+        for (v, n, den) in cases {
+            let up = mul_div(v, n, den, Rounding::Up).unwrap();
+            let down = mul_div(v, den - n, den, Rounding::Down).unwrap();
+            assert_eq!(up.checked_add(down), Some(v));
+        }
     }
 
     #[test]

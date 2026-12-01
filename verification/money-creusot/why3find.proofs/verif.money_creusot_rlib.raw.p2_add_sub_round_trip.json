@@ -3,16 +3,9 @@
   "proofs": {
     "Coma": {
       "vc_checked_add": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_checked_sub": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_checked_sub": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
-      "vc_p2_add_sub_round_trip": {
-        "tactic": "split_vc",
-        "children": [
-          { "prover": "alt-ergo", "time": 0.004 },
-          { "prover": "alt-ergo", "time": 0.009 },
-          { "prover": "alt-ergo", "time": 0.004 }
-        ]
-      }
+      "vc_p2_add_sub_round_trip": { "prover": "alt-ergo", "time": 0.009 }
     }
   }
 }
