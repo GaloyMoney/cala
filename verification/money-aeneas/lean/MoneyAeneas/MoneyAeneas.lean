@@ -358,4 +358,138 @@ def raw.mul_div_64
           else let i3 ← lift (UScalar.cast .U64 q)
                ok (some i3)
 
+/-- [money_aeneas::raw::LOW_64]
+    Source: 'src/raw.rs', lines 238:0-238:42 -/
+@[global_simps, irreducible]
+def raw.LOW_64 : Std.U128 := 18446744073709551615#u128
+
+/-- [money_aeneas::raw::TOP_BIT]
+    Source: 'src/raw.rs', lines 241:0-241:62 -/
+@[global_simps, irreducible]
+def raw.TOP_BIT : Std.U128 := 170141183460469231731687303715884105728#u128
+
+/-- [money_aeneas::raw::mul_wide]:
+    Source: 'src/raw.rs', lines 245:0-261:1
+    Visibility: public -/
+def raw.mul_wide
+  (a : Std.U128) (b : Std.U128) : Result (Std.U128 × Std.U128) := do
+  let a0 ← lift (a &&& raw.LOW_64)
+  let a1 ← a >>> 64#i32
+  let b0 ← lift (b &&& raw.LOW_64)
+  let b1 ← b >>> 64#i32
+  let p00 ← a0 * b0
+  let p01 ← a0 * b1
+  let p10 ← a1 * b0
+  let p11 ← a1 * b1
+  let i ← p00 >>> 64#i32
+  let i1 ← lift (p01 &&& raw.LOW_64)
+  let i2 ← i + i1
+  let i3 ← lift (p10 &&& raw.LOW_64)
+  let mid ← i2 + i3
+  let i4 ← lift (p00 &&& raw.LOW_64)
+  let i5 ← lift (mid &&& raw.LOW_64)
+  let i6 ← i5 <<< 64#i32
+  let low ← lift (i4 ||| i6)
+  let i7 ← p01 >>> 64#i32
+  let i8 ← p11 + i7
+  let i9 ← p10 >>> 64#i32
+  let i10 ← i8 + i9
+  let i11 ← mid >>> 64#i32
+  let high ← i10 + i11
+  ok (high, low)
+
+/-- [money_aeneas::raw::div_wide]: loop body 0:
+    Source: 'src/raw.rs', lines 274:4-289:5
+    Visibility: public -/
+@[rust_loop_body]
+def raw.div_wide_loop.body
+  (low : Std.U128) (den : Std.U128) (rem : Std.U128) (quot : Std.U128)
+  (i : Std.U32) :
+  Result (ControlFlow (Std.U128 × Std.U128 × Std.U32) (Std.U128 × Std.U128))
+  := do
+  if i < 128#u32
+  then
+    let i1 ← 127#u32 - i
+    let i2 ← low >>> i1
+    let bit ← lift (i2 &&& 1#u128)
+    let i3 ← core.num.U128.MAX >>> 1#i32
+    let i4 ← lift (rem &&& i3)
+    let i5 ← i4 <<< 1#i32
+    let rem1 ← lift (i5 ||| bit)
+    let i6 ← lift (quot &&& i3)
+    let quot1 ← i6 <<< 1#i32
+    let (rem2, quot2) ←
+      if rem >= raw.TOP_BIT
+      then
+        do
+        let i7 ← core.num.U128.MAX - den
+        let i8 ← rem1 + i7
+        let rem3 ← i8 + 1#u128
+        let quot3 ← lift (quot1 ||| 1#u128)
+        ok (rem3, quot3)
+      else
+        if rem1 >= den
+        then
+          do
+          let rem3 ← rem1 - den
+          let quot3 ← lift (quot1 ||| 1#u128)
+          ok (rem3, quot3)
+        else ok (rem1, quot1)
+    let i7 ← i + 1#u32
+    ok (cont (rem2, quot2, i7))
+  else ok (done (rem, quot))
+
+/-- [money_aeneas::raw::div_wide]: loop 0:
+    Source: 'src/raw.rs', lines 274:4-289:5
+    Visibility: public -/
+@[rust_loop]
+def raw.div_wide_loop
+  (low : Std.U128) (den : Std.U128) (rem : Std.U128) (quot : Std.U128)
+  (i : Std.U32) :
+  Result (Std.U128 × Std.U128)
+  := do
+  loop
+    (fun (rem1, quot1, i1) => raw.div_wide_loop.body low den rem1 quot1 i1)
+    (rem, quot, i)
+
+/-- [money_aeneas::raw::div_wide]:
+    Source: 'src/raw.rs', lines 266:0-291:1
+    Visibility: public -/
+def raw.div_wide
+  (high : Std.U128) (low : Std.U128) (den : Std.U128) :
+  Result (Option (Std.U128 × Std.U128))
+  := do
+  if den = 0#u128
+  then ok none
+  else
+    if high >= den
+    then ok none
+    else
+      let (rem, quot) ← raw.div_wide_loop low den high 0#u128 0#u32
+      ok (some (quot, rem))
+
+/-- [money_aeneas::raw::mul_div]:
+    Source: 'src/raw.rs', lines 296:0-314:1
+    Visibility: public -/
+def raw.mul_div
+  (value : Std.U128) (num : Std.U128) (den : Std.U128)
+  (rounding : raw.Rounding) :
+  Result (Option Std.U128)
+  := do
+  if den = 0#u128
+  then ok none
+  else
+    let (high, low) ← raw.mul_wide value num
+    let o ← raw.div_wide high low den
+    match o with
+    | none => ok none
+    | some p =>
+      let (quotient, remainder) := p
+      match rounding with
+      | raw.Rounding.Down => ok (some quotient)
+      | raw.Rounding.Up =>
+        if remainder = 0#u128
+        then ok (some quotient)
+        else raw.checked_add quotient 1#u128
+
 end money_aeneas

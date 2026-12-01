@@ -358,6 +358,52 @@ mod full_width {
     p4_harnesses!(p4_full, u128::MAX, u128::MAX; p4_k13 = 13);
 }
 
+// ---------------------------------------------------------------- P8: mul_div (stretch)
+
+/// P8 harnesses, behind the `p8` feature (`make -C verification verify-kani-p8`).
+/// `div_wide` runs a fixed 128-iteration loop over `u128`, so every harness
+/// unrolls 128 rounds of 128-bit shifts, compares and subtractions.
+#[cfg(feature = "p8")]
+mod p8 {
+    use super::*;
+
+    /// P1 for the P8 functions on fully symbolic inputs.
+    #[kani::proof]
+    #[kani::unwind(129)]
+    fn no_panics() {
+        let _ = mul_wide(kani::any(), kani::any());
+        let _ = div_wide(kani::any(), kani::any(), kani::any());
+        let _ = mul_div(kani::any(), kani::any(), kani::any(), any_rounding());
+    }
+
+    /// `mul_wide` is exact: `high * 2^128 + low = a * b`, checked for operands
+    /// that fit in 64 bits (so the product fits in a `u128`).
+    #[kani::proof]
+    fn mul_wide_exact_u64() {
+        let a: u128 = kani::any();
+        let b: u128 = kani::any();
+        kani::assume(a <= u64::MAX as u128 && b <= u64::MAX as u128);
+        assert!(mul_wide(a, b) == (0, a * b));
+    }
+
+    /// P7 for `mul_div` on operands of at most 4 bits, by agreement with
+    /// `mul_div_64` (proved above for the same widths).
+    #[kani::proof]
+    #[kani::unwind(129)]
+    fn agrees_with_mul_div_64_u4() {
+        let v: u64 = kani::any();
+        let n: u64 = kani::any();
+        let den: u64 = kani::any();
+        kani::assume(v <= 15 && n <= 15 && den <= 15);
+        let rounding = any_rounding();
+        let wide = mul_div(v as u128, n as u128, den as u128, rounding);
+        match mul_div_64(v, n, den, rounding) {
+            Some(q) => assert!(wide == Some(q as u128)),
+            None => assert!(wide.is_none()),
+        }
+    }
+}
+
 // ---------------------------------------------------------------- P1: no panics
 
 /// P1 for every function on fully symbolic inputs (`totals` and `is_balanced` for

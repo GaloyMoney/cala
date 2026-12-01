@@ -9,7 +9,7 @@ V    := $(ROOT)/verification
 KANI_TIMEOUT ?= 600
 
 .PHONY: check-copies \
-	kani-setup verify-kani verify-kani-full-width \
+	kani-setup verify-kani verify-kani-full-width verify-kani-p8 \
 	aeneas-extract aeneas-check-extract aeneas-build verify-aeneas \
 	verify-verus \
 	verify-creusot
@@ -30,6 +30,11 @@ verify-kani: check-copies kani-setup
 verify-kani-full-width: kani-setup
 	cd $(ROOT) && nix develop .#kani -c $(V)/scripts/kani-run.sh $(KANI_TIMEOUT) \
 	  --features full-width --harness full_width
+
+# P8 (stretch) harnesses for the 128-bit mul_div.
+verify-kani-p8: kani-setup
+	cd $(ROOT) && nix develop .#kani -c $(V)/scripts/kani-run.sh $(KANI_TIMEOUT) \
+	  --features p8 --harness p8
 
 # ── Aeneas + Lean ───────────────────────────────────────────────────────
 # Regenerate the Lean translation of money-aeneas/src/raw.rs.

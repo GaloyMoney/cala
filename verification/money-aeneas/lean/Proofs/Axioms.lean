@@ -4,6 +4,7 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`); `sorryAx` would mean an
 unfinished proof.
 -/
 import Proofs.Raw
+import Proofs.P8
 open money_aeneas.proofs
 
 #print axioms pow10_spec
@@ -22,3 +23,6 @@ open money_aeneas.proofs
 #print axioms mul_div_64_spec
 #print axioms split_conserves
 #print axioms p7_split_conserves
+#print axioms mul_wide_spec
+#print axioms div_wide_spec
+#print axioms mul_div_spec

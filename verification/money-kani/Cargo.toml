@@ -9,6 +9,8 @@ publish = false
 [features]
 # Harnesses on full-width operands that are known to exceed the time limit.
 full-width = []
+# P8 (stretch) harnesses for the 128-bit `mul_div`.
+p8 = []
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

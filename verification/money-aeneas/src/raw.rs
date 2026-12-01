@@ -234,6 +234,85 @@ pub fn mul_div_64(value: u64, num: u64, den: u64, rounding: Rounding) -> Option<
     }
 }
 
+/// The low 64 bits of a `u128`.
+const LOW_64: u128 = 18446744073709551615;
+
+/// `2^127`, the top bit of a `u128`.
+const TOP_BIT: u128 = 170141183460469231731687303715884105728;
+
+/// The full 256-bit product `a * b` as `(high, low)` halves, so that
+/// `a * b = high * 2^128 + low`. Schoolbook multiplication on 64-bit limbs.
+pub fn mul_wide(a: u128, b: u128) -> (u128, u128) {
+    let a0 = a & LOW_64;
+    let a1 = a >> 64;
+    let b0 = b & LOW_64;
+    let b1 = b >> 64;
+    // Each partial product is below 2^128.
+    let p00 = a0 * b0;
+    let p01 = a0 * b1;
+    let p10 = a1 * b0;
+    let p11 = a1 * b1;
+    // Below 3 * 2^64.
+    let mid = (p00 >> 64) + (p01 & LOW_64) + (p10 & LOW_64);
+    let low = (p00 & LOW_64) | ((mid & LOW_64) << 64);
+    // The full product is below 2^256, so the high half fits.
+    let high = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    (high, low)
+}
+
+/// `(high * 2^128 + low) / den` and the remainder, by shift-subtract long
+/// division. `None` when `den == 0` or the quotient does not fit in a `u128`
+/// (exactly when `high >= den`).
+pub fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)> {
+    if den == 0 || high >= den {
+        return None;
+    }
+    // Invariant: rem < den.
+    let mut rem = high;
+    let mut quot: u128 = 0;
+    let mut i: u32 = 0;
+    while i < 128 {
+        // Shift the next bit of `low` into `rem`; `carry` is the bit shifted out.
+        let carry = rem >= TOP_BIT;
+        let bit = (low >> (127 - i)) & 1;
+        rem = ((rem & (u128::MAX >> 1)) << 1) | bit;
+        quot = (quot & (u128::MAX >> 1)) << 1;
+        if carry {
+            // The true remainder is rem + 2^128, which is below 2 * den.
+            rem = rem + (u128::MAX - den) + 1;
+            quot |= 1;
+        } else if rem >= den {
+            rem -= den;
+            quot |= 1;
+        }
+        i += 1;
+    }
+    Some((quot, rem))
+}
+
+/// Same contract as `mul_div_64` on `u128`, using a 256-bit intermediate:
+/// `value * num / den`, rounded down or up. `None` when `den == 0` or the result
+/// does not fit in a `u128`.
+pub fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<u128> {
+    if den == 0 {
+        return None;
+    }
+    let (high, low) = mul_wide(value, num);
+    match div_wide(high, low, den) {
+        None => None,
+        Some((quotient, remainder)) => match rounding {
+            Rounding::Down => Some(quotient),
+            Rounding::Up => {
+                if remainder == 0 {
+                    Some(quotient)
+                } else {
+                    checked_add(quotient, 1)
+                }
+            }
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +436,84 @@ mod tests {
         assert_eq!(mul_div_64(u64::MAX, 2, 1, Rounding::Down), None);
         assert_eq!(mul_div_64(u64::MAX, 3, 2, Rounding::Down), None);
         assert_eq!(mul_div_64(u64::MAX, u64::MAX, 1, Rounding::Down), None);
+    }
+
+    #[test]
+    fn mul_wide_cases() {
+        assert_eq!(mul_wide(0, u128::MAX), (0, 0));
+        assert_eq!(mul_wide(1, u128::MAX), (0, u128::MAX));
+        assert_eq!(mul_wide(u128::MAX, u128::MAX), (u128::MAX - 1, 1));
+        assert_eq!(mul_wide(1 << 64, 1 << 64), (1, 0));
+        assert_eq!(mul_wide(u128::MAX, 2), (1, u128::MAX - 1));
+        assert_eq!(mul_wide(123456789, 987654321), (0, 123456789 * 987654321));
+    }
+
+    #[test]
+    fn div_wide_cases() {
+        assert_eq!(div_wide(0, 100, 0), None);
+        assert_eq!(div_wide(5, 0, 5), None);
+        assert_eq!(div_wide(0, 100, 7), Some((14, 2)));
+        assert_eq!(div_wide(1, 0, 2), Some((1 << 127, 0)));
+        assert_eq!(div_wide(u128::MAX - 1, 1, u128::MAX), Some((u128::MAX, 0)));
+        assert_eq!(
+            div_wide(u128::MAX - 1, 0, u128::MAX),
+            Some((u128::MAX - 1, u128::MAX - 1))
+        );
+    }
+
+    #[test]
+    fn mul_div_cases() {
+        assert_eq!(mul_div(10, 1, 0, Rounding::Down), None);
+        assert_eq!(mul_div(10, 1, 3, Rounding::Down), Some(3));
+        assert_eq!(mul_div(10, 1, 3, Rounding::Up), Some(4));
+        assert_eq!(
+            mul_div(u128::MAX, u128::MAX, u128::MAX, Rounding::Up),
+            Some(u128::MAX)
+        );
+        assert_eq!(mul_div(u128::MAX, 2, 2, Rounding::Down), Some(u128::MAX));
+        assert_eq!(mul_div(u128::MAX, 2, 1, Rounding::Down), None);
+        assert_eq!(mul_div(u128::MAX, 3, 2, Rounding::Up), None);
+        assert_eq!(mul_div(1 << 127, 4, 8, Rounding::Down), Some(1 << 126));
+        // Rounding up overflows only when the floor is u128::MAX.
+        assert_eq!(
+            mul_div(u128::MAX, u128::MAX - 1, u128::MAX - 2, Rounding::Down),
+            None
+        );
+    }
+
+    #[test]
+    fn mul_div_agrees_with_mul_div_64() {
+        let values: [u64; 6] = [0, 1, 7, 1000, u32::MAX as u64, u64::MAX];
+        for v in values {
+            for n in values {
+                for den in values {
+                    for rounding in [Rounding::Down, Rounding::Up] {
+                        let wide = mul_div(v as u128, n as u128, den as u128, rounding);
+                        let narrow = mul_div_64(v, n, den, rounding);
+                        match narrow {
+                            Some(q) => assert_eq!(wide, Some(q as u128)),
+                            // Only None when den == 0 or the result exceeds u64.
+                            None => assert!(wide.is_none_or(|q| q > u64::MAX as u128)),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mul_div_split_conserves() {
+        let cases: [(u128, u128, u128); 4] = [
+            (u128::MAX, 1, 3),
+            (u128::MAX, u128::MAX / 3, u128::MAX),
+            (1 << 100, 7, 9),
+            (12345, 0, 1),
+        ];
+        for (v, n, den) in cases {
+            let up = mul_div(v, n, den, Rounding::Up).unwrap();
+            let down = mul_div(v, den - n, den, Rounding::Down).unwrap();
+            assert_eq!(up.checked_add(down), Some(v));
+        }
     }
 
     #[test]
