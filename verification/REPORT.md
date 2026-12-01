@@ -177,3 +177,33 @@ make -C verification verify-kani-p8           # Kani P8
 Each target enters its own dev shell (`nix develop .#kani`, `.#aeneas`,
 `.#verus`, `.#creusot`). None of them is part of `nix flake check`, and the
 default dev shell is unchanged. Tool state lives under `.nix-deps/provers/`.
+
+## Addendum: Creusot follow-up
+
+Handoff section 13 asks three questions before Creusot is chosen. The
+recommendation above is unchanged; my view on Creusot is at the end of this
+section.
+
+### Part B: the annotated crate on the stable toolchain
+
+Commands run from the repository root in the default dev shell
+(Rust 1.100.0); `make -C verification check-creusot-stable` runs B1–B4.
+Verification runs in `nix develop .#creusot` (Rust `nightly-2026-08-03`).
+
+| Id | Result | Note |
+|---|---|---|
+| B1 | pass | `cargo build` on stable. Contracts, `#[logic]` items and `proof_assert!` erase. The loop `#[invariant]`/`#[variant]` compile on stable **only because the enclosing function has a `#[requires]` or `#[ensures]`**: those macros strip loop attributes from the body. A function with a loop invariant and no contract fails with `error[E0658]: attributes on expressions are experimental` (checked with a throwaway function; the guide says the same and suggests `#[ensures(true)]`) |
+| B2 | pass | The 9 tests from `cala-money/src/raw.rs` for functions present here, copied unchanged: 9/9 pass. `make verify-creusot` still proves 22 files with the test module present (`cargo creusot` does not compile `cfg(test)`) |
+| B2 erasure | pass | With `proof_assert!(false);` at the top of `checked_add`: stable `cargo test` 9/9 pass; `cargo creusot` fails with `raw.rs, line 189, characters 19-24: proof failed / Goal Coma.vc_checked_add: ✘`. Reverted |
+| B3 | pass after code change | The committed crate failed with 7 lints, all from erasure: 5 × `unused_variables` (variables used only inside `proof_assert!`, and the parameters of the empty `p4_widen_then_narrow`) and 2 × `clippy::single_match` (a `None => proof_assert!(false)` arm erases to `()`). Fixed without new `#[allow]`: `p2_add_sub_round_trip` and `p7_split_conserves` now return their results under an `#[ensures]` instead of asserting on locals, and `p4_widen_then_narrow` became a `#[logic]` lemma (it never had executable content). Same properties, same proof count |
+| B4 | pass | `cargo fmt --check`: rustfmt leaves contract attributes and `pearlite!` alone |
+| B5 | 7 crates; **`cargo deny` fails on licences** | With `creusot-std = { version = "0.15.0", default-features = false }` (see B7): `money-creusot`, `creusot-std`, and the build-time-only proc-macro chain `creusot-std-proc`, `syn`, `quote`, `proc-macro2`, `unicode-ident`. With default features it is 12, adding `pearlite-syn`, `uuid`, `getrandom`, `cfg-if`, `libc`. `cargo audit`: no advisories. `cargo deny check` with the repo's `deny.toml`: advisories, bans and sources ok; **licenses FAILED: `creusot-std` and `creusot-std-proc` are `LGPL-2.1-or-later`, which `deny.toml` does not allow.** (`money-creusot` itself was unlicensed; I gave it `cala-money`'s `Apache-2.0`.) Shipping the annotated file as the production crate means accepting an LGPL dependency, though only its macros contribute to the stable build; that is a policy decision, not made here |
+| B6 | no | Certificates in `why3find.proofs/` are keyed by goal name (`vc_checked_add`), not by source position. Regenerated certificates, then split `checked_add` over 7 lines with two blank lines (every later span moves) and ran `cargo creusot --replay`: proved 22. Ran `cargo fmt` and replayed again: proved 22. A formatting-only commit does not break a CI `--replay`. The one source of churn is that a full (non-replay) run rewrites the `time` field in certificates, e.g. `0.006` → `0.005`, so CI should run `--replay`, not a full prove |
+| B7 | pass | `#![no_std]` in `lib.rs`: B1–B4 and `make verify-creusot` pass. With `default-features = false` on `creusot-std` (its default `std` feature turned off), both modes still pass, so the whole dependency tree is `no_std` |
+| B8 | per-function only | `_creusot_erasure/` holds binary blobs of THIR bodies that dependencies export for the cross-crate `#[erasure(path::to::f)]` check (guide `erasure.md`, `cargo-creusot/src/main.rs`). `#[erasure(f)]` checks that one annotated function equals another named function after removing ghost code and contracts, modulo A-normal form. There is no built-in check that a whole crate equals an unannotated copy; it would take one `#[erasure(cala_money::raw::f)]` per function, a dependency on the reference crate, and two builds |
+| B9 | same source, different compilers | `creusot-std` 0.15.0 declares no `rust-version`; it is edition 2024 (so Rust ≥ 1.85). Its manifest says the `nightly` feature "must be disabled to build with stable Rust" (it is off by default). Creusot itself is pinned to `nightly-2026-08-03` (`rust-toolchain` in the Creusot repo). The same `raw.rs`, with no `cfg` switches, builds on stable 1.100.0 and verifies on the nightly. `cargo creusot` swaps in its own copy of `creusot-std` from the nix store (a cargo patch). Side effect: the two modes rewrite `Cargo.lock` differently. `cargo creusot` drops the crates.io `source`/`checksum` lines of `creusot-std` and `creusot-std-proc`, and stable cargo adds them back, so every switch between modes dirties the lockfile. The committed lockfile is the stable one; CI would need `--locked` on the stable side only, or a `git checkout Cargo.lock` after verifying |
+
+Code changes for part B, in `verification/money-creusot` only: the B2 test
+module, the three harness rewrites under B3, `#![no_std]`, `default-features =
+false`, `license = "Apache-2.0"`, and the `check-creusot-stable` make target.
+No `#[trusted]`, `#[requires]` or bound was added.

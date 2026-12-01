@@ -44,6 +44,20 @@ Proved (22 files) ✔
 `why3find.proofs/` holds the proof certificates (which prover closed each goal);
 `cargo creusot --replay` re-checks them without searching again.
 
+## Stable build
+
+The same source builds, tests, lints and formats on the workspace's stable Rust
+(default dev shell), with contracts erased:
+
+```sh
+make -C verification check-creusot-stable
+```
+
+A loop `#[invariant]` compiles on stable only inside a function that has a
+`#[requires]` or `#[ensures]`. `cargo creusot` and stable cargo write
+`Cargo.lock` differently (see the report, B9); the committed one is the stable
+one.
+
 ## Layout
 
 - `src/raw.rs`: logic functions (`pow10_spec`, `debit_sum`, `credit_sum`,

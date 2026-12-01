@@ -210,13 +210,11 @@ pub fn checked_sub(a: u128, b: u128) -> Option<u128> {
 
 /// P2: adding then subtracting `b` gives back `a`.
 #[requires(a@ + b@ <= u128::MAX@)]
-pub fn p2_add_sub_round_trip(a: u128, b: u128) {
+#[ensures(result == Some(a))]
+pub fn p2_add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
     match checked_add(a, b) {
-        Some(s) => {
-            let back = checked_sub(s, b);
-            proof_assert!(back == Some(a));
-        }
-        None => proof_assert!(false),
+        Some(s) => checked_sub(s, b),
+        None => None,
     }
 }
 
@@ -282,6 +280,7 @@ pub fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
 }
 
 /// P4: if `widen(w, k) = Some(x)` then `narrow(x, k) = Some((w, 0))`.
+#[logic]
 #[requires(k@ <= 38)]
 #[requires(pow10_spec(k@) > 0)]
 #[ensures((w@ * pow10_spec(k@)) / pow10_spec(k@) == w@)]
@@ -413,7 +412,11 @@ pub fn lemma_split_conserves(v: Int, n: Int, d: Int) {}
 /// P7 split conservation on the executable function: for `n <= den`, the part
 /// rounded up and the rest rounded down are both `Some` and add back to `v`.
 #[requires(den@ != 0 && n@ <= den@)]
-pub fn p7_split_conserves(v: u64, n: u64, den: u64) {
+#[ensures(match result {
+    Some((u, d)) => u@ + d@ == v@,
+    None => false,
+})]
+pub fn p7_split_conserves(v: u64, n: u64, den: u64) -> Option<(u64, u64)> {
     let up = mul_div_64(v, n, den, Rounding::Up);
     let down = mul_div_64(v, den - n, den, Rounding::Down);
     proof_assert!({
@@ -421,7 +424,150 @@ pub fn p7_split_conserves(v: u64, n: u64, den: u64) {
         true
     });
     match (up, down) {
-        (Some(u), Some(d)) => proof_assert!(u@ + d@ == v@),
-        _ => proof_assert!(false),
+        (Some(u), Some(d)) => Some((u, d)),
+        _ => None,
+    }
+}
+
+// Copied unchanged from `cala-money/src/raw.rs` (the tests for functions present here).
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const D: Direction = Direction::Debit;
+    const C: Direction = Direction::Credit;
+
+    fn entry(direction: Direction, units: u128) -> RawEntry {
+        RawEntry { direction, units }
+    }
+
+    #[test]
+    fn pow10_table() {
+        assert_eq!(pow10(0), Some(1));
+        assert_eq!(pow10(1), Some(10));
+        assert_eq!(pow10(38), Some(10u128.pow(38)));
+        assert_eq!(pow10(39), None);
+        assert_eq!(pow10(u8::MAX), None);
+        let mut k = 0;
+        while k <= MAX_DIGITS {
+            assert_eq!(pow10(k), Some(10u128.pow(k as u32)));
+            k += 1;
+        }
+    }
+
+    #[test]
+    fn add_and_sub() {
+        assert_eq!(checked_add(0, 0), Some(0));
+        assert_eq!(checked_add(1, 2), Some(3));
+        assert_eq!(checked_add(u128::MAX, 0), Some(u128::MAX));
+        assert_eq!(checked_add(u128::MAX, 1), None);
+        assert_eq!(checked_add(u128::MAX - 1, 1), Some(u128::MAX));
+        assert_eq!(checked_sub(0, 0), Some(0));
+        assert_eq!(checked_sub(0, 1), None);
+        assert_eq!(checked_sub(u128::MAX, u128::MAX), Some(0));
+        assert_eq!(checked_sub(u128::MAX, 1), Some(u128::MAX - 1));
+    }
+
+    #[test]
+    fn net_range() {
+        assert_eq!(net(0, 0), Some(0));
+        assert_eq!(net(1, 3), Some(2));
+        assert_eq!(net(3, 1), Some(-2));
+        assert_eq!(net(0, i128::MAX as u128), Some(i128::MAX));
+        assert_eq!(net(0, i128::MAX as u128 + 1), None);
+        assert_eq!(net(i128::MAX as u128 + 1, 0), Some(i128::MIN));
+        assert_eq!(net(i128::MAX as u128 + 2, 0), None);
+        assert_eq!(net(u128::MAX, 0), None);
+        assert_eq!(net(0, u128::MAX), None);
+        assert_eq!(net(u128::MAX, u128::MAX), Some(0));
+    }
+
+    #[test]
+    fn widen_edges() {
+        assert_eq!(widen(0, 38), Some(0));
+        assert_eq!(widen(0, 39), None);
+        assert_eq!(widen(1, 38), Some(10u128.pow(38)));
+        assert_eq!(widen(3, 38), Some(3 * 10u128.pow(38)));
+        assert_eq!(widen(4, 38), None);
+        assert_eq!(widen(u128::MAX, 0), Some(u128::MAX));
+        assert_eq!(widen(u128::MAX, 1), None);
+        assert_eq!(widen(u128::MAX / 10, 1), Some(u128::MAX / 10 * 10));
+        assert_eq!(widen(u128::MAX / 10 + 1, 1), None);
+    }
+
+    #[test]
+    fn narrow_edges() {
+        assert_eq!(narrow(0, 0), Some((0, 0)));
+        assert_eq!(narrow(1234, 2), Some((12, 34)));
+        assert_eq!(narrow(1234, 38), Some((0, 1234)));
+        assert_eq!(narrow(1234, 39), None);
+        assert_eq!(
+            narrow(u128::MAX, 38),
+            Some((u128::MAX / 10u128.pow(38), u128::MAX % 10u128.pow(38)))
+        );
+        assert_eq!(narrow_exact(1200, 2), Some(12));
+        assert_eq!(narrow_exact(1201, 2), None);
+        assert_eq!(narrow_exact(0, 38), Some(0));
+        assert_eq!(narrow_exact(0, 39), None);
+        assert_eq!(narrow_exact(u128::MAX, 0), Some(u128::MAX));
+    }
+
+    #[test]
+    fn widen_then_narrow_round_trips() {
+        let x = widen(42, 5).unwrap();
+        assert_eq!(narrow(x, 5), Some((42, 0)));
+        assert_eq!(narrow_exact(x, 5), Some(42));
+    }
+
+    #[test]
+    fn totals_and_balance() {
+        assert_eq!(totals(&[]), Some((0, 0)));
+        assert_eq!(is_balanced(&[]), Some(true));
+        let es = [entry(D, 5), entry(C, 3), entry(C, 2)];
+        assert_eq!(totals(&es), Some((5, 5)));
+        assert_eq!(is_balanced(&es), Some(true));
+        let es = [entry(D, 5), entry(C, 4)];
+        assert_eq!(is_balanced(&es), Some(false));
+        let es = [entry(D, u128::MAX), entry(D, 1), entry(C, 1)];
+        assert_eq!(totals(&es), None);
+        assert_eq!(is_balanced(&es), None);
+        let es = [entry(C, u128::MAX), entry(C, 1)];
+        assert_eq!(totals(&es), None);
+        let es = [entry(D, u128::MAX), entry(C, u128::MAX)];
+        assert_eq!(is_balanced(&es), Some(true));
+    }
+
+    #[test]
+    fn mul_div_64_cases() {
+        assert_eq!(mul_div_64(10, 1, 0, Rounding::Down), None);
+        assert_eq!(mul_div_64(10, 1, 0, Rounding::Up), None);
+        assert_eq!(mul_div_64(10, 3, 5, Rounding::Down), Some(6));
+        assert_eq!(mul_div_64(10, 3, 5, Rounding::Up), Some(6));
+        assert_eq!(mul_div_64(10, 1, 3, Rounding::Down), Some(3));
+        assert_eq!(mul_div_64(10, 1, 3, Rounding::Up), Some(4));
+        assert_eq!(mul_div_64(0, 0, 1, Rounding::Up), Some(0));
+        assert_eq!(
+            mul_div_64(u64::MAX, u64::MAX, u64::MAX, Rounding::Up),
+            Some(u64::MAX)
+        );
+        assert_eq!(mul_div_64(u64::MAX, 2, 1, Rounding::Down), None);
+        assert_eq!(mul_div_64(u64::MAX, 3, 2, Rounding::Down), None);
+        assert_eq!(mul_div_64(u64::MAX, u64::MAX, 1, Rounding::Down), None);
+    }
+
+    #[test]
+    fn mul_div_64_split_conserves() {
+        let cases: [(u64, u64, u64); 5] = [
+            (100, 1, 3),
+            (101, 2, 7),
+            (u64::MAX, 1, 2),
+            (u64::MAX, 0, 9),
+            (7, 9, 9),
+        ];
+        for (v, n, den) in cases {
+            let up = mul_div_64(v, n, den, Rounding::Up).unwrap();
+            let down = mul_div_64(v, den - n, den, Rounding::Down).unwrap();
+            assert_eq!(up as u128 + down as u128, v as u128);
+        }
     }
 }

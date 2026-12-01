@@ -12,7 +12,7 @@ KANI_TIMEOUT ?= 600
 	kani-setup verify-kani verify-kani-full-width verify-kani-p8 \
 	aeneas-extract aeneas-check-extract aeneas-build verify-aeneas \
 	verify-verus \
-	verify-creusot
+	verify-creusot check-creusot-stable
 
 # Kani and Aeneas must verify the reference raw core byte for byte.
 check-copies:
@@ -58,3 +58,16 @@ verify-verus:
 # ── Creusot ─────────────────────────────────────────────────────────────
 verify-creusot:
 	cd $(V)/money-creusot && nix develop $(ROOT)#creusot -c cargo creusot
+
+# Addendum part B: the annotated crates build, test, lint and format on the
+# workspace's stable toolchain (default dev shell), with contracts erased.
+CREUSOT_STABLE_MANIFESTS := $(V)/money-creusot/Cargo.toml
+
+check-creusot-stable:
+	cd $(ROOT) && nix develop -c sh -ec 'for m in $(CREUSOT_STABLE_MANIFESTS); do \
+	  echo "== $$m"; \
+	  cargo build --manifest-path $$m; \
+	  cargo test --manifest-path $$m; \
+	  cargo clippy --manifest-path $$m --all-targets --all-features -- --deny warnings; \
+	  cargo fmt --manifest-path $$m --check; \
+	done'
