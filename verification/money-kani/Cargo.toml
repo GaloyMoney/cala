@@ -1,0 +1,17 @@
+[package]
+name = "money-kani"
+version = "0.37.1-dev"
+edition = "2021"
+publish = false
+
+[dependencies]
+
+[features]
+# Harnesses on full-width operands that are known to exceed the time limit.
+full-width = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+# Keep this crate out of the main workspace.
+[workspace]

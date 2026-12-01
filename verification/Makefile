@@ -1,0 +1,55 @@
+# Prover spike. Each target enters its own nix dev shell; run from anywhere,
+# e.g. `make -C verification verify-verus` or `make verify-verus` at the root.
+# See verification/REPORT.md.
+
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+REF  := $(ROOT)/cala-money/src/raw.rs
+V    := $(ROOT)/verification
+# Per-harness limit for Kani, in seconds (handoff: 10 minutes).
+KANI_TIMEOUT ?= 600
+
+.PHONY: check-copies \
+	kani-setup verify-kani verify-kani-full-width \
+	aeneas-extract aeneas-check-extract aeneas-build verify-aeneas \
+	verify-verus \
+	verify-creusot
+
+# Kani and Aeneas must verify the reference raw core byte for byte.
+check-copies:
+	diff -u $(REF) $(V)/money-kani/src/raw.rs
+	diff -u $(REF) $(V)/money-aeneas/src/raw.rs
+
+# ── Kani ────────────────────────────────────────────────────────────────
+kani-setup:
+	cd $(ROOT) && nix develop .#kani -c $(V)/scripts/kani-setup.sh
+
+verify-kani: check-copies kani-setup
+	cd $(ROOT) && nix develop .#kani -c $(V)/scripts/kani-run.sh $(KANI_TIMEOUT)
+
+# Harnesses on full-width operands; each is expected to hit the time limit.
+verify-kani-full-width: kani-setup
+	cd $(ROOT) && nix develop .#kani -c $(V)/scripts/kani-run.sh $(KANI_TIMEOUT) \
+	  --features full-width --harness full_width
+
+# ── Aeneas + Lean ───────────────────────────────────────────────────────
+# Regenerate the Lean translation of money-aeneas/src/raw.rs.
+aeneas-extract: check-copies
+	cd $(ROOT) && nix develop .#aeneas -c $(V)/scripts/aeneas-extract.sh
+
+# Fails if regenerating changes the committed generated files.
+aeneas-check-extract: aeneas-extract
+	cd $(ROOT) && git diff --exit-code -- verification/money-aeneas/lean/MoneyAeneas
+
+# Build the Lake project, which checks every proof.
+aeneas-build:
+	cd $(ROOT) && nix develop .#aeneas -c $(V)/scripts/aeneas-build.sh
+
+verify-aeneas: aeneas-check-extract aeneas-build
+
+# ── Verus ───────────────────────────────────────────────────────────────
+verify-verus:
+	cd $(V)/money-verus && nix develop $(ROOT)#verus -c verus --crate-type=lib src/lib.rs
+
+# ── Creusot ─────────────────────────────────────────────────────────────
+verify-creusot:
+	cd $(V)/money-creusot && nix develop $(ROOT)#creusot -c cargo creusot
