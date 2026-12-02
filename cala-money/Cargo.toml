@@ -1,0 +1,9 @@
+[package]
+name = "cala-money"
+version = "0.37.1-dev"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Reference integer money type for the prover spike (not published)"
+
+[dependencies]

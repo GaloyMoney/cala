@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_amount_Usd": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_checked_sub_Usd": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_units_Usd": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_one_less": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

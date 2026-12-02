@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_p4_widen_then_narrow": { "prover": "z3", "time": 0.026 } }
+  }
+}

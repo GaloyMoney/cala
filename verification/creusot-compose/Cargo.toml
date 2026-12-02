@@ -1,0 +1,17 @@
+# Addendum part C: proofs that compose across crates. Kept out of the main
+# workspace; this is its own workspace with two members.
+[workspace]
+resolver = "3"
+members = ["amount", "facility"]
+
+[workspace.package]
+version = "0.37.1-dev"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+creusot-std = { version = "0.15.0", default-features = false }
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

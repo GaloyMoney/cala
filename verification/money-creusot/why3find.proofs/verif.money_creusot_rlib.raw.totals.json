@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_len_RawEntry": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_totals": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc5", "time": 0.438 } ]
+      }
+    }
+  }
+}

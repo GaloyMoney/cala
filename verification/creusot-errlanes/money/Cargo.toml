@@ -1,0 +1,17 @@
+[package]
+name = "errlanes-money"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+errlanes.workspace = true
+
+# Only `cargo creusot` sets cfg(creusot), so a normal build has no creusot-std
+# in its dependency graph.
+[target.'cfg(creusot)'.dependencies]
+creusot-std.workspace = true
+
+[lints]
+workspace = true

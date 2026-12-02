@@ -1,0 +1,14 @@
+[package]
+name = "compose-facility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Only the typed shell: no direct dependency on money-creusot.
+[dependencies]
+creusot-std.workspace = true
+compose-amount = { path = "../amount" }
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "errlanes-facility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+errlanes.workspace = true
+errlanes-money = { path = "../money" }
+
+[target.'cfg(creusot)'.dependencies]
+creusot-std.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_shift_ends": { "prover": "z3", "time": 0.005 } }
+  }
+}

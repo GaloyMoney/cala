@@ -16,6 +16,10 @@
     };
     crane.url = "github:ipetkov/crane";
     process-compose-flake.url = "github:Platonic-Systems/process-compose-flake";
+    # Prover spike only (devShells.aeneas); keeps its own nixpkgs pin.
+    aeneas.url = "github:AeneasVerif/aeneas/b434e6e83413c88a359dd15a2068885ccc4744c2";
+    # Prover spike only (devShells.creusot): release v0.15.0.
+    creusot.url = "github:creusot-rs/creusot/fd4d85b2c237ef93147e99f6a0c04acfc89a6a17";
   };
   outputs = {
     self,
@@ -25,6 +29,8 @@
     advisory-db,
     crane,
     process-compose-flake,
+    aeneas,
+    creusot,
   }:
     flake-utils.lib.eachDefaultSystem
     (system: let
@@ -445,6 +451,64 @@
 
         echo "Tests completed successfully!"
       '';
+
+      # ── Prover dev shells (verification/, not part of `checks`) ────────
+      # Each tool's state lives under `.nix-deps/` in the checkout.
+      proverHome = ''
+        PROVER_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+        export PROVER_DEPS="$PROVER_ROOT/.nix-deps/provers"
+        mkdir -p "$PROVER_DEPS"
+      '';
+
+      # Kani: the release bundle and the nightly toolchain it was built
+      # against are both fetched by nix; only `kani-verifier` (the `cargo kani`
+      # front end) is built from crates.io into `.nix-deps/`.
+      kaniVersion = "0.68.0";
+      kaniBundles = {
+        aarch64-darwin = {
+          target = "aarch64-apple-darwin";
+          hash = "sha256-pdOaXV50glOlU6pi8pXGw5coeSeijl4yaR1/8u2gw5g=";
+        };
+        x86_64-linux = {
+          target = "x86_64-unknown-linux-gnu";
+          hash = "sha256-MuK0hNc+3gu/ZKLPCHnEJZQiSX2K7E7mfUSN6a54Q9M=";
+        };
+      };
+      kaniBundle = pkgs.lib.mapNullable (b:
+        pkgs.fetchurl {
+          url = "https://github.com/model-checking/kani/releases/download/kani-${kaniVersion}/kani-${kaniVersion}-${b.target}.tar.gz";
+          inherit (b) hash;
+        }) (kaniBundles.${system} or null);
+      kaniToolchain = pkgs.rust-bin.nightly."2026-08-21".minimal.override {
+        extensions = ["rustc-dev" "rust-src" "llvm-tools-preview" "rustfmt"];
+      };
+
+      # Aeneas + Charon from the Aeneas flake (pinned above). Charon needs the
+      # nightly toolchain it was built against, exported by the Charon flake.
+      # Lean comes from elan, which reads the version from
+      # verification/money-aeneas/lean/lean-toolchain (the one Aeneas pins).
+      # Verus: pinned binary release fetched by nix. It is built against Rust
+      # 1.100.0, the same toolchain as the workspace, so rustup is bypassed
+      # (VERUS_USE_RUSTUP=0) and rust_verify loads rustc from rustToolchain.
+      verusVersion = "0.2026.11.29.f823b28";
+      verusReleases = {
+        aarch64-darwin = {
+          platform = "arm64-macos";
+          hash = "sha256-hoNYY+agM/2CEMbubRvAzRawlRcjXZ6wyN0YqHF9/tI=";
+        };
+        x86_64-linux = {
+          platform = "x86-linux";
+          hash = "sha256-vorUeAVprdTc8hF1yOEWZMS5VggPdYG78HgX1lKjqmE=";
+        };
+      };
+      verusRelease = pkgs.lib.mapNullable (r:
+        pkgs.fetchzip {
+          url = "https://github.com/verus-lang/verus/releases/download/release/${verusVersion}/verus-${verusVersion}-${r.platform}.zip";
+          inherit (r) hash;
+        }) (verusReleases.${system} or null);
+
+      aeneasPkgs = aeneas.packages.${system};
+      charonToolchain = aeneas.inputs.charon.packages.${system}.rustToolchain;
     in
       with pkgs; {
         packages = {
@@ -505,6 +569,63 @@
           shellHook = ''
             eval "$(${devEnv}/bin/cala-dev-env)"
           '';
+        };
+
+        devShells.kani = mkShell {
+          # CBMC's goto-cc invokes `gcc`; on macOS point it at the stdenv cc.
+          packages =
+            [rustToolchain coreutils gnumake]
+            ++ pkgs.lib.optionals stdenv.hostPlatform.isDarwin [
+              (writeShellScriptBin "gcc" ''exec ${stdenv.cc}/bin/cc "$@"'')
+            ];
+          shellHook =
+            proverHome
+            + ''
+              export KANI_HOME="$PROVER_DEPS/kani"
+              export KANI_VERSION=${kaniVersion}
+              export KANI_TOOLCHAIN=${kaniToolchain}
+              export KANI_BUNDLE=${
+                if kaniBundle == null
+                then ""
+                else kaniBundle
+              }
+              export PATH="$KANI_HOME/cargo/bin:$PATH"
+            '';
+        };
+
+        devShells.aeneas = mkShell {
+          packages = [aeneasPkgs.aeneas charonToolchain elan gnumake git coreutils diffutils];
+          shellHook =
+            proverHome
+            + ''
+              export ELAN_HOME="$PROVER_DEPS/elan"
+              export PATH="$ELAN_HOME/bin:$PATH"
+            '';
+        };
+
+        devShells.verus = mkShell {
+          packages = [rustToolchain coreutils gnumake];
+          shellHook = pkgs.lib.optionalString (verusRelease != null) ''
+            export PATH="${verusRelease}:$PATH"
+            export VERUS_USE_RUSTUP=0
+            export DYLD_FALLBACK_LIBRARY_PATH="${rustToolchain}/lib"
+            export LD_LIBRARY_PATH="${rustToolchain}/lib"
+          '';
+        };
+
+        # Creusot's wrapped package bundles cargo-creusot, its Rust toolchain,
+        # Why3, why3find and the SMT solvers. `free` uses the free Alt-Ergo
+        # 2.4.3; the `default` package needs the unfree Alt-Ergo 2.6.
+        # cargo-creusot writes why3.conf to the user's config dir (from $HOME);
+        # point HOME into .nix-deps/ so nothing is written outside the checkout.
+        devShells.creusot = mkShell {
+          packages = [creusot.packages.${system}.free coreutils gnumake git];
+          shellHook =
+            proverHome
+            + ''
+              export HOME="$PROVER_DEPS/creusot-home"
+              mkdir -p "$HOME"
+            '';
         };
 
         formatter = alejandra;

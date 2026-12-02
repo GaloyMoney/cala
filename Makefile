@@ -65,3 +65,9 @@ check-event-schemas: event-schemas
 # lives in fuzz/corpus/ (gitignored); seeds are committed.
 fuzz:
 	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
+
+# Prover spike (verification/REPORT.md). Each target enters its own nix dev
+# shell (`nix develop .#kani` etc.); none of them is part of `nix flake check`.
+.PHONY: verify-kani verify-aeneas verify-verus verify-creusot
+verify-kani verify-aeneas verify-verus verify-creusot:
+	$(MAKE) -C verification $@

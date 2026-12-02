@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lift_LimitRejection": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

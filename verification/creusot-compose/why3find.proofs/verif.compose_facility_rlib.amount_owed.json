@@ -1,0 +1,17 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_amount_owed": { "prover": "alt-ergo", "time": 0.022 },
+      "vc_branch_Option_Amount_Usd": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_residual_Option_Amount_Usd": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_interest_for_period": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_total_due": { "prover": "alt-ergo", "time": 0.008 }
+    }
+  }
+}

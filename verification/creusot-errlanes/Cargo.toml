@@ -1,0 +1,19 @@
+# Errlanes spike: a rejection chain (derive(Rejection), derive(Lift), compose)
+# under Creusot contracts, with creusot-std kept out of normal builds. Kept out
+# of the main workspace; this is its own workspace with two members.
+[workspace]
+resolver = "3"
+members = ["money", "facility"]
+
+[workspace.package]
+version = "0.37.1-dev"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+creusot-std = { version = "0.15.0", default-features = false }
+errlanes = "0.24.0"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

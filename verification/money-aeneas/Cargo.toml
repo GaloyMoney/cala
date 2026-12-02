@@ -1,0 +1,10 @@
+[package]
+name = "money-aeneas"
+version = "0.37.1-dev"
+edition = "2021"
+publish = false
+
+[dependencies]
+
+# Keep this crate out of the main workspace.
+[workspace]

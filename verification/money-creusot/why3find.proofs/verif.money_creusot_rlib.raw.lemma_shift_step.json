@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_shift_step": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc4", "time": 0.778 } ]
+      }
+    }
+  }
+}

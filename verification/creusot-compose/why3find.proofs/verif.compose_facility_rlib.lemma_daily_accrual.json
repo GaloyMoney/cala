@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_daily_accrual": { "prover": "z3", "time": 0.021 } }
+  }
+}

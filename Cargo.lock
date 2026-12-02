@@ -395,6 +395,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-money"
+version = "0.37.1-dev"
+
+[[package]]
 name = "cala-perf"
 version = "0.37.1-dev"
 dependencies = [

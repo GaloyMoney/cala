@@ -1,0 +1,27 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_or_fatal": { "prover": "alt-ergo", "time": 0.068 },
+      "vc_branch_Result_Money_Fatal": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_from_Fault_Profile": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_from_residual_Result_Money_Fault_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.008
+      },
+      "vc_into_lanes_Fatal": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_narrow_Source": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_narrow_rejected_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_narrow_rejected_Result_Money_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      }
+    }
+  }
+}
