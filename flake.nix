@@ -16,6 +16,10 @@
     };
     crane.url = "github:ipetkov/crane";
     process-compose-flake.url = "github:Platonic-Systems/process-compose-flake";
+    # The Creusot verifier, release v0.15.0. Used by `devShells.creusot` and
+    # `packages.cala-money-creusot`; see cala-money/VERIFICATION.md. The version
+    # must match `creusot-std` in cala-money/Cargo.toml.
+    creusot.url = "github:creusot-rs/creusot/fd4d85b2c237ef93147e99f6a0c04acfc89a6a17";
   };
   outputs = {
     self,
@@ -25,6 +29,7 @@
     advisory-db,
     crane,
     process-compose-flake,
+    creusot,
   }:
     flake-utils.lib.eachDefaultSystem
     (system: let
@@ -64,6 +69,17 @@
         src = rustSource;
         SQLX_OFFLINE = "true";
       };
+      creusotPkg = creusot.packages.${system}.free;
+      # For `packages.cala-money-creusot`: the Rust sources plus the prover
+      # configuration and the committed proof certificates.
+      creusotSource = pkgs.lib.cleanSourceWith {
+        src = craneLib.path ./.;
+        filter = path: type:
+          (builtins.match ".*/why3find\.json$" path != null)
+          || (builtins.match ".*/why3find\.proofs(/.*)?$" path != null)
+          || (rustSource.filter path type);
+      };
+      creusotVendor = craneLib.vendorCargoDeps {src = rustSource;};
       cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
       nativeBuildInputs = with pkgs; [
@@ -454,6 +470,31 @@
           setup-db-dev = setupDbDev;
           dev-env = devEnv;
           inherit nix-deps-base;
+
+          # Replays the committed Creusot proofs of cala-money
+          # (cala-money/VERIFICATION.md): fails if a contract no longer holds
+          # or a certificate is missing. Dependencies come from the vendored
+          # lockfile, so this needs no network. It is a package, not a check:
+          # building the Creusot toolchain is slow, so the `creusot.yml`
+          # workflow builds it only when cala-money changes.
+          cala-money-creusot = stdenv.mkDerivation {
+            name = "cala-money-creusot";
+            src = creusotSource;
+            nativeBuildInputs = [creusotPkg];
+            dontConfigure = true;
+            buildPhase = ''
+              # Everything the tools write stays under the build directory.
+              export HOME="$TMPDIR/home"
+              export CARGO_HOME="$TMPDIR/cargo-home"
+              mkdir -p "$HOME" "$CARGO_HOME"
+              cp ${creusotVendor}/config.toml "$CARGO_HOME/config.toml"
+              export CARGO_NET_OFFLINE=true
+              cargo creusot --replay
+            '';
+            installPhase = ''
+              mkdir -p $out
+            '';
+          };
         };
 
         apps.setup-db-dev = flake-utils.lib.mkApp {
@@ -504,6 +545,21 @@
           inherit nativeBuildInputs;
           shellHook = ''
             eval "$(${devEnv}/bin/cala-dev-env)"
+          '';
+        };
+
+        # `nix develop .#creusot -c cargo creusot` proves the cala-money
+        # contracts (cala-money/VERIFICATION.md). The `free` package bundles
+        # cargo-creusot, its pinned nightly toolchain, Why3, why3find and the
+        # SMT solvers; the default package needs the unfree Alt-Ergo 2.6.
+        # cargo-creusot writes a why3.conf under $HOME, so HOME points into
+        # .nix-deps/ to keep everything inside the checkout.
+        devShells.creusot = mkShell {
+          packages = [creusotPkg coreutils gnumake git];
+          shellHook = ''
+            CREUSOT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            export HOME="$CREUSOT_ROOT/.nix-deps/creusot-home"
+            mkdir -p "$HOME"
           '';
         };
 

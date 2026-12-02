@@ -3,7 +3,7 @@ NIX_DEPS_DIR := .nix-deps
 # Seconds each fuzz target runs in `make fuzz`.
 FUZZ_TIME := 60
 
-.PHONY: next-watch start-deps clean-deps setup-db reset-deps reset-deps-perf rust-example check-code build sqlx-prepare event-schemas check-event-schemas fuzz
+.PHONY: next-watch start-deps clean-deps setup-db reset-deps reset-deps-perf rust-example check-code build sqlx-prepare event-schemas check-event-schemas fuzz creusot-prove creusot-replay
 
 next-watch:
 	cargo watch -s 'cargo nextest run'
@@ -65,3 +65,18 @@ check-event-schemas: event-schemas
 # lives in fuzz/corpus/ (gitignored); seeds are committed.
 fuzz:
 	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
+
+# Creusot proofs of the cala-money contracts (cala-money/VERIFICATION.md).
+# `creusot-prove` searches for proofs and rewrites why3find.proofs/. Its short
+# time budget makes the prover split large goals into small ones, which replay
+# reliably on other machines. `creusot-replay` checks the committed proofs and
+# is what `nix build .#cala-money-creusot` runs. Both rewrite Cargo.lock: run
+# `git checkout Cargo.lock` before committing.
+CREUSOT_PROVE_ARGS := --why3find-arg=--fast --why3find-arg=50ms \
+	--why3find-arg=--time --why3find-arg=200ms
+
+creusot-prove:
+	nix develop .#creusot -c cargo creusot $(CREUSOT_PROVE_ARGS)
+
+creusot-replay:
+	nix develop .#creusot -c cargo creusot --replay

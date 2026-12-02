@@ -395,6 +395,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-money"
+version = "0.37.1-dev"
+dependencies = [
+ "creusot-std",
+ "errlanes 0.24.1-dev",
+ "schemars 1.2.3",
+ "serde",
+ "sqlx",
+]
+
+[[package]]
 name = "cala-perf"
 version = "0.37.1-dev"
 dependencies = [
@@ -589,6 +600,28 @@ name = "crc-catalog"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
+name = "creusot-std"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
+dependencies = [
+ "creusot-std-proc",
+]
+
+[[package]]
+name = "creusot-std-proc"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
+dependencies = [
+ "pearlite-syn",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "uuid",
+]
 
 [[package]]
 name = "criterion"
@@ -817,10 +850,19 @@ version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217826a958e6ea429212ebfd10aefb34626fa842c63586fbd885423b02c49792"
 dependencies = [
- "errlanes-derive",
+ "errlanes-derive 0.24.0",
  "serde_json",
  "sqlx",
  "tracing",
+]
+
+[[package]]
+name = "errlanes"
+version = "0.24.1-dev"
+source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
+dependencies = [
+ "creusot-std",
+ "errlanes-derive 0.24.1-dev",
 ]
 
 [[package]]
@@ -838,6 +880,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "errlanes-derive"
+version = "0.24.1-dev"
+source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
+dependencies = [
+ "convert_case",
+ "darling 0.24.1",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "es-entity"
 version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -845,7 +900,7 @@ checksum = "cdc4e26392c5663180d92468aea96ec8d1cfafcd71436d8fca1d646001d3e923"
 dependencies = [
  "async-stream",
  "chrono",
- "errlanes",
+ "errlanes 0.24.0",
  "es-entity-macros",
  "futures-core",
  "futures-util",
@@ -1803,6 +1858,17 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+
+[[package]]
+name = "pearlite-syn"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "percent-encoding"
