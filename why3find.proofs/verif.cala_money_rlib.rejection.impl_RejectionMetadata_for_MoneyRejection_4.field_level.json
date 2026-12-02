@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_field_level_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      }
+    }
+  }
+}

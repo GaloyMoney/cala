@@ -4,14 +4,14 @@
 
 use creusot_std::prelude::*;
 
-use crate::raw::{LOW_64, TOP_BIT};
+use crate::raw::{LOW_64, Rounding, TOP_BIT};
 
-/// `10^k` in math.
+/// `10^k` in math, for `k >= 0`. Total: a negative `k` gives 1, so that
+/// specifications built on it need no precondition.
 #[logic(open)]
 #[variant(k)]
-#[requires(k >= 0)]
 pub fn pow10_spec(k: Int) -> Int {
-    if k == 0 { 1 } else { 10 * pow10_spec(k - 1) }
+    if k <= 0 { 1 } else { 10 * pow10_spec(k - 1) }
 }
 
 /// `2^k` in math.
@@ -35,7 +35,33 @@ pub fn round_half(a: Int, d: Int) -> Int {
     (2 * a + d) / (2 * d)
 }
 
+/// `a / d` rounded as `rounding`, for `a >= 0` and `d > 0`.
+#[logic(open)]
+pub fn round_div(a: Int, d: Int, rounding: Rounding) -> Int {
+    match rounding {
+        Rounding::TowardZero => a / d,
+        Rounding::AwayFromZero => ceil_div(a, d),
+        Rounding::HalfAwayFromZero => round_half(a, d),
+    }
+}
+
+/// The larger of two integers.
+#[logic(open)]
+pub fn max_int(a: Int, b: Int) -> Int {
+    if a >= b { a } else { b }
+}
+
 // ------------------------------------------------------------ integer lemmas
+
+/// Moving `u2 / 10^e2` to the finer exponent `e` as `u = u2 * 10^(e - e2)`
+/// keeps its value at exponent 38.
+#[logic]
+#[requires(0 <= e2 && e2 <= e && e <= 38)]
+#[requires(u == u2 * pow10_spec(e - e2))]
+#[ensures(u * pow10_spec(38 - e) == u2 * pow10_spec(38 - e2))]
+pub(crate) fn lemma_rescale_value(u: Int, e: Int, u2: Int, e2: Int) {
+    lemma_pow10_add(e - e2, 38 - e);
+}
 
 /// `10^k` is positive.
 #[logic]
@@ -73,6 +99,36 @@ pub(crate) fn lemma_div_unique(a: Int, d: Int, q: Int, r: Int) {
         proof_assert!(q - a / d <= -1 ==> d * (q - a / d) <= -d);
         proof_assert!(q == a / d)
     }
+}
+
+/// An exact division multiplies back: `a % d == 0` gives `a == (a / d) * d`.
+#[logic]
+#[requires(d > 0 && a >= 0 && a % d == 0)]
+#[ensures(a == (a / d) * d)]
+pub(crate) fn lemma_div_exact(a: Int, d: Int) {
+    pearlite! {
+        proof_assert!(a == d * (a / d) + a % d)
+    }
+}
+
+/// A multiple of `10^k` for `k >= 1` is a multiple of 10.
+#[logic]
+#[requires(k >= 1)]
+#[ensures((u * pow10_spec(k)) % 10 == 0)]
+pub(crate) fn lemma_pow10_mul_mod10(u: Int, k: Int) {
+    pearlite! {
+        proof_assert!(u * pow10_spec(k) == 10 * (u * pow10_spec(k - 1)))
+    }
+}
+
+/// `u * 10^k` is a multiple of `10^k`, and dividing gives back `u`.
+#[logic]
+#[requires(k >= 0 && u >= 0)]
+#[ensures((u * pow10_spec(k)) % pow10_spec(k) == 0)]
+#[ensures((u * pow10_spec(k)) / pow10_spec(k) == u)]
+pub(crate) fn lemma_mul_div_pow10(u: Int, k: Int) {
+    lemma_pow10_pos(k);
+    lemma_div_unique(u * pow10_spec(k), pow10_spec(k), u, 0)
 }
 
 /// Comparing `x * s` with `y * s` for `s > 0` compares `x` with `y`.

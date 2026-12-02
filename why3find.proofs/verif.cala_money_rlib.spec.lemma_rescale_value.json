@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_rescale_value": { "prover": "alt-ergo", "time": 0.01 }
+    }
+  }
+}

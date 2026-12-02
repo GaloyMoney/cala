@@ -16,6 +16,11 @@ mod raw;
 #[cfg(creusot)]
 mod spec;
 
+mod currency;
 mod rejection;
+mod scaled;
+
+pub use currency::*;
 pub use raw::Rounding;
 pub use rejection::*;
+pub use scaled::*;
