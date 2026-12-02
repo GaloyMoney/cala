@@ -67,13 +67,14 @@ fuzz:
 	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
 
 # Creusot proofs of the cala-money contracts (cala-money/VERIFICATION.md).
-# `creusot-prove` searches for proofs and rewrites why3find.proofs/. Its short
-# time budget makes the prover split large goals into small ones, which replay
-# reliably on other machines. `creusot-replay` checks the committed proofs and
-# is what `nix build .#cala-money-creusot` runs. Both rewrite Cargo.lock: run
-# `git checkout Cargo.lock` before committing.
+# `creusot-prove` searches for proofs and rewrites why3find.proofs/. The time
+# budget is 2 s per goal: the bit-level lemmas behind `mul_wide` and `div_wide`
+# need about 1 s and are not split further by the tactics. Replay allows every
+# proof at least 2.5 s (`time` in why3find.json). `creusot-replay` checks the
+# committed proofs and is what `nix build .#cala-money-creusot` runs. Both
+# rewrite Cargo.lock: run `git checkout Cargo.lock` before committing.
 CREUSOT_PROVE_ARGS := --why3find-arg=--fast --why3find-arg=50ms \
-	--why3find-arg=--time --why3find-arg=200ms
+	--why3find-arg=--time --why3find-arg=2s
 
 creusot-prove:
 	nix develop .#creusot -c cargo creusot $(CREUSOT_PROVE_ARGS)
