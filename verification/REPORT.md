@@ -431,6 +431,12 @@ crates that return `errlanes` 0.24.0 rejections instead of `Option`, with
 - **b. Can it be compiled with no Creusot in the release binary? Yes.** A stable
   release build compiles no `creusot-std`, `cargo tree` does not list it, and
   the repo's `cargo deny` licence check passes on the workspace.
+- **c. Can lane preservation be proved (added after a and b)? Yes for
+  synchronous code.** Partial lifts, `narrow_rejected()`, lane widening through
+  `?` and fault pass-through all verify, with contracts that name the lane and,
+  in the `Rejected` lane, the rejection. Creusot does not support `async fn`,
+  so a service function has to be an unverified async shell around a verified
+  synchronous core.
 
 ### The chain
 
@@ -445,7 +451,8 @@ that names each variant. Level 2 propagates it five ways:
 | R4 | `settle_fail` | `?` from a bare rejection into `Fail<SettlementRejection, lanes!(Fatal)>` | proved, variant-precise, and `Err(_) => false` for the fault lanes. Rests on assumed contracts for errlanes |
 | R5 | `settle_lift` | `.lift()` | proved, as R4; the `Fatal` lane that `.lift()` enables is proved unreachable because the lift is total. Rests on assumed contracts for errlanes |
 
-`make -C verification verify-creusot-errlanes`: `Proved (9 files)`.
+`make -C verification verify-creusot-errlanes`: `Proved (15 files)` with the
+lane functions below; clean `--no-cache` run about 90 s.
 
 Mutation checks (each reverted afterwards):
 
@@ -457,6 +464,52 @@ Mutation checks (each reverted afterwards):
 | R4, R5: `WrongCurrency` when currencies are equal | both fail | both fail |
 | R4, R5: add `ensures(false)` | both fail (the assumed contracts are not contradictory) | both fail; the other 7 files still prove |
 
+### Lane preservation, narrowing and partial lifts
+
+The contracts here say which lane a failure is in and, in the `Rejected` lane,
+which rejection. They say nothing about the payload of a fault (`facility/src/lanes.rs`).
+
+| | Function | What it uses | Proved |
+|---|---|---|---|
+| L1 | `add_within_limit` | a partial lift (`Unmapped = MoneyRejection`) through `.lift()` | the mapped case is `Rejected(LimitRejection::Overflow)` exactly on overflow; the unmapped case is `Fatal` exactly on a currency mismatch; nothing else |
+| L2 | `add_or_fatal` | `narrow_rejected()` on a bare rejection, then `?` into `Fault<lanes!(Fatal)>` | every failure is `Fatal`, exactly when the addition rejects |
+| L3 | `settle_or_fatal` | `narrow_rejected()` on a `Fail` | the three rejections become `Fatal` |
+| L4 | `settle_wide` | `?` from `Fail<_, lanes!(Fatal)>` into `Fail<_, lanes!(Transient, Fatal)>` | the rejection is unchanged; no `Transient` or `Fatal` appears |
+| L5 | `accrue` | takes `loaded: Result<Money, Fault<lanes!(Transient, Fatal)>>` (standing for an IO result), then `?` twice | a `Transient` input gives a `Transient` result, a `Fatal` gives a `Fatal`; otherwise the only failures are the two rejections of the addition, by name |
+
+The partial lift for L1 is a hand-written `Lift<MoneyRejection>` impl with an
+`ensures`, proved by Creusot. `#[lift(Source, unhandled = fatal)]` generates
+that impl without a contract, so E3 below applies to partial lifts as well.
+
+Mutation checks on L1–L5: a wrong lane or condition in each contract (five
+mutations, one run) and `ensures(false)` on all five (one run). In both runs
+each of the five functions fails and the other ten files still prove.
+
+**Async.** Creusot 0.15 does not translate `async fn`: "async is not yet
+supported", even for a body with no `.await`. A contract on an `async fn`
+crashes the tool (an internal assertion while translating the contract). What works is an async shell
+in a `#[trusted]` module that does the IO and calls a verified synchronous
+function with the results (`facility/src/service.rs`: `accrue_interest` calls
+`accrue`). The shell itself is not verified.
+
+### How contracts in errlanes would reach a consumer
+
+- Contracts are attributes in the source, and a published crate is source, so
+  publishing errlanes with annotations behind `cfg(creusot)` publishes the
+  contracts.
+- `cargo creusot` compiles every dependency with its own compiler and
+  `--cfg=creusot`. A dependency that links `creusot-std` is translated and its
+  contracts exported for dependents (a `.cmeta` file under `target/creusot`);
+  one that does not is compiled as plain Rust (`creusot-rustc/src/main.rs`).
+  In this spike `creusot-std`, `errlanes-money` and `errlanes-facility` have a
+  `.cmeta`; `errlanes` does not.
+- A consumer does not re-prove a dependency (part C: level 2 is not re-proved
+  when level 3 is checked). The proof certificates (`why3find.proofs/`) are
+  needed only by errlanes' own CI, and need not be in the published package.
+- The consumer's Creusot must match: `cargo creusot` replaces `creusot-std`
+  with its own copy, so errlanes and its consumers have to agree on one
+  `creusot-std` version. I have not tested a published annotated dependency.
+
 ### What is trusted or assumed
 
 - **`#[trusted]` modules.** `money/src/rejection.rs` and
@@ -464,16 +517,20 @@ Mutation checks (each reverted afterwards):
   the errlanes derives generate there is not verified: `Display`, `Error`,
   `code()`, `level()`, the `*Code` enums and their std derives, the code
   catalogue consts, and the `From` impls of `derive(Lift)` and `compose`.
-- **Assumed contracts for errlanes** (`facility/src/errlanes_spec.rs`, five
-  `extern_spec!` items, 89 lines with comments): `Classify::classify` for a bare
-  rejection, the blanket `IntoLanes::into_lanes`, the blanket `Lift::lift` for a
-  total `From`, `From<W> for Fail<D, M>`, and `ResultExt::lift`. I wrote them
-  from reading `carrier.rs`, `classify.rs`, `fail.rs` and `result_ext.rs`; they
-  are not checked against that source.
-- Not covered: the `Denied` and `Transient` lanes, partial lifts
-  (`unhandled = fatal`), `Classify` wrappers for foreign errors, the lane
-  widening `From<Fail<R, S>> for Fail<R, D>`, `narrow_*`, and payload-carrying
-  variants.
+- **Assumed contracts for errlanes** (`facility/src/errlanes_spec.rs`, 16
+  contracts, 201 lines with comments). For R4 and R5: `Classify::classify` for
+  a bare rejection, the blanket `IntoLanes::into_lanes`, the blanket
+  `Lift::lift` for a total `From`, `From<W> for Fail<D, M>`, and
+  `ResultExt::lift`. For L1–L5: `IntoLanes` for `Fatal`, `Transient`, `Denied`
+  and `Fault<L>`, `From<W> for Fault<M>`, `ResultExt::narrow_rejected` and the
+  three impls behind it, and lane widening for two of the 19 profile pairs. I
+  wrote them from reading `carrier.rs`, `classify.rs`, `fail.rs` and
+  `result_ext.rs`; they are not checked against that source.
+- **`#[trusted]` async shell.** `facility/src/service.rs`.
+- Not covered: the `Denied` lane in a function (only its conversion contracts
+  exist), `narrow_transient`, `narrow_denied`, `rejected()`, `Classify`
+  wrappers for foreign errors, the other 17 widening pairs, the `Fault` to
+  `Fault` widenings, and payload-carrying variants.
 
 ### What the errlanes derives hit under Creusot 0.15
 

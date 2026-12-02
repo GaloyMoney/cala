@@ -15,7 +15,7 @@ carry a contract**, which the errlanes derives do not emit today. Details are in
 | Crate | Contents |
 |---|---|
 | `money/` (`errlanes-money`) | `MoneyRejection` (`derive(Rejection)`), `checked_add` returning `Result<Money, MoneyRejection>` |
-| `facility/` (`errlanes-facility`) | `FacilityRejection` (`derive(Lift)`), `LedgerRejection` (`compose`), `SettlementRejection` (hand-written `From` with a contract), and R1–R5 below |
+| `facility/` (`errlanes-facility`) | `FacilityRejection` (`derive(Lift)`), `LedgerRejection` (`compose`), `SettlementRejection` (hand-written `From` with a contract), `LimitRejection` (hand-written partial `Lift`), and R1–R5 and L1–L5 below |
 
 | | Function | Conversion | Contract can name the rejection? |
 |---|---|---|---|
@@ -25,9 +25,23 @@ carry a contract**, which the errlanes derives do not emit today. Details are in
 | R4 | `settle_fail` | `?` from a bare rejection into `Fail<_, lanes!(Fatal)>` | yes, given contracts for errlanes |
 | R5 | `settle_lift` | `.lift()` | yes, given contracts for errlanes |
 
-`facility/src/errlanes_spec.rs` holds the contracts R4 and R5 assume for
-errlanes' own conversions (five `extern_spec!` items). They are not proved
-against the errlanes source.
+Lane preservation (`facility/src/lanes.rs`). The contracts name the lane and,
+in the `Rejected` lane, the rejection; they say nothing about a fault's payload.
+
+| | Function | What it uses |
+|---|---|---|
+| L1 | `add_within_limit` | a partial lift: the unmapped case goes to `Fatal` |
+| L2 | `add_or_fatal` | `narrow_rejected()` on a bare rejection |
+| L3 | `settle_or_fatal` | `narrow_rejected()` on a `Fail` |
+| L4 | `settle_wide` | `?` widening `lanes!(Fatal)` to `lanes!(Transient, Fatal)` |
+| L5 | `accrue` | a fault passed in keeps its lane; otherwise only named rejections |
+
+`facility/src/service.rs` is an async shell that calls `accrue`. Creusot 0.15
+does not support `async fn`, so that module is `#[trusted]` and not verified.
+
+`facility/src/errlanes_spec.rs` holds the 16 contracts that R4, R5 and L1–L5
+assume for errlanes' own conversions. They are not proved against the errlanes
+source.
 
 This directory is one Cargo workspace with two members, outside the root
 workspace. It uses errlanes 0.24.0 from crates.io, the version the root
@@ -36,7 +50,7 @@ workspace locks.
 ## Run
 
 ```sh
-make -C verification verify-creusot-errlanes          # expect: Proved (9 files)
+make -C verification verify-creusot-errlanes          # expect: Proved (15 files)
 make -C verification check-creusot-stable             # build, test, clippy, fmt on stable Rust
 make -C verification check-creusot-errlanes-release   # no creusot-std in a release build; licences ok
 ```

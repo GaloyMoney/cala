@@ -10,8 +10,8 @@ use creusot_std::{
     std::ops::FnExt,
 };
 use errlanes::{
-    Classify, Fail, Fatal, IntoLanes, LaneProfile, Lift, NoLanes, Rejection, ResultExt,
-    UnmappedInto,
+    Classify, Denied, Fail, Fatal, Fault, IntoLanes, LaneProfile, Lift, NarrowRejectedBy,
+    NarrowRejectedLane, NoLanes, Rejection, ResultExt, Transient, UnmappedInto, profile::Profile,
 };
 
 extern_spec! {
@@ -87,3 +87,115 @@ extern_spec! {
             P::Unmapped: UnmappedInto<Fatal>;
     }
 }
+
+// ── Lane preservation ───────────────────────────────────────────────────
+// These speak only about which lane a value is in, never about the payload
+// of a fault (`Denied`, `Transient` and `Fatal` have private fields).
+
+extern_spec! {
+    // The lane payloads enter their own lane.
+    impl IntoLanes for Fatal {
+        #[ensures(result == Fail::Fatal(self))]
+        fn into_lanes(self) -> Fail<Infallible, Profile<false, false, true>>;
+    }
+
+    impl IntoLanes for Transient {
+        #[ensures(result == Fail::Transient(self))]
+        fn into_lanes(self) -> Fail<Infallible, Profile<false, true, false>>;
+    }
+
+    impl IntoLanes for Denied {
+        #[ensures(result == Fail::Denied(self))]
+        fn into_lanes(self) -> Fail<Infallible, Profile<true, false, false>>;
+    }
+
+    // A fault keeps its lane when it becomes a `Fail`.
+    impl<L: LaneProfile> IntoLanes for Fault<L> {
+        #[ensures(match self {
+            Fault::Denied(d) => result == Fail::Denied(d),
+            Fault::Transient(t) => result == Fail::Transient(t),
+            Fault::Fatal(f) => result == Fail::Fatal(f),
+        })]
+        fn into_lanes(self) -> Fail<Infallible, L>;
+    }
+
+    // `?` into a `Fault`: the lane is kept.
+    impl<W: IntoLanes<Rejected = Infallible>, M: LaneProfile> From<W> for Fault<M>
+    where
+        W::Shape: errlanes::kind::IntoFault,
+        <W::Lanes as LaneProfile>::Denied: Into<M::Denied>,
+        <W::Lanes as LaneProfile>::Transient: Into<M::Transient>,
+        <W::Lanes as LaneProfile>::Fatal: Into<M::Fatal>,
+    {
+        #[ensures(exists<f: Fail<Infallible, W::Lanes>>
+            W::into_lanes.postcondition((w,), f)
+            && match f {
+                Fail::Rejected(_) => false,
+                Fail::Denied(_) => exists<x: M::Denied> result == Fault::Denied(x),
+                Fail::Transient(_) => exists<x: M::Transient> result == Fault::Transient(x),
+                Fail::Fatal(_) => exists<x: M::Fatal> result == Fault::Fatal(x),
+            })]
+        fn from(w: W) -> Fault<M>;
+    }
+
+    // `narrow_rejected`: a rejection becomes `Fatal`; faults keep their lane.
+    impl<T, E> ResultExt<T, E> for Result<T, E> {
+        #[ensures(match self {
+            Ok(t) => result == Ok(t),
+            Err(e) => exists<n: E::Narrowed>
+                E::narrow_rejected.postcondition((e,), n) && result == Err(n),
+        })]
+        fn narrow_rejected(self) -> Result<T, E::Narrowed>
+        where
+            E: NarrowRejectedLane;
+    }
+
+    impl<S: IntoLanes> NarrowRejectedLane for S
+    where
+        S::Shape: NarrowRejectedBy<S>,
+    {
+        #[ensures(<S::Shape as NarrowRejectedBy<S>>::narrow.postcondition((self,), result))]
+        fn narrow_rejected(self) -> <S::Shape as NarrowRejectedBy<S>>::Narrowed;
+    }
+
+    impl<D: Rejection, L: LaneProfile<Fatal = Fatal>> NarrowRejectedBy<Fail<D, L>>
+        for errlanes::kind::Fail
+    {
+        #[ensures(match s {
+            Fail::Rejected(_) => exists<x: Fatal> result == Fault::Fatal(x),
+            Fail::Denied(d) => result == Fault::Denied(d),
+            Fail::Transient(t) => result == Fault::Transient(t),
+            Fail::Fatal(f) => result == Fault::Fatal(f),
+        })]
+        fn narrow(s: Fail<D, L>) -> Fault<L>;
+    }
+
+    // A bare rejection narrows to a bare `Fatal`; there is nothing to say
+    // about its contents.
+    impl<R: Rejection> NarrowRejectedBy<R> for errlanes::kind::Source {
+        #[ensures(true)]
+        fn narrow(s: R) -> Fatal;
+    }
+}
+
+// Lane widening through `?`. errlanes generates one impl per pair of
+// profiles; only the pairs this spike uses are specified.
+macro_rules! profile_inclusion_spec {
+    (($sd:literal, $st:literal, $sf:literal) => ($dd:literal, $dt:literal, $df:literal)) => {
+        extern_spec! {
+            impl<R> From<Fail<R, Profile<$sd, $st, $sf>>> for Fail<R, Profile<$dd, $dt, $df>> {
+                #[ensures(match value {
+                    Fail::Rejected(r) => result == Fail::Rejected(r),
+                    Fail::Denied(_) => match result { Fail::Denied(_) => true, _ => false },
+                    Fail::Transient(_) => match result { Fail::Transient(_) => true, _ => false },
+                    Fail::Fatal(_) => match result { Fail::Fatal(_) => true, _ => false },
+                })]
+                fn from(
+                    value: Fail<R, Profile<$sd, $st, $sf>>,
+                ) -> Fail<R, Profile<$dd, $dt, $df>>;
+            }
+        }
+    };
+}
+profile_inclusion_spec!((false, false, true) => (false, true, true));
+profile_inclusion_spec!((false, false, true) => (true, true, true));

@@ -12,6 +12,12 @@ mod errlanes_spec;
 mod rejection;
 pub use rejection::*;
 
+mod lanes;
+pub use lanes::*;
+
+#[cfg_attr(creusot, creusot_std::macros::trusted)]
+pub mod service;
+
 /// R1: `?` through the `From` that `derive(Lift)` generates. That impl has no
 /// contract, so the contract here cannot say which rejection comes out, only
 /// when one does.

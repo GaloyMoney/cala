@@ -1,0 +1,23 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_branch_Result_Money_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.011
+      },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_from_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.013
+      },
+      "vc_from_residual_Result_Money_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.013
+      },
+      "vc_settle_fail": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_settle_wide": { "prover": "alt-ergo", "time": 0.074 }
+    }
+  }
+}

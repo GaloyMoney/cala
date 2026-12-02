@@ -1,0 +1,46 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_accrue": { "prover": "z3", "time": 0.014 },
+      "vc_branch_Result_Money_Fault_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_branch_Result_Money_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.015
+      },
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_classify_MoneyRejection": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_elim_Break'0": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_elim_Continue'0": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_from_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.01
+      },
+      "vc_from_Fail_SettlementRejection_Profile'0": {
+        "prover": "alt-ergo",
+        "time": 0.012
+      },
+      "vc_from_SettlementRejection": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_from_residual_Result_Money_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.014
+      },
+      "vc_from_residual_Result_Money_Fail_SettlementRejection_Profile'0": {
+        "prover": "alt-ergo",
+        "time": 0.018
+      },
+      "vc_into_lanes_Fault_Profile": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_into_lanes_MoneyRejection": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_lift_SettlementRejection": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_lift_SettlementRejection'0": {
+        "prover": "alt-ergo",
+        "time": 0.014
+      }
+    }
+  }
+}

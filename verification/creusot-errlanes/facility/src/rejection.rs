@@ -35,6 +35,14 @@ pub enum SettlementRejection {
     Closed,
 }
 
+/// A partial mapping from `MoneyRejection`: only `Overflow` has a case here.
+/// Its `Lift<MoneyRejection>` is written by hand in `lanes.rs`, with a contract.
+#[derive(Debug, errlanes::Rejection)]
+pub enum LimitRejection {
+    #[rejection(code = "LIMIT_OVERFLOW")]
+    Overflow,
+}
+
 // See level 1: needed for the derived `PartialEq` on the code enums to type
 // check under Creusot.
 #[cfg(creusot)]
@@ -78,6 +86,17 @@ mod models {
                 SettlementRejectionCode::TotalOverflow => 0,
                 SettlementRejectionCode::WrongCurrency => 1,
                 SettlementRejectionCode::Closed => 2,
+            }
+        }
+    }
+
+    impl DeepModel for LimitRejectionCode {
+        type DeepModelTy = Int;
+
+        #[logic]
+        fn deep_model(self) -> Int {
+            match self {
+                LimitRejectionCode::Overflow => 0,
             }
         }
     }
