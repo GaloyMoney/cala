@@ -412,3 +412,111 @@ rule it out is B5: `creusot-std` is LGPL-2.1-or-later and fails the repo's
 `cargo deny` policy, and it would be a dependency of the production crate.
 That needs a decision on the licence (or a check that only its proc macros reach
 the built artifact) before Creusot is adopted.
+
+## Addendum 2: errlanes rejection chain
+
+A follow-up to the addendum above, in `verification/creusot-errlanes`: two
+crates that return `errlanes` 0.24.0 rejections instead of `Option`, with
+`creusot-std` declared only under `cfg(creusot)`. Two questions:
+
+- **a. Does errlanes need Creusot code for a rejection chain to verify? For
+  precise contracts, yes, in `errlanes-derive`.** A chain through `derive(Lift)`
+  or `compose` verifies today, but the generated `From` impl has no contract, so
+  a caller can prove *when* a rejection happens and not *which* one. Creusot
+  does not allow `extern_spec!` on an item of the crate being verified, so the
+  contract has to be emitted by the derive (or the `From` written by hand). The
+  conversions inside errlanes itself (`?` into `Fail`, `.lift()`) can be
+  specified from outside with `extern_spec!`; nothing has to change in errlanes
+  for those, but the specs are then assumed.
+- **b. Can it be compiled with no Creusot in the release binary? Yes.** A stable
+  release build compiles no `creusot-std`, `cargo tree` does not list it, and
+  the repo's `cargo deny` licence check passes on the workspace.
+
+### The chain
+
+Level 1 is `checked_add(a, b) -> Result<Money, MoneyRejection>` with a contract
+that names each variant. Level 2 propagates it five ways:
+
+| | Function | Conversion | Result |
+|---|---|---|---|
+| R1 | `total_due` | `?` through the `From` that `derive(Lift)` generates | proved, but only `Err(_) => <some failure condition holds>`; the contract cannot name the variant |
+| R2 | `post` | `?` through the `From` that `compose` generates | proved, same limit as R1 |
+| R3 | `settle` | `?` through a hand-written `From` with an `ensures` (the body `derive(Lift)` generates, copied) | proved, variant-precise: `Err(TotalOverflow)` exactly when level 1 returned `Overflow`. The `From` contract itself is proved, not trusted |
+| R4 | `settle_fail` | `?` from a bare rejection into `Fail<SettlementRejection, lanes!(Fatal)>` | proved, variant-precise, and `Err(_) => false` for the fault lanes. Rests on assumed contracts for errlanes |
+| R5 | `settle_lift` | `.lift()` | proved, as R4; the `Fatal` lane that `.lift()` enables is proved unreachable because the lift is total. Rests on assumed contracts for errlanes |
+
+`make -C verification verify-creusot-errlanes`: `Proved (9 files)`.
+
+Mutation checks (each reverted afterwards):
+
+| Mutation | Expected | Seen |
+|---|---|---|
+| R1: drop the overflow disjunct from `Err(_)` | `total_due` fails | fails |
+| Swap a variant in the body of the hand-written `From` | `from` fails | fails |
+| R3: `Closed => open` | `settle` fails | fails |
+| R4, R5: `WrongCurrency` when currencies are equal | both fail | both fail |
+| R4, R5: add `ensures(false)` | both fail (the assumed contracts are not contradictory) | both fail; the other 7 files still prove |
+
+### What is trusted or assumed
+
+- **`#[trusted]` modules.** `money/src/rejection.rs` and
+  `facility/src/rejection.rs` are marked `#[trusted]` for Creusot, so everything
+  the errlanes derives generate there is not verified: `Display`, `Error`,
+  `code()`, `level()`, the `*Code` enums and their std derives, the code
+  catalogue consts, and the `From` impls of `derive(Lift)` and `compose`.
+- **Assumed contracts for errlanes** (`facility/src/errlanes_spec.rs`, five
+  `extern_spec!` items, 89 lines with comments): `Classify::classify` for a bare
+  rejection, the blanket `IntoLanes::into_lanes`, the blanket `Lift::lift` for a
+  total `From`, `From<W> for Fail<D, M>`, and `ResultExt::lift`. I wrote them
+  from reading `carrier.rs`, `classify.rs`, `fail.rs` and `result_ext.rs`; they
+  are not checked against that source.
+- Not covered: the `Denied` and `Transient` lanes, partial lifts
+  (`unhandled = fatal`), `Classify` wrappers for foreign errors, the lane
+  widening `From<Fail<R, S>> for Fail<R, D>`, `narrow_*`, and payload-carrying
+  variants.
+
+### What the errlanes derives hit under Creusot 0.15
+
+| | Problem | Worked around here by | Fix in errlanes |
+|---|---|---|---|
+| E1 | `derive(Rejection)` emits `impl RejectionCode { const CODES = ... }` that reads the private const `__errlanes_code_parts_*`. Creusot: "Cannot make ... transparent ... as it would call a less-visible item" | putting the type in a `#[trusted]` module | emit the helper consts with the visibility of the type, or mark the generated items `#[trusted]` under `cfg(creusot)` |
+| E2 | The std `derive(PartialEq)` on the generated `*Code` enum does not type check: Creusot's contract for `eq` needs `DeepModel` | a hand-written `DeepModel` per code enum, behind `cfg(creusot)` | emit that impl under `cfg(creusot)` |
+| E3 | The generated `From` impls (`derive(Lift)`, `compose`) have no contract, and `extern_spec!` is refused on local items | writing `From` by hand with an `ensures` (R3) | emit `#[cfg_attr(creusot, ensures(...))]` on the generated `From`. The mapping is already in the derive's input, and R3 shows Creusot proves the generated body against it, including the `match never {}` arm |
+| E4 | The derives emit unqualified `#[derive(Clone, PartialEq, ...)]`, which is ambiguous next to `use creusot_std::prelude::*` | importing the macros by name | emit `::core::clone::Clone` etc. |
+| E5 | errlanes' own conversions have no contracts | `extern_spec!` in the consuming crate | ship those specs (in errlanes behind `cfg(creusot)`, or in a small companion crate) |
+
+E1 hides whatever comes after it: with the module trusted I could not see
+whether the generated `Hash`, `Display` or `Error` impls would verify.
+
+### Keeping creusot-std out of normal builds
+
+| | Check | Result |
+|---|---|---|
+| N1 | `creusot-std` under `[target.'cfg(creusot)'.dependencies]` resolves under `cargo creusot` | yes |
+| N2 | Stable `cargo build --release` compiles `creusot-std` | no |
+| N3 | `cargo tree -e all` on stable lists `creusot-std` | no (positive control: it lists `errlanes`) |
+| N4 | `cargo deny check licenses` with the repo's `deny.toml` | `licenses ok`. For comparison B5: `money-creusot`, with a normal dependency, is rejected |
+| N5 | Build, test, clippy `-D warnings`, fmt on Rust 1.100.0 | pass (`check-creusot-stable` now includes this workspace) |
+| N6 | The release rlibs mention Creusot | only the directory name in source paths, one doc comment and the cfg name; no `creusot_std` symbol |
+| N7 | `Cargo.lock` | still lists `creusot-std` and `creusot-std-proc`, because a lockfile covers every target. Tools that read the lockfile without evaluating targets would still report them |
+
+What it costs in the source:
+
+- Every contract is `#[cfg_attr(creusot, ensures(...))]` and every other use of
+  `creusot_std` needs `#[cfg(creusot)]`. This spike has no loop invariants,
+  `proof_assert!` or `snapshot!`; those would each need the same gating, which I
+  did not test. A local wrapper macro could hide the `cfg_attr`.
+- rustfmt formats inside `cfg_attr(creusot, ensures(...))`, and the proofs
+  still pass after formatting.
+- N4 is the observed result with this repo's `deny.toml`, which lists the
+  targets to check. I did not test a `cargo deny` configuration without a
+  target list.
+
+### Effect on my view
+
+The licence was the open question in the addendum above. N1–N5 remove it for
+normal builds: `creusot-std` can be a verification-only dependency, at the price
+of `cfg_attr` on every annotation. For errlanes, the money layer needs nothing
+from it beyond the workarounds above, and contracts stay precise as long as each
+conversion carries a contract. Making `derive(Lift)` and `compose` emit that
+contract (E3) is the one change that matters; E1, E2 and E4 remove workarounds.

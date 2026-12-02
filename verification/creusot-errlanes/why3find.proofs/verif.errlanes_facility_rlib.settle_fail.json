@@ -1,0 +1,27 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_branch_Result_Money_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_classify_MoneyRejection": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_from_SettlementRejection": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_residual_Result_Money_Fail_SettlementRejection_Profile": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_into_lanes_MoneyRejection": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_lift_SettlementRejection": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_settle_fail": { "prover": "alt-ergo", "time": 0.173 }
+    }
+  }
+}

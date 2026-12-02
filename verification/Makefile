@@ -12,7 +12,8 @@ KANI_TIMEOUT ?= 600
 	kani-setup verify-kani verify-kani-full-width verify-kani-p8 \
 	aeneas-extract aeneas-check-extract aeneas-build verify-aeneas \
 	verify-verus \
-	verify-creusot verify-creusot-compose check-creusot-stable
+	verify-creusot verify-creusot-compose verify-creusot-errlanes \
+	check-creusot-stable check-creusot-errlanes-release
 
 # Kani and Aeneas must verify the reference raw core byte for byte.
 check-copies:
@@ -67,7 +68,8 @@ verify-creusot-compose:
 # Addendum part B: the annotated crates build, test, lint and format on the
 # workspace's stable toolchain (default dev shell), with contracts erased.
 CREUSOT_STABLE_MANIFESTS := $(V)/money-creusot/Cargo.toml \
-	$(V)/creusot-compose/Cargo.toml
+	$(V)/creusot-compose/Cargo.toml \
+	$(V)/creusot-errlanes/Cargo.toml
 
 check-creusot-stable:
 	cd $(ROOT) && nix develop -c sh -ec 'for m in $(CREUSOT_STABLE_MANIFESTS); do \
@@ -77,3 +79,20 @@ check-creusot-stable:
 	  cargo clippy --manifest-path $$m --workspace --all-targets --all-features -- --deny warnings; \
 	  cargo fmt --manifest-path $$m --all --check; \
 	done'
+
+# Errlanes spike: a rejection chain (derive(Rejection), derive(Lift), compose,
+# Fail) under Creusot contracts.
+verify-creusot-errlanes:
+	cd $(V)/creusot-errlanes && nix develop $(ROOT)#creusot -c cargo creusot
+
+# The errlanes spike depends on creusot-std only under cfg(creusot). Fails if a
+# normal release build has it in its dependency graph, or if the repo's licence
+# policy rejects the graph.
+check-creusot-errlanes-release:
+	cd $(ROOT) && nix develop -c sh -ec 'm=$(V)/creusot-errlanes/Cargo.toml; \
+	  cargo build --manifest-path $$m --workspace --release; \
+	  if cargo tree --manifest-path $$m --workspace -e all --prefix none | grep -i creusot-std; then \
+	    echo "creusot-std is in the release dependency graph"; exit 1; \
+	  fi; \
+	  cargo tree --manifest-path $$m --workspace -e all --prefix none | grep -q "^errlanes v"; \
+	  cargo deny --manifest-path $$m --config deny.toml check licenses'

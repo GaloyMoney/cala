@@ -1,0 +1,20 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_branch_Result_Money_MoneyRejection": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_from_FacilityRejection": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_from_residual_Result_Money_FacilityRejection": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      },
+      "vc_total_due": { "prover": "alt-ergo", "time": 0.025 }
+    }
+  }
+}
