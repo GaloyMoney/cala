@@ -392,6 +392,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-ledger-kernel"
+version = "0.37.1-dev"
+dependencies = [
+ "cala-money",
+ "creusot-std",
+ "schemars 1.2.3",
+ "serde",
+ "sqlx",
+ "strum",
+]
+
+[[package]]
 name = "cala-money"
 version = "0.37.1-dev"
 dependencies = [

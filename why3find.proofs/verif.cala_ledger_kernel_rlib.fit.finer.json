@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_exponent": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_finer": { "prover": "alt-ergo", "time": 0.011 }
+    }
+  }
+}
