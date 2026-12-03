@@ -46,19 +46,17 @@ impl JsonSchema for SignedDecimal {
     }
 }
 
+/// A plain string, under the definition name `Currency` that cala's event
+/// schemas used before. No `enum` list of the table's codes: it would copy
+/// every code into every event schema.
 impl JsonSchema for CurrencyCode {
-    fn inline_schema() -> bool {
-        true
-    }
-
     fn schema_name() -> Cow<'static, str> {
-        "CurrencyCode".into()
+        "Currency".into()
     }
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "type": "string",
-            "pattern": "^[A-Z0-9]{3,8}$"
+            "type": "string"
         })
     }
 }
@@ -175,5 +173,16 @@ mod tests {
         let props = any.get("properties").unwrap();
         assert!(props.get("units").is_some());
         assert!(props.get("currency").is_some());
+    }
+
+    #[test]
+    fn currency_is_a_plain_string() {
+        let currency = schemars::schema_for!(CurrencyCode);
+        assert_eq!(
+            currency.get("type").and_then(|t| t.as_str()),
+            Some("string")
+        );
+        assert!(currency.get("pattern").is_none());
+        assert!(currency.get("enum").is_none());
     }
 }
