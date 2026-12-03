@@ -31,7 +31,7 @@ use crate::spec::*;
 use creusot_std::macros::*;
 
 /// The largest `k` for which `10^k` fits in a `u128` (`10^38 < 2^128 < 10^39`).
-pub const MAX_DIGITS: u8 = 38;
+pub(crate) const MAX_DIGITS: u8 = 38;
 
 /// The low 64 bits of a `u128`.
 pub(crate) const LOW_64: u128 = 18446744073709551615;
@@ -102,7 +102,7 @@ pub enum Rounding {
     Some(p) => k@ <= 38 && p@ == pow10_spec(k@),
     None => k@ > 38,
 }))]
-pub fn pow10(k: u8) -> Option<u128> {
+pub(crate) fn pow10(k: u8) -> Option<u128> {
     if k > MAX_DIGITS {
         None
     } else {
@@ -115,7 +115,7 @@ pub fn pow10(k: u8) -> Option<u128> {
     Some(s) => s@ == a@ + b@,
     None => a@ + b@ > u128::MAX@,
 }))]
-pub fn checked_add(a: u128, b: u128) -> Option<u128> {
+pub(crate) fn checked_add(a: u128, b: u128) -> Option<u128> {
     if a > u128::MAX - b { None } else { Some(a + b) }
 }
 
@@ -124,7 +124,7 @@ pub fn checked_add(a: u128, b: u128) -> Option<u128> {
     Some(d) => b@ <= a@ && d@ == a@ - b@,
     None => b@ > a@,
 }))]
-pub fn checked_sub(a: u128, b: u128) -> Option<u128> {
+pub(crate) fn checked_sub(a: u128, b: u128) -> Option<u128> {
     if b > a { None } else { Some(a - b) }
 }
 
@@ -133,7 +133,7 @@ pub fn checked_sub(a: u128, b: u128) -> Option<u128> {
     Some(x) => k@ <= 38 && x@ == units@ * pow10_spec(k@),
     None => k@ > 38 || units@ * pow10_spec(k@) > u128::MAX@,
 }))]
-pub fn widen(units: u128, k: u8) -> Option<u128> {
+pub(crate) fn widen(units: u128, k: u8) -> Option<u128> {
     match pow10(k) {
         None => None,
         Some(p) => {
@@ -157,7 +157,7 @@ pub fn widen(units: u128, k: u8) -> Option<u128> {
         && r@ == units@ % pow10_spec(k@),
     None => k@ > 38,
 }))]
-pub fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
+pub(crate) fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
     match pow10(k) {
         None => None,
         Some(p) => Some((units / p, units % p)),
@@ -171,7 +171,7 @@ pub fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
         && w@ == units@ / pow10_spec(k@),
     None => k@ > 38 || units@ % pow10_spec(k@) != 0,
 }))]
-pub fn narrow_exact(units: u128, k: u8) -> Option<u128> {
+pub(crate) fn narrow_exact(units: u128, k: u8) -> Option<u128> {
     match narrow(units, k) {
         None => None,
         Some((q, r)) => {
@@ -193,7 +193,7 @@ pub fn narrow_exact(units: u128, k: u8) -> Option<u128> {
         && (result.1@ == 0 || result.0@ % 10 != 0)
         && (units@ == 0 ==> result.0@ == 0 && result.1@ == 0)
 ))]
-pub fn strip_zeros(units: u128, exponent: u8) -> (u128, u8) {
+pub(crate) fn strip_zeros(units: u128, exponent: u8) -> (u128, u8) {
     if units == 0 {
         return (0, 0);
     }
@@ -235,7 +235,7 @@ fn cmp_units(a: u128, b: u128) -> Ordering {
     Ordering::Equal => au@ * pow10_spec(38 - ae@) == bu@ * pow10_spec(38 - be@),
     Ordering::Greater => au@ * pow10_spec(38 - ae@) > bu@ * pow10_spec(38 - be@),
 }))]
-pub fn cmp_scaled(au: u128, ae: u8, bu: u128, be: u8) -> Ordering {
+pub(crate) fn cmp_scaled(au: u128, ae: u8, bu: u128, be: u8) -> Ordering {
     if ae == be {
         proof_assert!(ae@ <= 38 ==> {
             lemma_pow10_pos(38 - ae@);
@@ -276,7 +276,7 @@ pub fn cmp_scaled(au: u128, ae: u8, bu: u128, be: u8) -> Ordering {
 /// The full 256-bit product `a * b` as `(high, low)` halves, so that
 /// `a * b = high * 2^128 + low`. Schoolbook multiplication on 64-bit limbs.
 #[cfg_attr(creusot, ensures(result.0@ * 340282366920938463463374607431768211456 + result.1@ == a@ * b@))]
-pub fn mul_wide(a: u128, b: u128) -> (u128, u128) {
+pub(crate) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     proof_assert!({
         lemma_split_64(a);
         lemma_split_64(b);
@@ -341,7 +341,7 @@ pub fn mul_wide(a: u128, b: u128) -> (u128, u128) {
         && r@ < den@,
     None => den@ == 0 || den@ <= high@,
 }))]
-pub fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)> {
+pub(crate) fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)> {
     if den == 0 || high >= den {
         return None;
     }
@@ -436,7 +436,7 @@ pub fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)> {
         None => round_half(value@ * num@, den@) > u128::MAX@,
     },
 }))]
-pub fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<u128> {
+pub(crate) fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<u128> {
     if den == 0 {
         return None;
     }
@@ -477,7 +477,7 @@ pub fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<
 #[cfg(any(creusot, test))]
 #[cfg_attr(creusot, allow(dead_code))]
 #[cfg_attr(creusot, ensures(a@ + b@ <= u128::MAX@ ==> result == Some(a)))]
-pub fn add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
+pub(crate) fn add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
     match checked_add(a, b) {
         Some(s) => checked_sub(s, b),
         None => None,
@@ -492,7 +492,7 @@ pub fn add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
     Some(w) => w == units,
     None => k@ > 38 || units@ * pow10_spec(k@) > u128::MAX@,
 }))]
-pub fn widen_narrow_round_trip(units: u128, k: u8) -> Option<u128> {
+pub(crate) fn widen_narrow_round_trip(units: u128, k: u8) -> Option<u128> {
     match widen(units, k) {
         None => None,
         Some(x) => {
@@ -514,7 +514,7 @@ pub fn widen_narrow_round_trip(units: u128, k: u8) -> Option<u128> {
     Some((u, d)) => u@ + d@ == v@,
     None => false,
 }))]
-pub fn split_conserves(v: u128, n: u128, den: u128) -> Option<(u128, u128)> {
+pub(crate) fn split_conserves(v: u128, n: u128, den: u128) -> Option<(u128, u128)> {
     match checked_sub(den, n) {
         None => None,
         Some(rest) => {
