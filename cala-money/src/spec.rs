@@ -68,7 +68,7 @@ pub(crate) fn lemma_rescale_value(u: Int, e: Int, u2: Int, e2: Int) {
 #[variant(k)]
 #[requires(k >= 0)]
 #[ensures(pow10_spec(k) >= 1)]
-pub(crate) fn lemma_pow10_pos(k: Int) {
+pub fn lemma_pow10_pos(k: Int) {
     if k > 0 {
         lemma_pow10_pos(k - 1)
     }
@@ -79,7 +79,7 @@ pub(crate) fn lemma_pow10_pos(k: Int) {
 #[variant(a)]
 #[requires(a >= 0 && b >= 0)]
 #[ensures(pow10_spec(a + b) == pow10_spec(a) * pow10_spec(b))]
-pub(crate) fn lemma_pow10_add(a: Int, b: Int) {
+pub fn lemma_pow10_add(a: Int, b: Int) {
     if a > 0 {
         lemma_pow10_add(a - 1, b)
     }
@@ -137,7 +137,7 @@ pub(crate) fn lemma_mul_div_pow10(u: Int, k: Int) {
 #[ensures((x * s < y * s) == (x < y))]
 #[ensures((x * s == y * s) == (x == y))]
 #[ensures((x * s > y * s) == (x > y))]
-pub(crate) fn lemma_scale_cmp(x: Int, y: Int, s: Int) {}
+pub fn lemma_scale_cmp(x: Int, y: Int, s: Int) {}
 
 /// Split conservation over math integers:
 /// `ceil(v*n/d) + floor(v*(d-n)/d) = v` for `0 <= n <= d`, `d > 0`.

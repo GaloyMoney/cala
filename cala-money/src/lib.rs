@@ -11,8 +11,11 @@ macro_rules! proof_assert {
 }
 
 mod raw;
+/// Logic functions and lemmas, public so that the proofs of a dependent crate
+/// (`cala-ledger-kernel`) can state and discharge goals in the same terms.
+/// Exists only under `cfg(creusot)`.
 #[cfg(creusot)]
-mod spec;
+pub mod spec;
 
 mod amount;
 mod any;
