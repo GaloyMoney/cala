@@ -404,9 +404,7 @@ mod contract_tests {
             tx_id: TransactionId::new(),
         };
         let attributed = || {
-            // Any well-formed code is a currency now, so the failing input is
-            // a malformed one.
-            let expression: CelExpression = "'invalid'".parse().unwrap();
+            let expression: CelExpression = "'INVALID'".parse().unwrap();
             let error = expression
                 .try_evaluate::<Currency>(&CelContext::new())
                 .unwrap_err();

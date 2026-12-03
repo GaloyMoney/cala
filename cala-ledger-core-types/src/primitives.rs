@@ -170,8 +170,9 @@ impl From<Layer> for CelValue {
     }
 }
 
-/// A currency code. Any well-formed code (3 to 8 ASCII uppercase letters or
-/// digits) is accepted. The CEL conversions live in `cel-interpreter`.
+/// A currency code: one of the ISO 4217 and crypto codes in `cala-money`'s
+/// table. Any other code is rejected. The CEL conversions live in
+/// `cel-interpreter`.
 pub type Currency = cala_money::CurrencyCode;
 
 #[cfg(test)]
@@ -221,9 +222,7 @@ mod tests {
     #[test]
     fn external_targets_share_conversion_contract_and_preserve_sources() {
         let context = CelContext::new();
-        // Any well-formed code is a currency now, so the invalid input is a
-        // malformed one.
-        let expression: CelExpression = "'invalid'".parse().unwrap();
+        let expression: CelExpression = "'INVALID'".parse().unwrap();
         let currency: Result<Currency, CelConversionRejection> = expression.try_evaluate(&context);
         let error = currency.unwrap_err();
         assert_eq!(<&str>::from(error.code()), "CEL_EXTERNAL_PARSE_ERROR");
@@ -242,8 +241,8 @@ mod tests {
             })
         ));
         let direct = Currency::try_from(cel_interpreter::CelResult {
-            expr: "'invalid'",
-            val: cel_interpreter::CelValue::from("invalid"),
+            expr: "'INVALID'",
+            val: cel_interpreter::CelValue::from("INVALID"),
         })
         .unwrap_err();
         assert_eq!(error.to_string(), direct.to_string());
