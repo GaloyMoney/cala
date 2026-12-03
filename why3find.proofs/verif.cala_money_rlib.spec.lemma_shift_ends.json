@@ -1,24 +1,6 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": {
-      "vc_lemma_shift_ends": {
-        "tactic": "compute_specified",
-        "children": [
-          {
-            "tactic": "split_vc",
-            "children": [
-              {
-                "tactic": "split_vc",
-                "children": [
-                  { "prover": "z3", "time": 0.007 },
-                  { "prover": "alt-ergo", "time": 0.102 }
-                ]
-              }
-            ]
-          }
-        ]
-      }
-    }
+    "Coma": { "vc_lemma_shift_ends": { "prover": "z3", "time": 0.005 } }
   }
 }

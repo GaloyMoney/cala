@@ -3,7 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_cmp_Scaled": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_cmp_SignedScaled": { "prover": "alt-ergo", "time": 0.039 }
+      "vc_cmp_SignedScaled": { "prover": "alt-ergo", "time": 0.049 }
     }
   }
 }

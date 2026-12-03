@@ -1,6 +1,6 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": { "vc_pow10_spec": { "prover": "alt-ergo", "time": 0.006 } }
+    "Coma": { "vc_pow10_spec": { "prover": "alt-ergo", "time": 0.005 } }
   }
 }

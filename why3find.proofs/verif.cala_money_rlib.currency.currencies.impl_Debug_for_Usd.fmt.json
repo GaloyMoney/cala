@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_fmt_Usd": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_write_str": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_fmt_Usd": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_write_str": { "prover": "alt-ergo", "time": 0.004 }
     }
   }
 }

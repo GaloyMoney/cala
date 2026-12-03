@@ -4,7 +4,7 @@
     "Coma": {
       "vc_assert_fields_are_eq_CurrencyCode": {
         "prover": "alt-ergo",
-        "time": 0.008
+        "time": 0.006
       }
     }
   }

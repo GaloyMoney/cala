@@ -4,7 +4,7 @@
     "Coma": {
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
       "vc_narrow": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_narrow_exact": { "prover": "alt-ergo", "time": 0.027 }
+      "vc_narrow_exact": { "prover": "alt-ergo", "time": 0.029 }
     }
   }
 }

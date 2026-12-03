@@ -471,6 +471,7 @@ pub fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> Option<
 
 /// Adding then subtracting `b` gives back `a`.
 #[cfg(any(creusot, test))]
+#[cfg_attr(creusot, allow(dead_code))]
 #[cfg_attr(creusot, ensures(a@ + b@ <= u128::MAX@ ==> result == Some(a)))]
 pub fn add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
     match checked_add(a, b) {
@@ -482,6 +483,7 @@ pub fn add_sub_round_trip(a: u128, b: u128) -> Option<u128> {
 /// Widening then narrowing by the same `k` gives back the value, with no
 /// remainder.
 #[cfg(any(creusot, test))]
+#[cfg_attr(creusot, allow(dead_code))]
 #[cfg_attr(creusot, ensures(match result {
     Some(w) => w == units,
     None => k@ > 38 || units@ * pow10_spec(k@) > u128::MAX@,
@@ -503,6 +505,7 @@ pub fn widen_narrow_round_trip(units: u128, k: u8) -> Option<u128> {
 /// Split conservation: for `n <= den`, the `TowardZero` share of `n / den` and
 /// the `AwayFromZero` share of `(den - n) / den` add back to `v`.
 #[cfg(any(creusot, test))]
+#[cfg_attr(creusot, allow(dead_code))]
 #[cfg_attr(creusot, ensures(den@ != 0 && n@ <= den@ ==> match result {
     Some((u, d)) => u@ + d@ == v@,
     None => false,

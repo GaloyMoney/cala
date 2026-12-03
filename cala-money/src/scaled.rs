@@ -148,6 +148,13 @@ impl Scaled {
         }
     }
 
+    /// `units / 10^exponent` for an exponent the caller has already bounded.
+    #[cfg_attr(creusot, requires(exponent@ <= 38))]
+    #[cfg_attr(creusot, ensures(result.units_log() == units@ && result.exponent_log() == exponent@))]
+    pub(crate) fn from_raw(units: u128, exponent: u8) -> Self {
+        Self { units, exponent }
+    }
+
     /// Zero, at exponent 0.
     #[cfg_attr(creusot, ensures(result.value38() == 0 && result.exponent_log() == 0))]
     pub fn zero() -> Self {
@@ -229,11 +236,24 @@ impl Scaled {
             true
         });
         proof_assert!(other.max_exponent(self) == self.max_exponent(other));
+        proof_assert!(
+            self.aligned_units(other) * pow10_spec(38 - self.max_exponent(other)) == self.value38()
+        );
+        proof_assert!(
+            other.aligned_units(self) * pow10_spec(38 - self.max_exponent(other))
+                == other.value38()
+        );
         if self.exponent >= other.exponent {
             // `other` is the coarser operand: if it does not fit once widened,
             // it is the larger value.
+            proof_assert!(self.max_exponent(other) == self.exponent_log());
+            proof_assert!(self.aligned_units(other) == self.units_log());
             match raw::widen(other.units, self.exponent - other.exponent) {
-                None => Err(MoneyRejection::Negative),
+                None => {
+                    proof_assert!(other.aligned_units(self) > self.aligned_units(other));
+                    proof_assert!(other.value38() > self.value38());
+                    Err(MoneyRejection::Negative)
+                }
                 Some(b) => match raw::checked_sub(self.units, b) {
                     Some(units) => {
                         proof_assert!(
@@ -246,7 +266,12 @@ impl Scaled {
                             exponent: self.exponent,
                         })
                     }
-                    None => Err(MoneyRejection::Negative),
+                    None => {
+                        proof_assert!(other.aligned_units(self) == b@);
+                        proof_assert!(other.aligned_units(self) > self.aligned_units(other));
+                        proof_assert!(other.value38() > self.value38());
+                        Err(MoneyRejection::Negative)
+                    }
                 },
             }
         } else {
@@ -257,6 +282,7 @@ impl Scaled {
                     proof_assert!(self.max_exponent(other) == other.exponent_log());
                     proof_assert!(other.aligned_units(self) == other.units_log());
                     proof_assert!(self.aligned_units(other) > other.aligned_units(self));
+                    proof_assert!(self.value38() > other.value38());
                     Err(MoneyRejection::Overflow)
                 }
                 Some(a) => match raw::checked_sub(a, other.units) {
@@ -271,7 +297,13 @@ impl Scaled {
                             exponent: other.exponent,
                         })
                     }
-                    None => Err(MoneyRejection::Negative),
+                    None => {
+                        proof_assert!(self.aligned_units(other) == a@);
+                        proof_assert!(other.aligned_units(self) == other.units_log());
+                        proof_assert!(other.aligned_units(self) > self.aligned_units(other));
+                        proof_assert!(other.value38() > self.value38());
+                        Err(MoneyRejection::Negative)
+                    }
                 },
             }
         }
@@ -610,6 +642,22 @@ impl SignedScaled {
             Ok(magnitude) => Ok(Self::from_parts(negative, magnitude)),
             Err(e) => Err(e),
         }
+    }
+
+    /// `±units / 10^exponent` for an exponent the caller has already bounded.
+    #[cfg_attr(creusot, requires(exponent@ <= 38))]
+    #[cfg_attr(creusot, ensures(
+        result.magnitude_log().units_log() == units@
+            && result.exponent_log() == exponent@
+            && result.negative_log() == (negative && units@ != 0)
+            && result.value38() == if negative {
+                -(units@ * pow10_spec(38 - exponent@))
+            } else {
+                units@ * pow10_spec(38 - exponent@)
+            }
+    ))]
+    pub(crate) fn from_raw(negative: bool, units: u128, exponent: u8) -> Self {
+        Self::from_parts(negative, Scaled::from_raw(units, exponent))
     }
 
     /// Zero, at exponent 0.

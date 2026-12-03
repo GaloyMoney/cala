@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_cmp_scaled": { "prover": "alt-ergo", "time": 0.01 },
-      "vc_eq_Scaled": { "prover": "alt-ergo", "time": 0.027 }
+      "vc_cmp_scaled": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_eq_Scaled": { "prover": "alt-ergo", "time": 0.018 }
     }
   }
 }

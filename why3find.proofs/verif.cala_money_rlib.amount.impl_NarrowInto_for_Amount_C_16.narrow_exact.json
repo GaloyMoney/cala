@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_units_C": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_narrow_exact_Amount_C": { "prover": "z3", "time": 0.082 },
+      "vc_split_units": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

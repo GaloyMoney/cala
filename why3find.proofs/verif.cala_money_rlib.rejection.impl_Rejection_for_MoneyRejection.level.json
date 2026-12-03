@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_level_MoneyRejection": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_level_MoneyRejection": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

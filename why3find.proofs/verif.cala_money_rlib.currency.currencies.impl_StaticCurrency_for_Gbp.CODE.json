@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_const_CODE_def": { "prover": "alt-ergo", "time": 0.008 },
-      "vc_from_static": { "prover": "alt-ergo", "time": 0.008 }
+      "vc_const_CODE_def": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_static": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

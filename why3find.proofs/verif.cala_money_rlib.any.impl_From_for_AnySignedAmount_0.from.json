@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_AnySignedAmount": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_into_scaled_C": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_new": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

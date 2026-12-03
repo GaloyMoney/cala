@@ -10,17 +10,21 @@ macro_rules! proof_assert {
     ($($t:tt)*) => {};
 }
 
-// The kernel is used by the typed layers added on top of it.
-#[allow(dead_code)]
 mod raw;
 #[cfg(creusot)]
 mod spec;
 
+mod amount;
+mod any;
 mod currency;
 mod rejection;
 mod scaled;
+mod scaled_amount;
 
+pub use amount::*;
+pub use any::*;
 pub use currency::*;
 pub use raw::Rounding;
 pub use rejection::*;
 pub use scaled::*;
+pub use scaled_amount::*;

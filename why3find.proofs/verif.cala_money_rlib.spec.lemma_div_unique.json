@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_lemma_div_unique": { "prover": "alt-ergo", "time": 0.036 }
+      "vc_lemma_div_unique": { "prover": "alt-ergo", "time": 0.037 }
     }
   }
 }

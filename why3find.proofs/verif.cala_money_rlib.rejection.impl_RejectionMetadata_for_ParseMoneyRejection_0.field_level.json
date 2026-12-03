@@ -4,7 +4,7 @@
     "Coma": {
       "vc_field_level_ParseMoneyRejection": {
         "prover": "alt-ergo",
-        "time": 0.004
+        "time": 0.005
       }
     }
   }

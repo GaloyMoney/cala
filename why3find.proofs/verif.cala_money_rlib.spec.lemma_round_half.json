@@ -2,40 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_lemma_round_half": {
-        "tactic": "compute_specified",
-        "children": [
-          {
-            "tactic": "split_vc",
-            "children": [
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.01 },
-              {
-                "tactic": "compute_specified",
-                "children": [
-                  {
-                    "tactic": "split_vc",
-                    "children": [
-                      { "prover": "alt-ergo", "time": 0.01 },
-                      { "prover": "alt-ergo", "time": 0.01 },
-                      { "prover": "alt-ergo", "time": 0.012 },
-                      { "prover": "alt-ergo", "time": 0.009 },
-                      { "prover": "alt-ergo", "time": 0.009 }
-                    ]
-                  }
-                ]
-              },
-              { "prover": "alt-ergo", "time": 0.016 },
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.012 },
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.016 },
-              { "prover": "alt-ergo", "time": 0.01 }
-            ]
-          }
-        ]
-      }
+      "vc_lemma_round_half": { "prover": "alt-ergo", "time": 0.011 }
     }
   }
 }
