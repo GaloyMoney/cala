@@ -163,9 +163,9 @@ pub trait StaticCurrency: Copy + 'static {
 ///
 /// ```
 /// use cala_money::{define_currency, CurrencyCode, StaticCurrency};
-/// define_currency!(Jpy, CurrencyCode::Jpy);
-/// assert_eq!(Jpy::CODE.as_str(), "JPY");
-/// assert_eq!(Jpy::MINOR_EXPONENT, 0);
+/// define_currency!(Kwd, CurrencyCode::Kwd);
+/// assert_eq!(Kwd::CODE.as_str(), "KWD");
+/// assert_eq!(Kwd::MINOR_EXPONENT, 3);
 /// ```
 ///
 /// A currency that is not in the table does not compile, because its variant
@@ -198,15 +198,23 @@ macro_rules! define_currency {
     };
 }
 
-/// The currencies lana uses.
+/// Ten widely used currencies, predefined: the eight most traded fiat
+/// currencies (BIS Triennial Central Bank Survey, 2022) and the two largest
+/// cryptocurrencies by market capitalisation. Define any other currency in
+/// the table with [`define_currency!`].
 pub mod currencies {
     use crate::CurrencyCode;
 
     crate::define_currency!(Usd, CurrencyCode::Usd);
     crate::define_currency!(Eur, CurrencyCode::Eur);
+    crate::define_currency!(Jpy, CurrencyCode::Jpy);
     crate::define_currency!(Gbp, CurrencyCode::Gbp);
+    crate::define_currency!(Cny, CurrencyCode::Cny);
+    crate::define_currency!(Aud, CurrencyCode::Aud);
+    crate::define_currency!(Cad, CurrencyCode::Cad);
+    crate::define_currency!(Chf, CurrencyCode::Chf);
     crate::define_currency!(Btc, CurrencyCode::Btc);
-    crate::define_currency!(Usdc, CurrencyCode::Usdc);
+    crate::define_currency!(Eth, CurrencyCode::Eth);
 }
 
 #[cfg(test)]
@@ -276,14 +284,23 @@ mod tests {
     #[test]
     fn static_currencies() {
         assert_eq!(Usd::CODE, CurrencyCode::USD);
-        assert_eq!(Usd::MINOR_EXPONENT, 2);
-        assert_eq!(Eur::CODE.code(), "EUR");
-        assert_eq!(Eur::MINOR_EXPONENT, 2);
-        assert_eq!(Gbp::MINOR_EXPONENT, 2);
         assert_eq!(Btc::CODE, CurrencyCode::BTC);
-        assert_eq!(Btc::MINOR_EXPONENT, 8);
-        assert_eq!(Usdc::CODE.code(), "USDC");
-        assert_eq!(Usdc::MINOR_EXPONENT, 6);
+        let defined = [
+            (Usd::CODE, Usd::MINOR_EXPONENT, "USD", 2),
+            (Eur::CODE, Eur::MINOR_EXPONENT, "EUR", 2),
+            (Jpy::CODE, Jpy::MINOR_EXPONENT, "JPY", 0),
+            (Gbp::CODE, Gbp::MINOR_EXPONENT, "GBP", 2),
+            (Cny::CODE, Cny::MINOR_EXPONENT, "CNY", 2),
+            (Aud::CODE, Aud::MINOR_EXPONENT, "AUD", 2),
+            (Cad::CODE, Cad::MINOR_EXPONENT, "CAD", 2),
+            (Chf::CODE, Chf::MINOR_EXPONENT, "CHF", 2),
+            (Btc::CODE, Btc::MINOR_EXPONENT, "BTC", 8),
+            (Eth::CODE, Eth::MINOR_EXPONENT, "ETH", 18),
+        ];
+        for (code, exponent, text, expected) in defined {
+            assert_eq!(code.as_str(), text);
+            assert_eq!(exponent, expected, "{text}");
+        }
     }
 
     /// Temporary: the table is a faithful copy of `rusty-money` 0.5.1. Every

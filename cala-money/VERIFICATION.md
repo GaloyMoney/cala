@@ -75,7 +75,7 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | A7 | `AnyAmount` operations, including "mismatch exactly when currencies differ" | proved |
 | A8 | Conversions between the three levels preserve `value38` | proved |
 
-Totals: 1259 certificate files. A clean run (certificates, `verif/`,
+Totals: 1269 certificate files. A clean run (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
 
