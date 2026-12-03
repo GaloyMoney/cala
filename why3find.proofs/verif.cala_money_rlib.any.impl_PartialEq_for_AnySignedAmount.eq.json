@@ -4,7 +4,7 @@
     "Coma": {
       "vc_eq_AnySignedAmount": { "prover": "alt-ergo", "time": 0.008 },
       "vc_eq_CurrencyCode": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_eq_SignedScaled": { "prover": "alt-ergo", "time": 0.005 }
+      "vc_eq_SignedDecimal": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

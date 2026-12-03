@@ -1,4 +1,4 @@
-//! Postgres `NUMERIC` for [`Scaled`] and [`SignedScaled`].
+//! Postgres `NUMERIC` for [`Decimal`] and [`SignedDecimal`].
 //!
 //! The digit conversion (units and exponent to and from base-10000 digit
 //! groups, weight and scale) is in pure functions, unit-tested directly; the
@@ -231,7 +231,7 @@ mod glue {
     use sqlx::{Decode, Encode, Type};
 
     use super::{NumericError, decode_binary, encode};
-    use crate::{Scaled, SignedScaled, text::parse_decimal};
+    use crate::{Decimal, SignedDecimal, text::parse_decimal};
 
     fn decode_value(value: PgValueRef<'_>) -> Result<(bool, u128, u8), BoxDynError> {
         match value.format() {
@@ -240,26 +240,26 @@ mod glue {
         }
     }
 
-    impl Type<Postgres> for Scaled {
+    impl Type<Postgres> for Decimal {
         fn type_info() -> PgTypeInfo {
             PgTypeInfo::with_name("numeric")
         }
     }
 
-    impl PgHasArrayType for Scaled {
+    impl PgHasArrayType for Decimal {
         fn array_type_info() -> PgTypeInfo {
             PgTypeInfo::with_name("_numeric")
         }
     }
 
-    impl Encode<'_, Postgres> for Scaled {
+    impl Encode<'_, Postgres> for Decimal {
         fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
             encode(false, self.units(), self.exponent()).write(buf);
             Ok(IsNull::No)
         }
     }
 
-    impl Decode<'_, Postgres> for Scaled {
+    impl Decode<'_, Postgres> for Decimal {
         /// `NaN`, infinities, a scale above 38, a value that does not fit in
         /// 128 bits, and negatives are errors.
         fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
@@ -267,35 +267,35 @@ mod glue {
             if negative {
                 return Err(Box::new(crate::MoneyRejection::Negative));
             }
-            Ok(Scaled::new(units, exponent).map_err(|_| NumericError::ScaleTooLarge)?)
+            Ok(Decimal::new(units, exponent).map_err(|_| NumericError::ScaleTooLarge)?)
         }
     }
 
-    impl Type<Postgres> for SignedScaled {
+    impl Type<Postgres> for SignedDecimal {
         fn type_info() -> PgTypeInfo {
             PgTypeInfo::with_name("numeric")
         }
     }
 
-    impl PgHasArrayType for SignedScaled {
+    impl PgHasArrayType for SignedDecimal {
         fn array_type_info() -> PgTypeInfo {
             PgTypeInfo::with_name("_numeric")
         }
     }
 
-    impl Encode<'_, Postgres> for SignedScaled {
+    impl Encode<'_, Postgres> for SignedDecimal {
         fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
             encode(self.is_negative(), self.units(), self.exponent()).write(buf);
             Ok(IsNull::No)
         }
     }
 
-    impl Decode<'_, Postgres> for SignedScaled {
+    impl Decode<'_, Postgres> for SignedDecimal {
         /// `NaN`, infinities, a scale above 38 and a value that does not fit in
         /// 128 bits are errors.
         fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
             let (negative, units, exponent) = decode_value(value)?;
-            Ok(SignedScaled::new(negative, units, exponent)
+            Ok(SignedDecimal::new(negative, units, exponent)
                 .map_err(|_| NumericError::ScaleTooLarge)?)
         }
     }

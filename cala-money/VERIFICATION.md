@@ -16,7 +16,7 @@ Every value has a logic function `value38`: its value multiplied by `10^38`,
 which is always a whole number (`units * 10^(38 - exponent)`, negated for a
 negative signed value). Every contract that relates two values, of the same or
 different types, is an equality or inequality of `value38`. Equality and order
-of `Scaled`, `SignedScaled` and the amount types are proved to agree with it,
+of `Decimal`, `SignedDecimal` and the amount types are proved to agree with it,
 so `1.0 == 1`.
 
 The integer core (`raw.rs`) is stated over `pow10_spec(k) = 10^k`,
@@ -33,9 +33,9 @@ Trusted items, all without contracts:
 
 | Item | Why |
 |---|---|
-| `Scaled::ZERO`, `SignedScaled::ZERO`, `Amount::ZERO`, `Amount::EXPONENT`, `SignedAmount::ZERO`, the compile-time bounds check `Precision::VALID` | Creusot cannot expose a constant built from private fields. Each has a contract-carrying function that proofs use instead (`zero()`, `exponent()`). |
+| `Decimal::ZERO`, `SignedDecimal::ZERO`, `Amount::ZERO`, `Amount::EXPONENT`, `SignedAmount::ZERO`, the compile-time bounds check `Precision::VALID` | Creusot cannot expose a constant built from private fields. Each has a contract-carrying function that proofs use instead (`zero()`, `exponent()`). |
 | `CurrencyCode`: `from_static`, `code`, `FromStr`, `TryFrom`, `Display`, `Debug`, and the `const fn` parser | String handling, and a loop invariant cannot be written in a `const fn`. Equality of `CurrencyCode` is not trusted: it is Creusot's derived `PartialEq` over a derived deep model. |
-| `Display` and `FromStr` for `Scaled` / `SignedScaled`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
+| `Display` and `FromStr` for `Decimal` / `SignedDecimal`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
 
 Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
 `cargo creusot` does not enable): `serde_impls.rs` (`serde`), `schema.rs`
@@ -59,19 +59,19 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | R8 | `cmp_scaled` | proved |
 | R9 | `mul_div` with `HalfAwayFromZero`: `floor((2·v·n + d) / 2d)` | proved |
 | R10 | Split conservation on `mul_div` (`split_conserves`) | proved |
-| S1 | `Scaled` / `SignedScaled` type invariants (`exponent <= 38`; zero never negative) after every operation | proved |
-| S2–S4 | `Scaled` add, sub, mul | proved (mul one-directional, as specified) |
+| S1 | `Decimal` / `SignedDecimal` type invariants (`exponent <= 38`; zero never negative) after every operation | proved |
+| S2–S4 | `Decimal` add, sub, mul | proved (mul one-directional, as specified) |
 | S5 | `normalize` | proved |
 | S6 | `rescale`, `rescale_exact` | proved |
-| S7 | `Scaled` ordering and equality agree with `value38` | proved |
-| S8–S11 | The same for `SignedScaled`, plus `neg` | proved |
+| S7 | `Decimal` ordering and equality agree with `value38` | proved |
+| S8–S11 | The same for `SignedDecimal`, plus `neg` | proved |
 | S12 | The four laws: commutativity, `(a + b) - b == a`, `normalize` idempotent and value-preserving, `rescale_exact` round trip | proved (`law_*` functions) |
 | A1 | `Amount` add and sub | proved |
 | A2 | Every generated `WidenInto` impl (91 unsigned, 91 signed) | proved |
 | A3 | Every generated `NarrowInto` impl (78 unsigned, 78 signed; `narrow_into`, `narrow_exact`, `split`) | proved |
 | A4 | `mul_ratio` and its split conservation (`law_mul_ratio_split`) | proved |
 | A5 | `SignedAmount` operations | proved |
-| A6 | `ScaledAmount::try_new`, `to_exact`, `round_to` (and the signed versions) | proved |
+| A6 | `DecimalAmount::try_new`, `to_exact`, `round_to` (and the signed versions) | proved |
 | A7 | `AnyAmount` operations, including "mismatch exactly when currencies differ" | proved |
 | A8 | Conversions between the three levels preserve `value38` | proved |
 
@@ -83,19 +83,19 @@ laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s
 
 - **Unit exponent of an amount.** Creusot cannot see the value of
   `C::MINOR_EXPONENT` for a generic currency, and `SUB` is any `u8`, yet the
-  conversions to `Scaled` need `MINOR_EXPONENT + SUB <= 38`. The unit exponent
+  conversions to `Decimal` need `MINOR_EXPONENT + SUB <= 38`. The unit exponent
   is therefore computed as `min(MINOR_EXPONENT, 26) + min(SUB, 12)`, provably at
   most 38. Every constructor of `Amount` and `SignedAmount` evaluates a
   compile-time assertion that `MINOR_EXPONENT <= 26` and `SUB <= 12`
   (`define_currency!` checks the first as well), so in a built program the caps
   never change an exponent.
-- **Overflow conditions.** `Scaled::checked_add` and `checked_sub` widen the
+- **Overflow conditions.** `Decimal::checked_add` and `checked_sub` widen the
   coarser operand to the finer exponent; `Overflow` is exactly "the widened
   operand or the result does not fit". A difference that would fit at the finer
   exponent but whose coarser operand does not is reported as `Overflow`, as the
   handoff's contract states.
 - **Proof-only functions** (`raw::add_sub_round_trip`,
-  `raw::widen_narrow_round_trip`, `raw::split_conserves`, `scaled::law_*`,
+  `raw::widen_narrow_round_trip`, `raw::split_conserves`, `decimal::law_*`,
   `amount::law_mul_ratio_split`) are compiled only under `cfg(creusot)` and in
   tests.
 - **Prover configuration.** `why3find.json` uses Alt-Ergo, Z3, CVC5 and CVC4
@@ -125,15 +125,15 @@ failure is attributable), and X9 alone.
 | | Mutation | Expected to fail | Failed |
 |---|---|---|---|
 | X1 | `raw::checked_add` returns `a` | `checked_add` and its callers | `raw::checked_add` only. Its callers still prove: Creusot checks them against `checked_add`'s contract, not its body, so a body mutation is caught exactly at the mutated function. |
-| X1b | (added) remove the contract of `raw::checked_add` | its callers | `Scaled::checked_add`, `Amount::checked_add`, `SignedAmount::checked_add`, `raw::mul_div`, `raw::add_sub_round_trip`, `law_mul_ratio_split` |
-| X2 | `Scaled::checked_add` widens the finer operand instead of the coarser | `Scaled::checked_add` | `scaled::align`, the helper that does the widening for `checked_add` |
+| X1b | (added) remove the contract of `raw::checked_add` | its callers | `Decimal::checked_add`, `Amount::checked_add`, `SignedAmount::checked_add`, `raw::mul_div`, `raw::add_sub_round_trip`, `law_mul_ratio_split` |
+| X2 | `Decimal::checked_add` widens the finer operand instead of the coarser | `Decimal::checked_add` | `decimal::align`, the helper that does the widening for `checked_add` |
 | X3 | `cmp_scaled` returns `Greater` when widening overflows for the finer operand | `cmp_scaled` | `cmp_scaled` |
 | X4 | `strip_zeros` stops one iteration early (`while e > 1`) | `strip_zeros` | `strip_zeros` |
 | X5 | the widen macro uses `$to - $from + 1` | every `WidenInto` impl | all 91 `WidenInto` impls for `Amount` and all 91 for `SignedAmount` |
-| X6 | `to_exact` ignores the remainder (rounds toward zero instead) | `to_exact` | `ScaledAmount::to_exact` |
+| X6 | `to_exact` ignores the remainder (rounds toward zero instead) | `to_exact` | `DecimalAmount::to_exact` |
 | X7 | `AnyAmount::checked_add` skips the currency check | `AnyAmount::checked_add` | `AnyAmount::checked_add` |
-| X8 | `SignedScaled::checked_add` drops the sign of the second operand | `SignedScaled::checked_add` | `SignedScaled::checked_add` |
-| X9 | `ensures(false)` on `raw::pow10`, `Scaled::normalize` and `AnyAmount::checked_sub` | all three | all three |
+| X8 | `SignedDecimal::checked_add` drops the sign of the second operand | `SignedDecimal::checked_add` | `SignedDecimal::checked_add` |
+| X9 | `ensures(false)` on `raw::pow10`, `Decimal::normalize` and `AnyAmount::checked_sub` | all three | all three |
 
 In the X9 run one generated `WidenInto` impl also timed out; the machine's load
 average was above 100 at the time, and an `ensures(false)` on a callee can only

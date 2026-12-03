@@ -2,11 +2,11 @@
 //!
 //! | Type | JSON form |
 //! |---|---|
-//! | `Scaled`, `SignedScaled` | a string in the text form; a JSON integer is also accepted, a float is not |
+//! | `Decimal`, `SignedDecimal` | a string in the text form; a JSON integer is also accepted, a float is not |
 //! | `CurrencyCode` | a string |
 //! | `Amount<C, SUB>`, `SignedAmount<C, SUB>` | a string holding the integer unit count; a JSON integer is also accepted |
-//! | `ScaledAmount<C>`, `SignedScaledAmount<C>` | as `Scaled` |
-//! | `AnyAmount`, `AnySignedAmount` | `{"units": "<Scaled>", "currency": "<code>"}` |
+//! | `DecimalAmount<C>`, `SignedDecimalAmount<C>` | as `Decimal` |
+//! | `AnyAmount`, `AnySignedAmount` | `{"units": "<Decimal>", "currency": "<code>"}` |
 //!
 //! Error messages name what was expected, never the input.
 
@@ -17,8 +17,8 @@ use serde::de::{self, Deserialize, Deserializer, Visitor};
 use serde::ser::{Serialize, Serializer};
 
 use crate::{
-    Amount, AnyAmount, AnySignedAmount, CurrencyCode, Scaled, ScaledAmount, SignedAmount,
-    SignedScaled, SignedScaledAmount, StaticCurrency,
+    Amount, AnyAmount, AnySignedAmount, CurrencyCode, Decimal, DecimalAmount, SignedAmount,
+    SignedDecimal, SignedDecimalAmount, StaticCurrency,
 };
 
 /// Reads a decimal from a string or a JSON integer.
@@ -31,7 +31,7 @@ trait FromDecimalInput: Sized {
     fn from_integer(negative: bool, magnitude: u128) -> Option<Self>;
 }
 
-impl FromDecimalInput for Scaled {
+impl FromDecimalInput for Decimal {
     const EXPECTED: &'static str = "a non-negative decimal string or integer";
 
     fn from_text(text: &str) -> Option<Self> {
@@ -42,11 +42,11 @@ impl FromDecimalInput for Scaled {
         if negative && magnitude != 0 {
             return None;
         }
-        Scaled::new(magnitude, 0).ok()
+        Decimal::new(magnitude, 0).ok()
     }
 }
 
-impl FromDecimalInput for SignedScaled {
+impl FromDecimalInput for SignedDecimal {
     const EXPECTED: &'static str = "a decimal string or integer";
 
     fn from_text(text: &str) -> Option<Self> {
@@ -54,7 +54,7 @@ impl FromDecimalInput for SignedScaled {
     }
 
     fn from_integer(negative: bool, magnitude: u128) -> Option<Self> {
-        SignedScaled::new(negative, magnitude, 0).ok()
+        SignedDecimal::new(negative, magnitude, 0).ok()
     }
 }
 
@@ -86,25 +86,25 @@ impl<'de, T: FromDecimalInput> Visitor<'de> for DecimalVisitor<T> {
     }
 }
 
-impl Serialize for Scaled {
+impl Serialize for Decimal {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-impl<'de> Deserialize<'de> for Scaled {
+impl<'de> Deserialize<'de> for Decimal {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(DecimalVisitor(PhantomData))
     }
 }
 
-impl Serialize for SignedScaled {
+impl Serialize for SignedDecimal {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-impl<'de> Deserialize<'de> for SignedScaled {
+impl<'de> Deserialize<'de> for SignedDecimal {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(DecimalVisitor(PhantomData))
     }
@@ -216,27 +216,29 @@ impl<'de, C: StaticCurrency, const SUB: u8> Deserialize<'de> for SignedAmount<C,
     }
 }
 
-impl<C: StaticCurrency> Serialize for ScaledAmount<C> {
+impl<C: StaticCurrency> Serialize for DecimalAmount<C> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.into_scaled().serialize(serializer)
+        self.into_decimal().serialize(serializer)
     }
 }
 
-impl<'de, C: StaticCurrency> Deserialize<'de> for ScaledAmount<C> {
+impl<'de, C: StaticCurrency> Deserialize<'de> for DecimalAmount<C> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(ScaledAmount::from_value(Scaled::deserialize(deserializer)?))
+        Ok(DecimalAmount::from_value(Decimal::deserialize(
+            deserializer,
+        )?))
     }
 }
 
-impl<C: StaticCurrency> Serialize for SignedScaledAmount<C> {
+impl<C: StaticCurrency> Serialize for SignedDecimalAmount<C> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.into_scaled().serialize(serializer)
+        self.into_decimal().serialize(serializer)
     }
 }
 
-impl<'de, C: StaticCurrency> Deserialize<'de> for SignedScaledAmount<C> {
+impl<'de, C: StaticCurrency> Deserialize<'de> for SignedDecimalAmount<C> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(SignedScaledAmount::from_value(SignedScaled::deserialize(
+        Ok(SignedDecimalAmount::from_value(SignedDecimal::deserialize(
             deserializer,
         )?))
     }
@@ -260,7 +262,7 @@ impl Serialize for AnyAmount {
 
 impl<'de> Deserialize<'de> for AnyAmount {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let repr = AnyRepr::<Scaled>::deserialize(deserializer)?;
+        let repr = AnyRepr::<Decimal>::deserialize(deserializer)?;
         Ok(AnyAmount::new(repr.units, repr.currency))
     }
 }
@@ -277,7 +279,7 @@ impl Serialize for AnySignedAmount {
 
 impl<'de> Deserialize<'de> for AnySignedAmount {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let repr = AnyRepr::<SignedScaled>::deserialize(deserializer)?;
+        let repr = AnyRepr::<SignedDecimal>::deserialize(deserializer)?;
         Ok(AnySignedAmount::new(repr.units, repr.currency))
     }
 }
@@ -289,19 +291,19 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn scaled_is_a_string() {
-        let v: SignedScaled = "-1.50".parse().unwrap();
+    fn decimal_is_a_string() {
+        let v: SignedDecimal = "-1.50".parse().unwrap();
         assert_eq!(serde_json::to_value(v).unwrap(), json!("-1.50"));
-        let back: SignedScaled = serde_json::from_value(json!("-1.50")).unwrap();
+        let back: SignedDecimal = serde_json::from_value(json!("-1.50")).unwrap();
         assert_eq!((back.units(), back.exponent()), (150, 2));
-        let int: SignedScaled = serde_json::from_value(json!(-7)).unwrap();
+        let int: SignedDecimal = serde_json::from_value(json!(-7)).unwrap();
         assert_eq!(int.to_string(), "-7");
-        let int: Scaled = serde_json::from_value(json!(7)).unwrap();
+        let int: Decimal = serde_json::from_value(json!(7)).unwrap();
         assert_eq!(int.to_string(), "7");
-        assert!(serde_json::from_value::<SignedScaled>(json!(1.5)).is_err());
-        assert!(serde_json::from_value::<Scaled>(json!(-1)).is_err());
-        assert!(serde_json::from_value::<Scaled>(json!("-1")).is_err());
-        assert!(serde_json::from_value::<Scaled>(json!("1e5")).is_err());
+        assert!(serde_json::from_value::<SignedDecimal>(json!(1.5)).is_err());
+        assert!(serde_json::from_value::<Decimal>(json!(-1)).is_err());
+        assert!(serde_json::from_value::<Decimal>(json!("-1")).is_err());
+        assert!(serde_json::from_value::<Decimal>(json!("1e5")).is_err());
     }
 
     #[test]
@@ -337,10 +339,10 @@ mod tests {
     }
 
     #[test]
-    fn scaled_amounts_and_any() {
-        let a = ScaledAmount::<Usd>::from(Amount::<Usd>::from_units(150));
+    fn decimal_amounts_and_any() {
+        let a = DecimalAmount::<Usd>::from(Amount::<Usd>::from_units(150));
         assert_eq!(serde_json::to_value(a).unwrap(), json!("1.50"));
-        let back: ScaledAmount<Usd> = serde_json::from_value(json!("1.50")).unwrap();
+        let back: DecimalAmount<Usd> = serde_json::from_value(json!("1.50")).unwrap();
         assert_eq!(back, a);
         let any = AnyAmount::from(a);
         assert_eq!(
@@ -355,7 +357,7 @@ mod tests {
             serde_json::to_value(signed).unwrap(),
             json!({"units": "-1.50", "currency": "USD"})
         );
-        let back: SignedScaledAmount<Usd> = serde_json::from_value(json!("-1.50")).unwrap();
-        assert_eq!(back.into_scaled().to_string(), "-1.50");
+        let back: SignedDecimalAmount<Usd> = serde_json::from_value(json!("-1.50")).unwrap();
+        assert_eq!(back.into_decimal().to_string(), "-1.50");
     }
 }

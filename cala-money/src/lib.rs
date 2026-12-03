@@ -17,9 +17,9 @@ mod spec;
 mod amount;
 mod any;
 mod currency;
+mod decimal;
+mod decimal_amount;
 mod rejection;
-mod scaled;
-mod scaled_amount;
 mod text;
 
 #[cfg(any(feature = "sqlx", test))]
@@ -32,7 +32,7 @@ mod serde_impls;
 pub use amount::*;
 pub use any::*;
 pub use currency::*;
+pub use decimal::*;
+pub use decimal_amount::*;
 pub use raw::Rounding;
 pub use rejection::*;
-pub use scaled::*;
-pub use scaled_amount::*;

@@ -9,7 +9,7 @@
 use core::cmp::Ordering;
 use core::marker::PhantomData;
 
-use crate::{MoneyRejection, Rounding, Scaled, SignedScaled, StaticCurrency, raw};
+use crate::{Decimal, MoneyRejection, Rounding, SignedDecimal, StaticCurrency, raw};
 
 #[cfg(creusot)]
 use crate::spec::*;
@@ -124,7 +124,7 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         unit_exponent_log::<C, SUB>()
     }
 
-    /// The value multiplied by `10^38`, consistent with [`Scaled`].
+    /// The value multiplied by `10^38`, consistent with [`Decimal`].
     #[logic(open)]
     pub fn value38(self) -> Int {
         pearlite! { self.units_log() * pow10_spec(38 - Self::exponent_log()) }
@@ -630,7 +630,7 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
         unit_exponent_log::<C, SUB>()
     }
 
-    /// The value multiplied by `10^38`, consistent with [`SignedScaled`].
+    /// The value multiplied by `10^38`, consistent with [`SignedDecimal`].
     #[logic(open)]
     pub fn value38(self) -> Int {
         pearlite! { self.signed_units_log() * pow10_spec(38 - Self::exponent_log()) }
@@ -833,27 +833,27 @@ impl<C: StaticCurrency, const SUB: u8> Ord for SignedAmount<C, SUB> {
     }
 }
 
-// ------------------------------------------------------------------ to scaled
+// ------------------------------------------------------------------ to decimal
 
 impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
-    /// The same value as a [`Scaled`], at exponent `EXPONENT`.
+    /// The same value as a [`Decimal`], at exponent `EXPONENT`.
     #[cfg_attr(creusot, ensures(
         result.value38() == self.value38()
             && result.units_log() == self.units_log()
             && result.exponent_log() == Self::exponent_log()
     ))]
-    pub fn to_scaled(self) -> Scaled {
-        Scaled::from_raw(self.units, Self::exponent())
+    pub fn to_decimal(self) -> Decimal {
+        Decimal::from_raw(self.units, Self::exponent())
     }
 }
 
 impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
-    /// The same value as a [`SignedScaled`], at exponent `EXPONENT`.
+    /// The same value as a [`SignedDecimal`], at exponent `EXPONENT`.
     #[cfg_attr(creusot, ensures(
         result.value38() == self.value38() && result.exponent_log() == Self::exponent_log()
     ))]
-    pub fn to_scaled(self) -> SignedScaled {
-        SignedScaled::from_raw(self.negative, self.units, Self::exponent())
+    pub fn to_decimal(self) -> SignedDecimal {
+        SignedDecimal::from_raw(self.negative, self.units, Self::exponent())
     }
 }
 
@@ -1055,10 +1055,10 @@ mod tests {
     }
 
     #[test]
-    fn to_scaled_keeps_the_value() {
-        let s = MilliSats::from_units(2500).to_scaled();
+    fn to_decimal_keeps_the_value() {
+        let s = MilliSats::from_units(2500).to_decimal();
         assert_eq!((s.units(), s.exponent()), (2500, 11));
-        let s = SignedAmount::<Usd>::new(true, 150).to_scaled();
+        let s = SignedAmount::<Usd>::new(true, 150).to_decimal();
         assert_eq!((s.is_negative(), s.units(), s.exponent()), (true, 150, 2));
     }
 }

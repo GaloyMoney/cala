@@ -3,13 +3,13 @@
 
 mod helpers;
 
-use cala_money::SignedScaled;
+use cala_money::SignedDecimal;
 
-fn value(text: &str) -> SignedScaled {
+fn value(text: &str) -> SignedDecimal {
     text.parse().unwrap()
 }
 
-fn parts(v: SignedScaled) -> (bool, u128, u8) {
+fn parts(v: SignedDecimal) -> (bool, u128, u8) {
     (v.is_negative(), v.units(), v.exponent())
 }
 
@@ -33,7 +33,7 @@ async fn numeric_round_trip_keeps_units_and_exponent() -> anyhow::Result<()> {
     ];
     for text in cases {
         let sent = value(text);
-        let back: SignedScaled = sqlx::query_scalar("SELECT $1::numeric")
+        let back: SignedDecimal = sqlx::query_scalar("SELECT $1::numeric")
             .bind(sent)
             .fetch_one(&pool)
             .await?;
@@ -46,7 +46,7 @@ async fn numeric_round_trip_keeps_units_and_exponent() -> anyhow::Result<()> {
 #[tokio::test]
 async fn numeric_addition_is_exact_at_the_finer_exponent() -> anyhow::Result<()> {
     let pool = helpers::init_pool().await?;
-    let sum: SignedScaled = sqlx::query_scalar("SELECT $1::numeric + $2::numeric")
+    let sum: SignedDecimal = sqlx::query_scalar("SELECT $1::numeric + $2::numeric")
         .bind(value("1.23456789"))
         .bind(value("0.00000000001"))
         .fetch_one(&pool)
@@ -65,7 +65,7 @@ async fn numeric_sum_over_mixed_exponents() -> anyhow::Result<()> {
         value("-0.00000001"),
         value("2.000"),
     ];
-    let sum: SignedScaled = sqlx::query_scalar("SELECT SUM(x) FROM unnest($1::numeric[]) AS x")
+    let sum: SignedDecimal = sqlx::query_scalar("SELECT SUM(x) FROM unnest($1::numeric[]) AS x")
         .bind(&values)
         .fetch_one(&pool)
         .await?;
@@ -77,7 +77,7 @@ async fn numeric_sum_over_mixed_exponents() -> anyhow::Result<()> {
 #[tokio::test]
 async fn coalesce_keeps_the_exponent() -> anyhow::Result<()> {
     let pool = helpers::init_pool().await?;
-    let sum: SignedScaled = sqlx::query_scalar("SELECT COALESCE(NULL::numeric, 0) + $1::numeric")
+    let sum: SignedDecimal = sqlx::query_scalar("SELECT COALESCE(NULL::numeric, 0) + $1::numeric")
         .bind(value("1.500"))
         .fetch_one(&pool)
         .await?;
@@ -94,7 +94,7 @@ async fn numeric_array_round_trip() -> anyhow::Result<()> {
         value("0"),
         value("12345678"),
     ];
-    let back: Vec<SignedScaled> = sqlx::query_scalar("SELECT $1::numeric[]")
+    let back: Vec<SignedDecimal> = sqlx::query_scalar("SELECT $1::numeric[]")
         .bind(&values)
         .fetch_one(&pool)
         .await?;
@@ -106,22 +106,22 @@ async fn numeric_array_round_trip() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn unsigned_scaled_rejects_negative_numeric() -> anyhow::Result<()> {
+async fn unsigned_decimal_rejects_negative_numeric() -> anyhow::Result<()> {
     let pool = helpers::init_pool().await?;
-    let result: Result<cala_money::Scaled, _> = sqlx::query_scalar("SELECT '-1.5'::numeric")
+    let result: Result<cala_money::Decimal, _> = sqlx::query_scalar("SELECT '-1.5'::numeric")
         .fetch_one(&pool)
         .await;
     assert!(result.is_err());
-    let result: Result<SignedScaled, _> = sqlx::query_scalar("SELECT 'NaN'::numeric")
+    let result: Result<SignedDecimal, _> = sqlx::query_scalar("SELECT 'NaN'::numeric")
         .fetch_one(&pool)
         .await;
     assert!(result.is_err());
     Ok(())
 }
 
-/// Temporary: `SignedScaled` encodes exactly the bytes `rust_decimal::Decimal`
+/// Temporary: `SignedDecimal` encodes exactly the bytes `rust_decimal::Decimal`
 /// does, for every value both can hold. Zero is left out on purpose:
-/// `rust_decimal` sends any zero at scale 0, while `SignedScaled` keeps its
+/// `rust_decimal` sends any zero at scale 0, while `SignedDecimal` keeps its
 /// scale. Delete this test together with `rust_decimal`.
 #[test]
 fn encoding_matches_rust_decimal() {
@@ -152,17 +152,17 @@ fn encoding_matches_rust_decimal() {
         "12345678901234567890.12345678",
     ];
     for text in cases {
-        let decimal: rust_decimal::Decimal = text.parse().unwrap();
-        let scaled: SignedScaled = text.parse().unwrap();
-        let mut decimal_bytes = PgArgumentBuffer::default();
-        let mut scaled_bytes = PgArgumentBuffer::default();
+        let theirs: rust_decimal::Decimal = text.parse().unwrap();
+        let ours: SignedDecimal = text.parse().unwrap();
+        let mut their_bytes = PgArgumentBuffer::default();
+        let mut our_bytes = PgArgumentBuffer::default();
         let _ = <rust_decimal::Decimal as Encode<'_, Postgres>>::encode_by_ref(
-            &decimal,
-            &mut decimal_bytes,
+            &theirs,
+            &mut their_bytes,
         )
         .unwrap();
-        let _ = <SignedScaled as Encode<'_, Postgres>>::encode_by_ref(&scaled, &mut scaled_bytes)
-            .unwrap();
-        assert_eq!(&**decimal_bytes, &**scaled_bytes, "{text}");
+        let _ =
+            <SignedDecimal as Encode<'_, Postgres>>::encode_by_ref(&ours, &mut our_bytes).unwrap();
+        assert_eq!(&**their_bytes, &**our_bytes, "{text}");
     }
 }

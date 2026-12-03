@@ -1,6 +1,6 @@
-//! The text form of [`Scaled`] and [`SignedScaled`]: a plain decimal with
+//! The text form of [`Decimal`] and [`SignedDecimal`]: a plain decimal with
 //! exactly `exponent` digits after the point, no point when `exponent == 0`,
-//! and a leading `-` for negatives. `Scaled { units: 150, exponent: 2 }` prints
+//! and a leading `-` for negatives. `Decimal { units: 150, exponent: 2 }` prints
 //! `1.50`, and the exponent survives a round trip.
 //!
 //! Parsing accepts an optional `-`, at least one digit, and optionally a `.`
@@ -10,7 +10,7 @@
 use core::fmt;
 use core::str::FromStr;
 
-use crate::{ParseMoneyRejection, Scaled, SignedScaled, raw};
+use crate::{Decimal, ParseMoneyRejection, SignedDecimal, raw};
 
 #[cfg(creusot)]
 use creusot_std::macros::trusted;
@@ -89,14 +89,14 @@ fn write_unsigned(f: &mut fmt::Formatter<'_>, units: u128, exponent: u8) -> fmt:
     }
 }
 
-impl fmt::Display for Scaled {
+impl fmt::Display for Decimal {
     #[cfg_attr(creusot, trusted)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_unsigned(f, self.units(), self.exponent())
     }
 }
 
-impl fmt::Display for SignedScaled {
+impl fmt::Display for SignedDecimal {
     #[cfg_attr(creusot, trusted)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_negative() {
@@ -106,7 +106,7 @@ impl fmt::Display for SignedScaled {
     }
 }
 
-impl FromStr for Scaled {
+impl FromStr for Decimal {
     type Err = ParseMoneyRejection;
 
     /// A negative value, other than `-0`, is `InvalidDecimal`.
@@ -116,17 +116,17 @@ impl FromStr for Scaled {
         if negative && units != 0 {
             return Err(ParseMoneyRejection::InvalidDecimal);
         }
-        Scaled::new(units, exponent).map_err(|_| ParseMoneyRejection::InvalidDecimal)
+        Decimal::new(units, exponent).map_err(|_| ParseMoneyRejection::InvalidDecimal)
     }
 }
 
-impl FromStr for SignedScaled {
+impl FromStr for SignedDecimal {
     type Err = ParseMoneyRejection;
 
     #[cfg_attr(creusot, trusted)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (negative, units, exponent) = parse_decimal(s.as_bytes())?;
-        SignedScaled::new(negative, units, exponent)
+        SignedDecimal::new(negative, units, exponent)
             .map_err(|_| ParseMoneyRejection::InvalidDecimal)
     }
 }
@@ -136,21 +136,21 @@ mod tests {
     use super::*;
 
     fn round_trip_signed(text: &str) {
-        let value: SignedScaled = text.parse().unwrap();
+        let value: SignedDecimal = text.parse().unwrap();
         assert_eq!(value.to_string(), text, "round trip of {text:?}");
     }
 
     #[test]
     fn formats() {
-        assert_eq!(Scaled::new(150, 2).unwrap().to_string(), "1.50");
-        assert_eq!(Scaled::new(5, 3).unwrap().to_string(), "0.005");
-        assert_eq!(Scaled::new(0, 2).unwrap().to_string(), "0.00");
-        assert_eq!(Scaled::new(7, 0).unwrap().to_string(), "7");
+        assert_eq!(Decimal::new(150, 2).unwrap().to_string(), "1.50");
+        assert_eq!(Decimal::new(5, 3).unwrap().to_string(), "0.005");
+        assert_eq!(Decimal::new(0, 2).unwrap().to_string(), "0.00");
+        assert_eq!(Decimal::new(7, 0).unwrap().to_string(), "7");
         assert_eq!(
-            SignedScaled::new(true, 150, 2).unwrap().to_string(),
+            SignedDecimal::new(true, 150, 2).unwrap().to_string(),
             "-1.50"
         );
-        assert_eq!(SignedScaled::new(true, 0, 2).unwrap().to_string(), "0.00");
+        assert_eq!(SignedDecimal::new(true, 0, 2).unwrap().to_string(), "0.00");
     }
 
     #[test]
@@ -176,20 +176,20 @@ mod tests {
         ] {
             round_trip_signed(text);
         }
-        let scaled: Scaled = "1.500".parse().unwrap();
-        assert_eq!((scaled.units(), scaled.exponent()), (1500, 3));
-        assert_eq!(scaled.to_string(), "1.500");
+        let decimal: Decimal = "1.500".parse().unwrap();
+        assert_eq!((decimal.units(), decimal.exponent()), (1500, 3));
+        assert_eq!(decimal.to_string(), "1.500");
     }
 
     #[test]
     fn leading_zeros_and_negative_zero() {
-        let value: SignedScaled = "007.50".parse().unwrap();
+        let value: SignedDecimal = "007.50".parse().unwrap();
         assert_eq!((value.units(), value.exponent()), (750, 2));
         assert_eq!(value.to_string(), "7.50");
-        let zero: SignedScaled = "-0".parse().unwrap();
+        let zero: SignedDecimal = "-0".parse().unwrap();
         assert!(zero.is_zero());
         assert!(!zero.is_negative());
-        let zero: Scaled = "-0.00".parse().unwrap();
+        let zero: Decimal = "-0.00".parse().unwrap();
         assert_eq!((zero.units(), zero.exponent()), (0, 2));
     }
 
@@ -222,18 +222,18 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    text.parse::<SignedScaled>(),
+                    text.parse::<SignedDecimal>(),
                     Err(ParseMoneyRejection::InvalidDecimal)
                 ),
                 "{text:?} should be rejected"
             );
         }
         assert!(matches!(
-            "-1".parse::<Scaled>(),
+            "-1".parse::<Decimal>(),
             Err(ParseMoneyRejection::InvalidDecimal)
         ));
         // The largest value at 38 places is accepted; one more digit is not.
         let max_places = format!("0.{}", "9".repeat(38));
-        assert!(max_places.parse::<Scaled>().is_ok());
+        assert!(max_places.parse::<Decimal>().is_ok());
     }
 }

@@ -7,17 +7,17 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 
 use crate::{
-    Amount, AnyAmount, AnySignedAmount, CurrencyCode, Scaled, ScaledAmount, SignedAmount,
-    SignedScaled, SignedScaledAmount, StaticCurrency,
+    Amount, AnyAmount, AnySignedAmount, CurrencyCode, Decimal, DecimalAmount, SignedAmount,
+    SignedDecimal, SignedDecimalAmount, StaticCurrency,
 };
 
-impl JsonSchema for Scaled {
+impl JsonSchema for Decimal {
     fn inline_schema() -> bool {
         true
     }
 
     fn schema_name() -> Cow<'static, str> {
-        "Scaled".into()
+        "Decimal".into()
     }
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
@@ -29,13 +29,13 @@ impl JsonSchema for Scaled {
     }
 }
 
-impl JsonSchema for SignedScaled {
+impl JsonSchema for SignedDecimal {
     fn inline_schema() -> bool {
         true
     }
 
     fn schema_name() -> Cow<'static, str> {
-        "SignedScaled".into()
+        "SignedDecimal".into()
     }
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
@@ -98,31 +98,31 @@ impl<C: StaticCurrency, const SUB: u8> JsonSchema for SignedAmount<C, SUB> {
     }
 }
 
-impl<C: StaticCurrency> JsonSchema for ScaledAmount<C> {
+impl<C: StaticCurrency> JsonSchema for DecimalAmount<C> {
     fn inline_schema() -> bool {
         true
     }
 
     fn schema_name() -> Cow<'static, str> {
-        "ScaledAmount".into()
+        "DecimalAmount".into()
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        Scaled::json_schema(generator)
+        Decimal::json_schema(generator)
     }
 }
 
-impl<C: StaticCurrency> JsonSchema for SignedScaledAmount<C> {
+impl<C: StaticCurrency> JsonSchema for SignedDecimalAmount<C> {
     fn inline_schema() -> bool {
         true
     }
 
     fn schema_name() -> Cow<'static, str> {
-        "SignedScaledAmount".into()
+        "SignedDecimalAmount".into()
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        SignedScaled::json_schema(generator)
+        SignedDecimal::json_schema(generator)
     }
 }
 
@@ -135,7 +135,7 @@ impl JsonSchema for AnyAmount {
         json_schema!({
             "type": "object",
             "properties": {
-                "units": generator.subschema_for::<Scaled>(),
+                "units": generator.subschema_for::<Decimal>(),
                 "currency": generator.subschema_for::<CurrencyCode>()
             },
             "required": ["units", "currency"]
@@ -152,7 +152,7 @@ impl JsonSchema for AnySignedAmount {
         json_schema!({
             "type": "object",
             "properties": {
-                "units": generator.subschema_for::<SignedScaled>(),
+                "units": generator.subschema_for::<SignedDecimal>(),
                 "currency": generator.subschema_for::<CurrencyCode>()
             },
             "required": ["units", "currency"]
@@ -166,9 +166,9 @@ mod tests {
 
     #[test]
     fn schemas_match_the_serde_forms() {
-        let scaled = schemars::schema_for!(SignedScaled);
+        let decimal = schemars::schema_for!(SignedDecimal);
         assert_eq!(
-            scaled.get("pattern").and_then(|p| p.as_str()),
+            decimal.get("pattern").and_then(|p| p.as_str()),
             Some("^-?\\d+(\\.\\d+)?$")
         );
         let any = schemars::schema_for!(AnyAmount);

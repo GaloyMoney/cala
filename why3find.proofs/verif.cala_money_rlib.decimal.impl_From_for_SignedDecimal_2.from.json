@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_SignedDecimal": { "prover": "alt-ergo", "time": 0.016 },
+      "vc_from_parts": { "prover": "alt-ergo", "time": 0.008 }
+    }
+  }
+}

@@ -4,7 +4,7 @@
     "Coma": {
       "vc_from_AnyAmount": { "prover": "alt-ergo", "time": 0.009 },
       "vc_new": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_to_scaled_C": { "prover": "alt-ergo", "time": 0.005 }
+      "vc_to_decimal_C": { "prover": "alt-ergo", "time": 0.006 }
     }
   }
 }

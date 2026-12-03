@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_lemma_aligned_value": { "prover": "z3", "time": 0.009 } }
-  }
-}
