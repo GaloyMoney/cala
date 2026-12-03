@@ -198,10 +198,11 @@ macro_rules! define_currency {
     };
 }
 
-/// Ten widely used currencies, predefined: the eight most traded fiat
-/// currencies (BIS Triennial Central Bank Survey, 2022) and the two largest
-/// cryptocurrencies by market capitalisation. Define any other currency in
-/// the table with [`define_currency!`].
+/// Widely used currencies, predefined: the eight most traded fiat currencies
+/// (BIS Triennial Central Bank Survey, 2022), the two largest
+/// cryptocurrencies by market capitalisation, and the two largest
+/// stablecoins. Define any other currency in the table with
+/// [`define_currency!`].
 pub mod currencies {
     use crate::CurrencyCode;
 
@@ -215,6 +216,8 @@ pub mod currencies {
     crate::define_currency!(Chf, CurrencyCode::Chf);
     crate::define_currency!(Btc, CurrencyCode::Btc);
     crate::define_currency!(Eth, CurrencyCode::Eth);
+    crate::define_currency!(Usdt, CurrencyCode::Usdt);
+    crate::define_currency!(Usdc, CurrencyCode::Usdc);
 }
 
 #[cfg(test)]
@@ -296,6 +299,8 @@ mod tests {
             (Chf::CODE, Chf::MINOR_EXPONENT, "CHF", 2),
             (Btc::CODE, Btc::MINOR_EXPONENT, "BTC", 8),
             (Eth::CODE, Eth::MINOR_EXPONENT, "ETH", 18),
+            (Usdt::CODE, Usdt::MINOR_EXPONENT, "USDT", 6),
+            (Usdc::CODE, Usdc::MINOR_EXPONENT, "USDC", 6),
         ];
         for (code, exponent, text, expected) in defined {
             assert_eq!(code.as_str(), text);
