@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cala_money::SignedDecimal;
+use cala_money::{MoneyRejection, SignedDecimal};
 use cel::{
     extractors::{Arguments, This},
     objects::Value,
@@ -75,13 +75,28 @@ pub(crate) fn decimal(Arguments(args): Arguments) -> Result<Value> {
     }
 }
 
-// The arithmetic is exact or rejected; any rejection is reported as the
-// existing "overflow" function error.
+/// The function error for a rejected decimal operation: a fixed message per
+/// rejection, never the operands. Creusot proves that `checked_add` and
+/// `checked_sub` reject only with `Overflow`, so `decimal.Add` and
+/// `decimal.Sub` report only the existing "overflow" message. `checked_mul`
+/// can also reject with `PrecisionTooFine`.
+fn decimal_rejection(function: &str, rejection: MoneyRejection) -> ExecutionError {
+    let message = match rejection {
+        MoneyRejection::Overflow => "overflow",
+        MoneyRejection::PrecisionTooFine => "more than 38 decimal places",
+        MoneyRejection::Negative => "negative",
+        MoneyRejection::Inexact => "inexact",
+        MoneyRejection::DivisionByZero => "division by zero",
+        MoneyRejection::CurrencyMismatch => "currency mismatch",
+    };
+    ExecutionError::function_error(function, message)
+}
+
 pub(crate) fn decimal_add(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_add(right)
-        .map_err(|_| ExecutionError::function_error("decimal.Add", "overflow"))?;
+        .map_err(|e| decimal_rejection("decimal.Add", e))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -89,7 +104,7 @@ pub(crate) fn decimal_sub(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_sub(right)
-        .map_err(|_| ExecutionError::function_error("decimal.Sub", "overflow"))?;
+        .map_err(|e| decimal_rejection("decimal.Sub", e))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -97,7 +112,7 @@ pub(crate) fn decimal_mul(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_mul(right)
-        .map_err(|_| ExecutionError::function_error("decimal.Mul", "overflow"))?;
+        .map_err(|e| decimal_rejection("decimal.Mul", e))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 

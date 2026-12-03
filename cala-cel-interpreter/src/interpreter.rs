@@ -297,6 +297,36 @@ mod tests {
     }
 
     #[test]
+    fn decimal_arithmetic_rejections_name_the_cause() -> anyhow::Result<()> {
+        let context = CelContext::new();
+        let max = "340282366920938463463374607431768211455";
+
+        for function in ["Add", "Sub"] {
+            let other = if function == "Add" { "1" } else { "-1" };
+            let expression = format!("decimal.{function}(decimal('{max}'), decimal('{other}'))")
+                .parse::<CelExpression>()?;
+            let error = expression.evaluate(&context).unwrap_err().to_string();
+            assert!(error.contains("overflow"), "{function}: {error}");
+        }
+
+        let expression =
+            format!("decimal.Mul(decimal('{max}'), decimal('2'))").parse::<CelExpression>()?;
+        let error = expression.evaluate(&context).unwrap_err().to_string();
+        assert!(error.contains("overflow"), "{error}");
+
+        // The exponents sum above 38. rust_decimal rounded this product; it
+        // is now rejected, and not reported as an overflow.
+        let tiny = format!("0.{}1", "0".repeat(19));
+        let expression = format!("decimal.Mul(decimal('{tiny}'), decimal('{tiny}'))")
+            .parse::<CelExpression>()?;
+        let error = expression.evaluate(&context).unwrap_err().to_string();
+        assert!(error.contains("more than 38 decimal places"), "{error}");
+        assert!(!error.contains("overflow"), "{error}");
+
+        Ok(())
+    }
+
+    #[test]
     fn decimal_cmp_function() -> anyhow::Result<()> {
         let context = CelContext::new();
 
