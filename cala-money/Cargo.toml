@@ -25,3 +25,6 @@ creusot-std = "0.15.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

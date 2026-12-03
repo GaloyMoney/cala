@@ -20,6 +20,14 @@ mod currency;
 mod rejection;
 mod scaled;
 mod scaled_amount;
+mod text;
+
+#[cfg(any(feature = "sqlx", test))]
+mod pg;
+#[cfg(feature = "json-schema")]
+mod schema;
+#[cfg(feature = "serde")]
+mod serde_impls;
 
 pub use amount::*;
 pub use any::*;

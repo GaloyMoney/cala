@@ -18,6 +18,7 @@ default-members = ["cala-money"]
 cel-interpreter = { path = "cala-cel-interpreter", package = "cala-cel-interpreter", version = "0.37.1-dev" }
 cala-types = { path = "cala-ledger-core-types", package = "cala-ledger-core-types", version = "0.37.1-dev" }
 cala-ledger = { path = "cala-ledger", version = "0.37.1-dev" }
+cala-money = { path = "cala-money", version = "0.37.1-dev" }
 # Approach B: errlanes with Creusot contracts, es-entity#314 head. Only
 # cala-money uses this entry; the rest of the workspace reaches the released
 # errlanes through es-entity. Collapse to a version bump once errlanes with
