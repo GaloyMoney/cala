@@ -125,6 +125,23 @@ fn align(a: Decimal, b: Decimal) -> Option<(u128, u128, u8)> {
     }
 }
 
+/// `(a + b) / 10^exponent` for units already aligned to `exponent`; `None`
+/// when the sum does not fit. Kept apart from [`Decimal::checked_add`] so each
+/// proof goal stays small.
+#[cfg_attr(creusot, requires(exponent@ <= 38))]
+#[cfg_attr(creusot, ensures(match result {
+    Some(r) => r.units_log() == a@ + b@ && r.exponent_log() == exponent@,
+    None => a@ + b@ > u128::MAX@,
+}))]
+// The `match` is written out, as in `raw`.
+#[allow(clippy::manual_map)]
+fn add_aligned(a: u128, b: u128, exponent: u8) -> Option<Decimal> {
+    match raw::checked_add(a, b) {
+        Some(units) => Some(Decimal::from_raw(units, exponent)),
+        None => None,
+    }
+}
+
 impl Decimal {
     /// Zero, at exponent 0. Opaque to proofs (Creusot cannot expose a constant
     /// built from private fields); proofs use [`Decimal::zero`].
@@ -199,14 +216,29 @@ impl Decimal {
         });
         proof_assert!(other.max_exponent(self) == self.max_exponent(other));
         match align(self, other) {
-            None => Err(MoneyRejection::Overflow),
-            Some((a, b, exponent)) => match raw::checked_add(a, b) {
-                Some(units) => {
-                    proof_assert!(
-                        units@ * pow10_spec(38 - exponent@)
+            None => {
+                // An aligned operand alone exceeds the limit; the other is not
+                // negative, so the sum does too.
+                proof_assert!(self.aligned_units(other) >= 0 && other.aligned_units(self) >= 0);
+                proof_assert!(
+                    self.aligned_units(other) + other.aligned_units(self) > u128::MAX@
+                );
+                Err(MoneyRejection::Overflow)
+            }
+            Some((a, b, exponent)) => match add_aligned(a, b, exponent) {
+                Some(sum) => {
+                    proof_assert!(a@ == self.aligned_units(other));
+                    proof_assert!(b@ == other.aligned_units(self));
+                    proof_assert!(exponent@ == self.max_exponent(other));
+                    proof_assert!(sum.value38() == (a@ + b@) * pow10_spec(38 - exponent@));
+                    proof_assert!({
+                        lemma_distrib(a@, b@, pow10_spec(38 - exponent@));
+                        (a@ + b@) * pow10_spec(38 - exponent@)
                             == a@ * pow10_spec(38 - exponent@) + b@ * pow10_spec(38 - exponent@)
-                    );
-                    Ok(Self { units, exponent })
+                    });
+                    proof_assert!(a@ * pow10_spec(38 - exponent@) == self.value38());
+                    proof_assert!(b@ * pow10_spec(38 - exponent@) == other.value38());
+                    Ok(sum)
                 }
                 None => Err(MoneyRejection::Overflow),
             },
