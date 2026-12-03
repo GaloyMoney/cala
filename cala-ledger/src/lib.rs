@@ -188,7 +188,6 @@ pub use primitives::*;
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
 pub mod fuzz {
-    pub use crate::balance::fuzz_account_balance as account_balance;
     pub use crate::balance::fuzz_recalculate as effective_balance;
     pub use crate::ec_rollup::fuzz_batch as ec_rollup_batch;
     pub use crate::velocity::fuzz_enforce as velocity_enforce;

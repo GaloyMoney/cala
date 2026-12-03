@@ -6,7 +6,7 @@
 //! affected rows in a single set-based statement (each table's
 //! `apply_deltas_in_op`).
 
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::SignedDecimal;
 use chrono::NaiveDate;
 
 use std::{collections::HashMap, hash::Hash};
@@ -43,16 +43,25 @@ impl LayerDelta {
         }
     }
 
-    fn push(&mut self, position: EntryPosition, entry: &EntryValues) -> Result<(), MoneyRejection> {
+    fn push(&mut self, position: EntryPosition, entry: &EntryValues) {
         match entry.direction {
-            DebitOrCredit::Debit => self.dr_balance = self.dr_balance.checked_add(entry.units)?,
-            DebitOrCredit::Credit => self.cr_balance = self.cr_balance.checked_add(entry.units)?,
+            DebitOrCredit::Debit => {
+                self.dr_balance = self
+                    .dr_balance
+                    .checked_add(entry.units)
+                    .expect("balance overflow")
+            }
+            DebitOrCredit::Credit => {
+                self.cr_balance = self
+                    .cr_balance
+                    .checked_add(entry.units)
+                    .expect("balance overflow")
+            }
         }
         if self.last_position.is_none_or(|last| position >= last) {
             self.last_position = Some(position);
             self.entry_id = entry.id;
         }
-        Ok(())
     }
 }
 
@@ -96,15 +105,14 @@ impl<K> Default for DeltaAccumulator<K> {
 impl DeltaAccumulator<()> {
     /// Fold `entry`, belonging to the `tx_index`-th transaction of the batch
     /// and dated `effective`, into the delta of `account_id` (the entry's own
-    /// account or one of its ancestor sets). Fails when a layer total does
-    /// not fit; the accumulator must then be discarded.
+    /// account or one of its ancestor sets).
     pub fn push(
         &mut self,
         account_id: AccountId,
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    ) {
         self.push_keyed((), account_id, effective, tx_index, entry)
     }
 }
@@ -122,7 +130,7 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    ) {
         let position = (tx_index, entry.sequence);
         let delta = self
             .deltas
@@ -139,17 +147,16 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
                 pending: LayerDelta::new(),
                 encumbrance: LayerDelta::new(),
             });
-        match entry.layer {
-            Layer::Settled => delta.settled.push(position, entry)?,
-            Layer::Pending => delta.pending.push(position, entry)?,
-            Layer::Encumbrance => delta.encumbrance.push(position, entry)?,
-        }
         delta.entries += 1;
         if position >= delta.last_position {
             delta.last_position = position;
             delta.last_entry_id = entry.id;
         }
-        Ok(())
+        match entry.layer {
+            Layer::Settled => delta.settled.push(position, entry),
+            Layer::Pending => delta.pending.push(position, entry),
+            Layer::Encumbrance => delta.encumbrance.push(position, entry),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -188,15 +195,9 @@ mod tests {
         let account_id = AccountId::new();
         let date = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
         let mut deltas = DeltaAccumulator::<&str>::new();
-        deltas
-            .push_keyed("a", account_id, date, 0, &entry(account_id, 1, 10))
-            .unwrap();
-        deltas
-            .push_keyed("b", account_id, date, 0, &entry(account_id, 2, 5))
-            .unwrap();
-        deltas
-            .push_keyed("a", account_id, date, 0, &entry(account_id, 3, 7))
-            .unwrap();
+        deltas.push_keyed("a", account_id, date, 0, &entry(account_id, 1, 10));
+        deltas.push_keyed("b", account_id, date, 0, &entry(account_id, 2, 5));
+        deltas.push_keyed("a", account_id, date, 0, &entry(account_id, 3, 7));
 
         let mut deltas = deltas.into_deltas();
         deltas.sort_by_key(|d| d.series);
@@ -216,8 +217,8 @@ mod tests {
         let first = entry(account_id, 1, 10);
         let second = entry(account_id, 2, 5);
         let mut deltas = DeltaAccumulator::new();
-        deltas.push(account_id, date, 0, &first).unwrap();
-        deltas.push(account_id, date, 0, &second).unwrap();
+        deltas.push(account_id, date, 0, &first);
+        deltas.push(account_id, date, 0, &second);
 
         let deltas = deltas.into_deltas();
         assert_eq!(deltas.len(), 1);

@@ -138,9 +138,9 @@ impl AccountEffectiveRow {
     }
 
     pub(crate) fn into_account_balance(self) -> Result<AccountBalance, Fault<lanes!(Fatal)>> {
-        Ok(
-            AccountBalance::new(self.normal_balance_type, self.row.into_balance_snapshot()?)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?,
-        )
+        Ok(AccountBalance::new(
+            self.normal_balance_type,
+            self.row.into_balance_snapshot()?,
+        ))
     }
 }

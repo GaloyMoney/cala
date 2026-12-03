@@ -492,8 +492,8 @@ async fn add_members_batch() -> anyhow::Result<()> {
         .await?;
     assert_eq!(recipient_balance.settled(), recipient_set_balance.settled());
     assert_eq!(
-        recipient_balance.details().entry_id,
-        recipient_set_balance.details().entry_id
+        recipient_balance.details.entry_id,
+        recipient_set_balance.details.entry_id
     );
 
     let sender_balance = cala
@@ -1402,8 +1402,8 @@ async fn balances() -> anyhow::Result<()> {
         .await?;
     assert_eq!(recipient_balance.settled(), recipient_set_balance.settled());
     assert_eq!(
-        recipient_balance.details().entry_id,
-        recipient_set_balance.details().entry_id
+        recipient_balance.details.entry_id,
+        recipient_set_balance.details.entry_id
     );
 
     let sender_balance = cala
@@ -1416,8 +1416,8 @@ async fn balances() -> anyhow::Result<()> {
         .await?;
     assert_eq!(sender_balance.settled(), sender_set_balance.settled());
     assert_eq!(
-        sender_balance.details().entry_id,
-        sender_set_balance.details().entry_id
+        sender_balance.details.entry_id,
+        sender_set_balance.details.entry_id
     );
 
     // The grandparent receives both sides of the same transaction, so

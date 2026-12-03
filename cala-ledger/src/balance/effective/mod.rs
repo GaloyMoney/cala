@@ -1,5 +1,5 @@
 use crate::error::CalaFault;
-use es_entity::errlanes::{lanes, Fail, ResultExt};
+use es_entity::errlanes::{lanes, Fail};
 #[cfg(test)]
 mod differential_tests;
 #[cfg(any(test, feature = "fuzz"))]
@@ -25,13 +25,12 @@ use super::{
 
 use crate::effective::{
     cumulative::{fold_cumulative, CumulativeBalances, EffectiveDates, InvalidEffectiveDates},
-    delta::{DateDelta, DeltaAccumulator},
+    delta::DeltaAccumulator,
     periods::{
         project_series, EffectiveBalanceSeries, EffectivePeriods, InvalidEffectivePeriods,
         MAX_EFFECTIVE_PERIODS_WORK,
     },
 };
-use cala_money::MoneyRejection;
 use repo::*;
 
 #[derive(Clone)]
@@ -100,9 +99,7 @@ impl EffectiveBalances {
             .find_range(journal_id, account_id, currency, from, until)
             .await?
         {
-            (start, Some(end), version_diff) => Ok(BalanceRange::new(start, end, version_diff)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>(
-            )?),
+            (start, Some(end), version_diff) => Ok(BalanceRange::new(start, end, version_diff)),
             _ => Err(BalanceNotFound(journal_id, account_id, currency).into()),
         }
     }
@@ -162,15 +159,13 @@ impl EffectiveBalances {
         until: Option<NaiveDate>,
     ) -> Result<HashMap<BalanceId, BalanceRange>, CalaFault> {
         let ranges = self.repo.find_range_all(ids, from, until).await?;
-        let mut ret = HashMap::new();
-        for (id, (start, start_version, end, end_version)) in ranges {
-            if let Some(range) = BalanceRange::from_bounds(start, start_version, end, end_version)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?
-            {
-                ret.insert(id, range);
-            }
-        }
-        Ok(ret)
+        Ok(ranges
+            .into_iter()
+            .filter_map(|(id, (start, start_version, end, end_version))| {
+                BalanceRange::from_bounds(start, start_version, end, end_version)
+                    .map(|range| (id, range))
+            })
+            .collect())
     }
 
     /// The series of whole `periods` for one balance: per period the opening
@@ -264,16 +259,12 @@ impl EffectiveBalances {
         ids: &[BalanceId],
         periods: &EffectivePeriods,
     ) -> Result<HashMap<BalanceId, EffectiveBalanceSeries>, CalaFault> {
-        let mut ret = HashMap::new();
-        for (id, cumulative) in self
+        Ok(self
             .find_cumulative_at_unchecked(op, ids, periods.dates())
             .await?
-        {
-            let series = project_series(periods, &cumulative)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
-            ret.insert(id, series);
-        }
-        Ok(ret)
+            .into_iter()
+            .map(|(id, cumulative)| (id, project_series(periods, &cumulative)))
+            .collect())
     }
 
     /// The cumulative balances of one balance at every date in `dates`. See
@@ -468,16 +459,17 @@ impl EffectiveBalances {
         self.repo.list_modified_since(journal_id, since, args).await
     }
 
-    /// Folds a posting batch's `entries`, all dated `effective`, into one delta
-    /// per eligible `(account, currency)`. Fails when a delta does not fit; the
-    /// values come from the caller's postings.
-    pub(crate) fn cumulative_deltas(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn update_cumulative_balances_in_op(
         &self,
-        entries: &[EntryValues],
+        op: &mut impl es_entity::AtomicOperation,
+        journal_id: JournalId,
+        entries: Vec<EntryValues>,
         effective: NaiveDate,
-        mappings: &HashMap<AccountId, Vec<AccountSetId>>,
-        eligible: &HashSet<(AccountId, Currency)>,
-    ) -> Result<Vec<DateDelta>, MoneyRejection> {
+        created_at: DateTime<Utc>,
+        mappings: HashMap<AccountId, Vec<AccountSetId>>,
+        eligible: HashSet<(AccountId, Currency)>,
+    ) -> Result<(), CalaFault> {
         let mut deltas = DeltaAccumulator::new();
         // Entries arrive grouped by transaction in landing order; the first
         // appearance of a transaction id fixes its position in the batch.
@@ -494,23 +486,13 @@ impl EffectiveBalances {
                 .chain(std::iter::once(entry.account_id))
             {
                 if eligible.contains(&(account_id, entry.currency)) {
-                    deltas.push(account_id, effective, tx_index, entry)?;
+                    deltas.push(account_id, effective, tx_index, entry);
                 }
             }
         }
-        Ok(deltas.into_deltas())
-    }
 
-    /// Applies the deltas built by [`Self::cumulative_deltas`].
-    pub(crate) async fn update_cumulative_balances_in_op(
-        &self,
-        op: &mut impl es_entity::AtomicOperation,
-        journal_id: JournalId,
-        deltas: &[DateDelta],
-        created_at: DateTime<Utc>,
-    ) -> Result<(), CalaFault> {
         self.repo
-            .apply_deltas_in_op(op, journal_id, deltas, created_at)
+            .apply_deltas_in_op(op, journal_id, &deltas.into_deltas(), created_at)
             .await
     }
 
@@ -556,9 +538,7 @@ impl EffectiveBalances {
         for (tx_index, tx) in txns.iter().enumerate() {
             for entry in tx.entries.iter().copied() {
                 for target in targets(&entry.account_id) {
-                    deltas
-                        .push(target, tx.effective, tx_index, entry)
-                        .classify::<crate::error::BalanceFoldOutOfRange>()?;
+                    deltas.push(target, tx.effective, tx_index, entry);
                 }
             }
         }
@@ -658,10 +638,7 @@ mod __fuzz {
         }
 
         let mut data = EffectiveBalanceData::new(account_id, currency, last, 0, updates);
-        // A total that does not fit is a rejection, not a panic.
-        if data.re_calculate_snapshots(chrono::Utc::now()).is_err() {
-            return;
-        }
+        data.re_calculate_snapshots(chrono::Utc::now());
         let _ = data
             .into_snapshots(JournalId::from(uuid::Uuid::nil()))
             .count();

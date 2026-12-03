@@ -1,4 +1,4 @@
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::SignedDecimal;
 use chrono::{DateTime, Utc};
 
 use cala_types::{
@@ -21,14 +21,8 @@ impl Snapshots {
         time: DateTime<Utc>,
         account_id: AccountId,
         entry: &EntryValues,
-    ) -> Result<BalanceSnapshot, MoneyRejection> {
+    ) -> BalanceSnapshot {
         let entry_id = EntryId::from(UNASSIGNED_ENTRY_ID);
-        let zero = || BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::ZERO,
-            entry_id,
-            modified_at: time,
-        };
         Self::update_snapshot(
             time,
             BalanceSnapshot {
@@ -36,9 +30,24 @@ impl Snapshots {
                 account_id,
                 entry_id,
                 currency: entry.currency,
-                settled: zero(),
-                pending: zero(),
-                encumbrance: zero(),
+                settled: BalanceAmount {
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
+                    entry_id,
+                    modified_at: time,
+                },
+                pending: BalanceAmount {
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
+                    entry_id,
+                    modified_at: time,
+                },
+                encumbrance: BalanceAmount {
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
+                    entry_id,
+                    modified_at: time,
+                },
                 version: 0,
                 modified_at: time,
                 created_at: time,
@@ -47,14 +56,11 @@ impl Snapshots {
         )
     }
 
-    /// Folds `entry` into `snapshot`. Fails when a total does not fit, or when
-    /// the new snapshot could not be read back (a derived balance would not
-    /// fit): the write path never produces a snapshot the read path rejects.
     pub(crate) fn update_snapshot(
         time: DateTime<Utc>,
         mut snapshot: BalanceSnapshot,
         entry: &EntryValues,
-    ) -> Result<BalanceSnapshot, MoneyRejection> {
+    ) -> BalanceSnapshot {
         snapshot.version += 1;
         snapshot.modified_at = time;
         snapshot.entry_id = entry.id;
@@ -65,16 +71,12 @@ impl Snapshots {
         };
         amount.entry_id = entry.id;
         amount.modified_at = time;
-        match entry.direction {
-            DebitOrCredit::Debit => {
-                amount.dr_balance = amount.dr_balance.checked_add(entry.units)?;
-            }
-            DebitOrCredit::Credit => {
-                amount.cr_balance = amount.cr_balance.checked_add(entry.units)?;
-            }
-        }
-        snapshot.check_derivable()?;
-        Ok(snapshot)
+        let total = match entry.direction {
+            DebitOrCredit::Debit => &mut amount.dr_balance,
+            DebitOrCredit::Credit => &mut amount.cr_balance,
+        };
+        *total = total.checked_add(entry.units).expect("balance overflow");
+        snapshot
     }
 
     /// Build a chain of balance snapshots from a batch of entries.
@@ -92,7 +94,7 @@ impl Snapshots {
         current_balances: HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
         entries: &[EntryValues],
         account_set_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Vec<BalanceSnapshot> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries.iter() {
             for set in account_set_mappings
@@ -101,12 +103,12 @@ impl Snapshots {
                 .flatten()
                 .map(AccountId::from)
             {
-                fold.apply(set, entry)?;
+                fold.apply(set, entry);
             }
             // Leaf account balance is maintained on this inline path.
-            fold.apply(entry.account_id, entry)?;
+            fold.apply(entry.account_id, entry);
         }
-        Ok(fold.into_snapshots())
+        fold.into_snapshots()
     }
 
     /// Streaming-rollup counterpart of [`Self::from_entries`]: fans each entry
@@ -125,7 +127,7 @@ impl Snapshots {
         entries: impl IntoIterator<Item = &'a EntryValues>,
         ec_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         ec_leaves: &HashSet<AccountId>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Vec<BalanceSnapshot> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries {
             for set in ec_mappings
@@ -134,13 +136,13 @@ impl Snapshots {
                 .flatten()
                 .map(AccountId::from)
             {
-                fold.apply(set, entry)?;
+                fold.apply(set, entry);
             }
             if ec_leaves.contains(&entry.account_id) {
-                fold.apply(entry.account_id, entry)?;
+                fold.apply(entry.account_id, entry);
             }
         }
-        Ok(fold.into_snapshots())
+        fold.into_snapshots()
     }
 }
 
@@ -169,11 +171,7 @@ impl<'a> SnapshotFold<'a> {
 
     /// Fold one entry's delta into `account_id`, chaining onto any prior
     /// snapshot already written for that `(account, currency)` this batch.
-    fn apply(
-        &mut self,
-        account_id: AccountId,
-        entry: &'a EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    fn apply(&mut self, account_id: AccountId, entry: &'a EntryValues) {
         let base = if let Some(prev) = self.latest.remove(&(account_id, &entry.currency)) {
             // Already touched this batch: persist the intermediate, chain on.
             self.completed.push(prev.clone());
@@ -183,16 +181,15 @@ impl<'a> SnapshotFold<'a> {
             // was never loaded is not involved — skip it.
             match self.current.remove(&(account_id, entry.currency)) {
                 Some(loaded) => loaded,
-                None => return Ok(()),
+                None => return,
             }
         };
 
         let next = match base {
-            Some(balance) => Snapshots::update_snapshot(self.time, balance, entry)?,
-            None => Snapshots::new_snapshot(self.time, account_id, entry)?,
+            Some(balance) => Snapshots::update_snapshot(self.time, balance, entry),
+            None => Snapshots::new_snapshot(self.time, account_id, entry),
         };
         self.latest.insert((account_id, &entry.currency), next);
-        Ok(())
     }
 
     fn into_snapshots(mut self) -> Vec<BalanceSnapshot> {
@@ -300,8 +297,7 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
-                    .unwrap();
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
@@ -331,8 +327,7 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
-                    .unwrap();
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
@@ -376,8 +371,7 @@ mod tests {
             let entries = vec![entry1, entry2];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
-                    .unwrap();
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
 
             assert_eq!(result.len(), 2);
 
@@ -408,8 +402,7 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
-                    .unwrap();
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
 
             assert!(result.is_empty());
         }
@@ -437,8 +430,7 @@ mod tests {
 
             let entries = vec![entry];
 
-            let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &mappings).unwrap();
+            let result = Snapshots::from_entries(Utc::now(), current_balances, &entries, &mappings);
 
             assert_eq!(result.len(), 2);
         }
@@ -545,8 +537,7 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            )
-            .unwrap();
+            );
 
             // Only the EC set is written — never the leaf accounts.
             assert!(snapshots.iter().all(|s| s.account_id == set_account));
@@ -582,8 +573,7 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            )
-            .unwrap();
+            );
 
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
@@ -618,8 +608,7 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            )
-            .unwrap();
+            );
 
             assert_eq!(snapshots.len(), 2);
             assert!(snapshots.iter().all(|s| s.version == 1));
@@ -643,8 +632,7 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            )
-            .unwrap();
+            );
             assert!(snapshots.is_empty());
         }
 
@@ -671,8 +659,7 @@ mod tests {
             current.insert((leaf, usd), None);
 
             let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
-                    .unwrap();
+                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves);
 
             // Both the leaf and its EC ancestor are written — and only those.
             let leaf_final = snapshots
@@ -709,8 +696,7 @@ mod tests {
             current.insert((leaf, usd), None);
 
             let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
-                    .unwrap();
+                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves);
 
             assert_eq!(snapshots.len(), 1);
             assert_eq!(snapshots[0].account_id, leaf);

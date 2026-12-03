@@ -16,7 +16,7 @@
 mod repo;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, ResultExt};
+use es_entity::errlanes::{lanes, Fail};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -149,15 +149,13 @@ impl CalculationEffectiveBalances {
         until: Option<NaiveDate>,
     ) -> Result<HashMap<CalculationBalanceId, BalanceRange>, CalaFault> {
         let ranges = self.repo.find_range_all(op, ids, from, until).await?;
-        let mut ret = HashMap::new();
-        for (id, (start, start_version, end, end_version)) in ranges {
-            if let Some(range) = BalanceRange::from_bounds(start, start_version, end, end_version)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?
-            {
-                ret.insert(id, range);
-            }
-        }
-        Ok(ret)
+        Ok(ranges
+            .into_iter()
+            .filter_map(|(id, (start, start_version, end, end_version))| {
+                BalanceRange::from_bounds(start, start_version, end, end_version)
+                    .map(|range| (id, range))
+            })
+            .collect())
     }
 
     /// Every `(currency, dimension tuple)` series of one account or set
@@ -265,16 +263,12 @@ impl CalculationEffectiveBalances {
         ids: &[CalculationBalanceId],
         periods: &EffectivePeriods,
     ) -> Result<HashMap<CalculationBalanceId, EffectiveBalanceSeries>, CalaFault> {
-        let mut ret = HashMap::new();
-        for (id, cumulative) in self
+        Ok(self
             .find_cumulative_at_unchecked(op, ids, periods.dates())
             .await?
-        {
-            let series = project_series(periods, &cumulative)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
-            ret.insert(id, series);
-        }
-        Ok(ret)
+            .into_iter()
+            .map(|(id, cumulative)| (id, project_series(periods, &cumulative)))
+            .collect())
     }
 
     /// The cumulative balances of one calculation series at every date in

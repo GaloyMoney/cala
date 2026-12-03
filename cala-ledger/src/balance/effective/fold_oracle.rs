@@ -8,7 +8,7 @@
 //! `effective_balance` fuzz target drives. It must not be reachable from any
 //! other build.
 
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -149,17 +149,12 @@ impl<'a> EffectiveBalanceData<'a> {
     /// carries its transaction's `created_at` (see `SnapshotOrEntry::Entry`),
     /// so entries from different transactions in the same batch keep their
     /// own timestamps even though they're folded in one pass.
-    ///
-    /// Fails when a total does not fit, as the write path does.
-    pub fn re_calculate_snapshots(
-        &mut self,
-        rewritten_at: DateTime<Utc>,
-    ) -> Result<(), MoneyRejection> {
+    pub fn re_calculate_snapshots(&mut self, rewritten_at: DateTime<Utc>) {
         // Nothing to recompute when there are no updates and no prior
         // snapshot to carry forward (the seeding path below indexes
         // `self.updates[0]`, which would otherwise panic).
         if self.updates.is_empty() {
-            return Ok(());
+            return;
         }
         self.updates.sort();
         let (mut last_balance, mut last_effective) = match self.last_snapshot.take() {
@@ -197,16 +192,16 @@ impl<'a> EffectiveBalanceData<'a> {
                 } => {
                     let created_at = *created_at;
                     last_effective = *effective;
-                    last_balance = Snapshots::update_snapshot(created_at, last_balance, entry)?;
+                    last_balance = Snapshots::update_snapshot(created_at, last_balance, entry);
                     diff_snapshot = if let Some(diff) = diff_snapshot {
-                        Some(Snapshots::update_snapshot(created_at, diff, entry)?)
+                        Some(Snapshots::update_snapshot(created_at, diff, entry))
                     } else {
                         let mut initial = Self::first_snapshot(created_at, self.account_id, entry);
                         initial.entry_id = last_balance.entry_id;
                         initial.encumbrance.entry_id = last_balance.encumbrance.entry_id;
                         initial.pending.entry_id = last_balance.pending.entry_id;
                         initial.settled.entry_id = last_balance.settled.entry_id;
-                        Some(Snapshots::update_snapshot(created_at, initial, entry)?)
+                        Some(Snapshots::update_snapshot(created_at, initial, entry))
                     };
                     *update = SnapshotOrEntry::Snapshot {
                         effective: *effective,
@@ -226,8 +221,14 @@ impl<'a> EffectiveBalanceData<'a> {
                         (&mut values.settled, &diff.settled),
                     ] {
                         if !delta.cr_balance.is_zero() || !delta.dr_balance.is_zero() {
-                            value.cr_balance = value.cr_balance.checked_add(delta.cr_balance)?;
-                            value.dr_balance = value.dr_balance.checked_add(delta.dr_balance)?;
+                            value.cr_balance = value
+                                .cr_balance
+                                .checked_add(delta.cr_balance)
+                                .expect("balance overflow");
+                            value.dr_balance = value
+                                .dr_balance
+                                .checked_add(delta.dr_balance)
+                                .expect("balance overflow");
                             value.modified_at = rewritten_at;
                         }
                     }
@@ -262,7 +263,6 @@ impl<'a> EffectiveBalanceData<'a> {
                 }
             }
         }
-        Ok(())
     }
 
     fn first_snapshot(
@@ -428,7 +428,7 @@ mod tests {
         let posted_at = Utc::now();
         data.push(effective, 0, posted_at, &entry);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 1);
         assert!(matches!(data.updates[0], SnapshotOrEntry::Snapshot { .. }));
@@ -459,7 +459,7 @@ mod tests {
         let posted_at = Utc::now();
         data.push(day_one, 0, posted_at, &entry_one);
         data.push(day_two, 0, posted_at, &entry_two);
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         let journal_id = JournalId::new();
         let snapshots: Vec<EffectiveBalanceSnapshot> = data.into_snapshots(journal_id).collect();
@@ -492,7 +492,7 @@ mod tests {
         let posted_at = Utc::now();
         data.push(effective, 0, posted_at, &entry);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 1);
         assert!(matches!(data.updates[0], SnapshotOrEntry::Snapshot { .. }));
@@ -521,7 +521,7 @@ mod tests {
         let posted_at = Utc::now();
         data.push(effective, 0, posted_at, &entry);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 1);
         assert!(matches!(data.updates[0], SnapshotOrEntry::Snapshot { .. }));
@@ -546,7 +546,7 @@ mod tests {
         entry_two.sequence = 2;
         data.push(effective, 0, posted_at, &entry_two);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 2);
         assert!(matches!(data.updates[0], SnapshotOrEntry::Snapshot { .. }));
@@ -589,7 +589,7 @@ mod tests {
         entry_two.sequence = 2;
         data.push(effective, 0, posted_at, &entry_two);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 3);
 
@@ -634,7 +634,7 @@ mod tests {
         data.push(day, 0, posted_at, &entry_on_day);
         data.push(next_day, 1, posted_at, &entry_on_next_day);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         assert_eq!(data.updates.len(), 5);
         let (_, effective0) = data.updates[0].snapshot();
@@ -692,7 +692,7 @@ mod tests {
         data.push(day, 0, posted_at, &tx0_entry1);
         data.push(day, 0, posted_at, &tx0_entry2);
 
-        data.re_calculate_snapshots(posted_at).unwrap();
+        data.re_calculate_snapshots(posted_at);
 
         let ids: Vec<_> = data
             .updates
@@ -802,7 +802,7 @@ mod tests {
                     .collect(),
             );
             step.push(effective, 0, posted_at, &entries[tx_index]);
-            step.re_calculate_snapshots(posted_at).unwrap();
+            step.re_calculate_snapshots(posted_at);
             table.extend(step.into_snapshots(JournalId::new()));
         }
         table.sort_by_key(|s| s.all_time_version);
@@ -826,7 +826,7 @@ mod tests {
         for (tx_index, &effective) in tx_plan.iter().enumerate() {
             folded.push(effective, tx_index, posted_at, &entries[tx_index]);
         }
-        folded.re_calculate_snapshots(posted_at).unwrap();
+        folded.re_calculate_snapshots(posted_at);
         let mut folded_snapshots: Vec<_> = folded.into_snapshots(JournalId::new()).collect();
         folded_snapshots.sort_by_key(|s| s.all_time_version);
 

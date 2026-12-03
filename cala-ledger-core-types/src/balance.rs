@@ -1,4 +1,4 @@
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -18,75 +18,13 @@ pub struct BalanceSnapshot {
     pub encumbrance: BalanceAmount,
 }
 
-/// The values derived from a snapshot for one balance direction.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DerivedBalances {
-    pub settled: SignedDecimal,
-    pub pending: SignedDecimal,
-    pub encumbrance: SignedDecimal,
-    pub available_settled: SignedDecimal,
-    pub available_pending: SignedDecimal,
-    pub available_encumbrance: SignedDecimal,
-}
-
-impl DerivedBalances {
-    pub fn available(&self, layer: Layer) -> SignedDecimal {
-        match layer {
-            Layer::Settled => self.available_settled,
-            Layer::Pending => self.available_pending,
-            Layer::Encumbrance => self.available_encumbrance,
-        }
-    }
-}
-
 impl BalanceSnapshot {
-    /// The debit and credit totals of `layer` and every layer below it.
-    pub fn available(&self, layer: Layer) -> Result<BalanceAmount, MoneyRejection> {
+    pub fn available(&self, layer: Layer) -> BalanceAmount {
         match layer {
-            Layer::Settled => Ok(self.settled.clone()),
+            Layer::Settled => self.settled.clone(),
             Layer::Pending => self.settled.rollup(&self.pending),
-            Layer::Encumbrance => self
-                .settled
-                .rollup(&self.pending)?
-                .rollup(&self.encumbrance),
+            Layer::Encumbrance => self.settled.rollup(&self.pending).rollup(&self.encumbrance),
         }
-    }
-
-    /// Every value a balance read derives from this snapshot, for `direction`.
-    ///
-    /// This is the one place those values are computed: the write path calls it
-    /// before storing a snapshot, so a snapshot that cannot be read is never
-    /// written, and the read path calls it when it hydrates an account balance.
-    /// The debit and credit rollups of [`BalanceSnapshot::available`] are
-    /// checked too.
-    pub fn derive(&self, direction: DebitOrCredit) -> Result<DerivedBalances, MoneyRejection> {
-        let net = |amount: &BalanceAmount| match direction {
-            DebitOrCredit::Credit => amount.cr_balance.checked_sub(amount.dr_balance),
-            DebitOrCredit::Debit => amount.dr_balance.checked_sub(amount.cr_balance),
-        };
-        let settled = net(&self.settled)?;
-        let pending = net(&self.pending)?;
-        let encumbrance = net(&self.encumbrance)?;
-        let available_pending = pending.checked_add(settled)?;
-        let available_encumbrance = encumbrance.checked_add(available_pending)?;
-        self.available(Layer::Encumbrance)?;
-        Ok(DerivedBalances {
-            settled,
-            pending,
-            encumbrance,
-            available_settled: settled,
-            available_pending,
-            available_encumbrance,
-        })
-    }
-
-    /// Fails exactly when a read of this snapshot would fail. Negating a
-    /// difference cannot overflow in sign-and-magnitude form, so both
-    /// directions fail together; both are computed anyway.
-    pub fn check_derivable(&self) -> Result<(), MoneyRejection> {
-        self.derive(DebitOrCredit::Debit)?;
-        self.derive(DebitOrCredit::Credit)?;
-        Ok(())
     }
 }
 
@@ -99,19 +37,25 @@ pub struct BalanceAmount {
 }
 
 impl BalanceAmount {
-    fn rollup(&self, other: &Self) -> Result<Self, MoneyRejection> {
+    fn rollup(&self, other: &Self) -> Self {
         let (modified_at, entry_id) = if self.modified_at >= other.modified_at {
             (self.modified_at, self.entry_id)
         } else {
             (other.modified_at, other.entry_id)
         };
 
-        Ok(Self {
-            dr_balance: self.dr_balance.checked_add(other.dr_balance)?,
-            cr_balance: self.cr_balance.checked_add(other.cr_balance)?,
+        Self {
+            dr_balance: self
+                .dr_balance
+                .checked_add(other.dr_balance)
+                .expect("balance overflow"),
+            cr_balance: self
+                .cr_balance
+                .checked_add(other.cr_balance)
+                .expect("balance overflow"),
             entry_id,
             modified_at,
-        })
+        }
     }
 }
 

@@ -186,8 +186,7 @@ fn apply_batch_with_oracle(
         for (tx_index, effective, created_at, entry) in entries {
             data.push(effective, tx_index, created_at, entry);
         }
-        data.re_calculate_snapshots(rewritten_at)
-            .expect("test totals fit");
+        data.re_calculate_snapshots(rewritten_at);
         let mut rebuilt = kept;
         rebuilt.extend(data.into_snapshots(journal_id));
         *rows = rebuilt;
@@ -204,7 +203,7 @@ async fn apply_batch_with_sql(
     for (tx_index, tx) in batch.iter().enumerate() {
         for (targets, entry) in &tx.entries {
             for &account_id in targets {
-                deltas.push(account_id, tx.effective, tx_index, entry)?;
+                deltas.push(account_id, tx.effective, tx_index, entry);
             }
         }
     }

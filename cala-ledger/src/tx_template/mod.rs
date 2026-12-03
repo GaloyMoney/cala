@@ -359,7 +359,7 @@ impl TxTemplates {
                 DebitOrCredit::Debit => total.checked_sub(units),
                 DebitOrCredit::Credit => total.checked_add(units),
             }
-            .map_err(|source| PreparePostingRejection::AmountOutOfRange { posting, source })?;
+            .expect("balance overflow");
             let description: Option<String> = match entry.description.as_ref() {
                 Some(description) => Some(description.try_evaluate(ctx).map_err(|source| {
                     PreparePostingRejection::Cel {

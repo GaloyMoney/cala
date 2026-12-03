@@ -360,8 +360,7 @@ async fn streaming_rollup_matches_inline_set_history() -> anyhow::Result<()> {
         .await?;
     assert_eq!(ec_bal.settled(), inline_bal.settled());
     assert_eq!(
-        ec_bal.details().version,
-        inline_bal.details().version,
+        ec_bal.details.version, inline_bal.details.version,
         "EC set must have the same per-event version count as the inline set",
     );
     Ok(())
@@ -1077,8 +1076,7 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
         )
         .await?;
     assert_eq!(
-        ec_range.period.details().version,
-        inline_range.period.details().version,
+        ec_range.period.details.version, inline_range.period.details.version,
         "version count over the backdated range must match the inline oracle",
     );
 
@@ -1290,12 +1288,12 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         let inline = effective
             .find_cumulative(fixture.journal_id, inline_set.id(), usd, date)
             .await?
-            .details()
+            .details
             .clone();
         let ec = effective
             .find_cumulative(fixture.journal_id, ec_set.id(), usd, date)
             .await?
-            .details()
+            .details
             .clone();
         // `modified_at` legitimately differs between the two paths (each
         // stamps its own write time); everything else must agree.
@@ -1339,9 +1337,9 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         )
         .await?;
     assert_eq!(
-        ec_range.period.details().version,
-        inline_range.period.details().version
+        ec_range.period.details.version,
+        inline_range.period.details.version
     );
-    assert_eq!(ec_range.period.details().version, total as u32);
+    assert_eq!(ec_range.period.details.version, total as u32);
     Ok(())
 }

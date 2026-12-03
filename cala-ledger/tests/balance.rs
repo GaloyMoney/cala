@@ -46,7 +46,7 @@ fn balances_by_currency<C>(
 ) -> HashMap<Currency, AccountBalance> {
     helpers::expect_single_page(balances)
         .into_iter()
-        .map(|balance| (balance.details().currency, balance))
+        .map(|balance| (balance.details.currency, balance))
         .collect()
 }
 
@@ -58,9 +58,9 @@ fn balances_by_id<C>(
         .map(|balance| {
             (
                 (
-                    balance.details().journal_id,
-                    balance.details().account_id,
-                    balance.details().currency,
+                    balance.details.journal_id,
+                    balance.details.account_id,
+                    balance.details.currency,
                 ),
                 balance,
             )
@@ -108,15 +108,15 @@ async fn list_current_balances_for_account() -> anyhow::Result<()> {
         .balances()
         .find(journal.id(), recipient_account.id(), Currency::BTC)
         .await?;
-    assert_eq!(balances[&Currency::BTC].balance_type(), btc.balance_type());
-    assert_eq!(balances[&Currency::BTC].details(), btc.details());
+    assert_eq!(balances[&Currency::BTC].balance_type, btc.balance_type);
+    assert_eq!(balances[&Currency::BTC].details, btc.details);
 
     let usd = cala
         .balances()
         .find(journal.id(), recipient_account.id(), Currency::USD)
         .await?;
-    assert_eq!(balances[&Currency::USD].balance_type(), usd.balance_type());
-    assert_eq!(balances[&Currency::USD].details(), usd.details());
+    assert_eq!(balances[&Currency::USD].balance_type, usd.balance_type);
+    assert_eq!(balances[&Currency::USD].details, usd.details);
 
     let fresh = cala.accounts().create(helpers::test_accounts().0).await?;
     let empty = cala
@@ -180,8 +180,8 @@ async fn list_current_balances_for_accounts() -> anyhow::Result<()> {
         expected.keys().copied().collect::<HashSet<_>>()
     );
     for id in expected.keys() {
-        assert_eq!(actual[id].balance_type(), expected[id].balance_type());
-        assert_eq!(actual[id].details(), expected[id].details());
+        assert_eq!(actual[id].balance_type, expected[id].balance_type);
+        assert_eq!(actual[id].details, expected[id].details);
     }
 
     Ok(())
@@ -258,15 +258,15 @@ async fn list_current_balances_for_account_set() -> anyhow::Result<()> {
         .balances()
         .find(journal.id(), account_set.id(), Currency::BTC)
         .await?;
-    assert_eq!(balances[&Currency::BTC].balance_type(), btc.balance_type());
-    assert_eq!(balances[&Currency::BTC].details(), btc.details());
+    assert_eq!(balances[&Currency::BTC].balance_type, btc.balance_type);
+    assert_eq!(balances[&Currency::BTC].details, btc.details);
 
     let usd = cala
         .balances()
         .find(journal.id(), account_set.id(), Currency::USD)
         .await?;
-    assert_eq!(balances[&Currency::USD].balance_type(), usd.balance_type());
-    assert_eq!(balances[&Currency::USD].details(), usd.details());
+    assert_eq!(balances[&Currency::USD].balance_type, usd.balance_type);
+    assert_eq!(balances[&Currency::USD].details, usd.details);
 
     let recipient_one_btc = cala
         .balances()
@@ -313,8 +313,8 @@ async fn list_current_balances_for_account_set() -> anyhow::Result<()> {
         expected.keys().copied().collect::<HashSet<_>>()
     );
     for id in expected.keys() {
-        assert_eq!(actual[id].balance_type(), expected[id].balance_type());
-        assert_eq!(actual[id].details(), expected[id].details());
+        assert_eq!(actual[id].balance_type, expected[id].balance_type);
+        assert_eq!(actual[id].details, expected[id].details);
     }
 
     Ok(())
@@ -443,20 +443,20 @@ async fn list_current_balances_for_eventually_consistent_account_set() -> anyhow
         .find(journal.id(), ec_set.id(), Currency::BTC)
         .await?;
     assert_eq!(
-        ec_balances[&Currency::BTC].balance_type(),
-        ec_btc.balance_type()
+        ec_balances[&Currency::BTC].balance_type,
+        ec_btc.balance_type
     );
-    assert_eq!(ec_balances[&Currency::BTC].details(), ec_btc.details());
+    assert_eq!(ec_balances[&Currency::BTC].details, ec_btc.details);
 
     let ec_usd = cala
         .balances()
         .find(journal.id(), ec_set.id(), Currency::USD)
         .await?;
     assert_eq!(
-        ec_balances[&Currency::USD].balance_type(),
-        ec_usd.balance_type()
+        ec_balances[&Currency::USD].balance_type,
+        ec_usd.balance_type
     );
-    assert_eq!(ec_balances[&Currency::USD].details(), ec_usd.details());
+    assert_eq!(ec_balances[&Currency::USD].details, ec_usd.details);
 
     for currency in [Currency::BTC, Currency::USD] {
         assert_balance_amounts_eq(&ec_balances[&currency], &inline_balances[&currency]);

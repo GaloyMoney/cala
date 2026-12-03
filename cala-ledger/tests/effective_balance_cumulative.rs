@@ -42,11 +42,7 @@ fn assert_amounts_eq(actual: &AccountBalance, expected: &AccountBalance, what: &
         expected.encumbrance(),
         "{what} encumbrance"
     );
-    assert_eq!(
-        actual.balance_type(),
-        expected.balance_type(),
-        "{what} type"
-    );
+    assert_eq!(actual.balance_type, expected.balance_type, "{what} type");
 }
 
 fn assert_range_eq(actual: &BalanceRange, expected: &BalanceRange, what: &str) {
@@ -54,8 +50,7 @@ fn assert_range_eq(actual: &BalanceRange, expected: &BalanceRange, what: &str) {
     assert_amounts_eq(&actual.period, &expected.period, &format!("{what} period"));
     assert_amounts_eq(&actual.close, &expected.close, &format!("{what} close"));
     assert_eq!(
-        actual.period.details().version,
-        expected.period.details().version,
+        actual.period.details.version, expected.period.details.version,
         "{what} version"
     );
 }
@@ -86,7 +81,7 @@ fn assert_zero(balance: &AccountBalance) {
     assert_eq!(balance.settled(), dec("0"));
     assert_eq!(balance.pending(), dec("0"));
     assert_eq!(balance.encumbrance(), dec("0"));
-    assert_eq!(balance.details().version, 0);
+    assert_eq!(balance.details.version, 0);
 }
 
 fn assert_cumulative_eq(actual: &CumulativeBalances, expected: &CumulativeBalances) {
@@ -95,12 +90,8 @@ fn assert_cumulative_eq(actual: &CumulativeBalances, expected: &CumulativeBalanc
     assert_eq!(actual.len(), expected.len());
     for ((actual_date, actual), (expected_date, expected)) in actual.iter().zip(&expected) {
         assert_eq!(actual_date, expected_date);
-        assert_eq!(actual.details(), expected.details(), "{actual_date}");
-        assert_eq!(
-            actual.balance_type(),
-            expected.balance_type(),
-            "{actual_date}"
-        );
+        assert_eq!(actual.details, expected.details, "{actual_date}");
+        assert_eq!(actual.balance_type, expected.balance_type, "{actual_date}");
     }
 }
 
@@ -235,7 +226,7 @@ async fn unaligned_overlapping_ranges_match_find_all_in_range() -> anyhow::Resul
             assert_eq!(cumulative.iter().count(), requested.len());
             for (from, until) in ranges {
                 let what = format!("{account} {currency} {from}..{until}");
-                let range = cumulative.range(from, until)?.expect("requested bounds");
+                let range = cumulative.range(from, until).expect("requested bounds");
                 let expected = effective
                     .find_all_in_range(&[id], from, Some(until))
                     .await?;
@@ -250,7 +241,7 @@ async fn unaligned_overlapping_ranges_match_find_all_in_range() -> anyhow::Resul
                 {
                     Ok(expected) => {
                         assert_amounts_eq(at, &expected, &what);
-                        assert_eq!(at.details().version, expected.details().version, "{what}");
+                        assert_eq!(at.details.version, expected.details.version, "{what}");
                     }
                     Err(Fail::Rejected(BalanceNotFound(..))) => assert_zero(at),
                     Err(e) => return Err(e.into()),
@@ -263,10 +254,10 @@ async fn unaligned_overlapping_ranges_match_find_all_in_range() -> anyhow::Resul
         .cumulative_at(f.recipient, Currency::BTC, &requested)
         .await?;
     let overall = recipient
-        .range(date(2024, 1, 1), date(2024, 3, 31))?
+        .range(date(2024, 1, 1), date(2024, 3, 31))
         .unwrap();
     assert_eq!(overall.period.settled(), dec("5160"));
-    assert_eq!(overall.period.details().version, 4);
+    assert_eq!(overall.period.details.version, 4);
     assert_zero(&overall.open);
     Ok(())
 }
@@ -286,22 +277,22 @@ async fn zero_before_first_row_and_carry_after_last() -> anyhow::Result<()> {
     let on = cumulative.at(date(2024, 2, 5)).unwrap();
     assert_eq!(on.settled(), dec("1290"));
     let after = cumulative.at(date(2024, 6, 30)).unwrap();
-    assert_eq!(after.details(), on.details());
+    assert_eq!(after.details, on.details);
 
     let first = cumulative
-        .range(date(2024, 2, 1), date(2024, 2, 5))?
+        .range(date(2024, 2, 1), date(2024, 2, 5))
         .unwrap();
     assert_zero(&first.open);
     assert_eq!(first.period.settled(), dec("1290"));
-    assert_eq!(first.period.details().version, 1);
+    assert_eq!(first.period.details.version, 1);
 
     let carried = cumulative
-        .range(date(2024, 2, 6), date(2024, 6, 30))?
+        .range(date(2024, 2, 6), date(2024, 6, 30))
         .unwrap();
-    assert_eq!(carried.open.details(), on.details());
+    assert_eq!(carried.open.details, on.details);
     assert_eq!(carried.period.settled(), dec("0"));
-    assert_eq!(carried.period.details().version, 0);
-    assert_eq!(carried.close.details(), on.details());
+    assert_eq!(carried.period.details.version, 0);
+    assert_eq!(carried.close.details, on.details);
     Ok(())
 }
 
@@ -417,10 +408,10 @@ async fn in_op_sees_uncommitted_entries() -> anyhow::Result<()> {
         .find_all_cumulative_at_in_op(&mut op, &[id], &requested)
         .await?;
     let range = in_op[&id]
-        .range(date(2025, 5, 1), date(2025, 5, 17))?
+        .range(date(2025, 5, 1), date(2025, 5, 17))
         .unwrap();
     assert_eq!(range.close.settled(), dec("2580"));
-    assert_eq!(range.period.details().version, 2);
+    assert_eq!(range.period.details.version, 2);
 
     let outside = f
         .cala
@@ -490,9 +481,9 @@ async fn ec_set_after_rollup() -> anyhow::Result<()> {
         .find_all_cumulative_at(&[set_id, first_id, second_id], &requested)
         .await?;
     let (from, until) = (date(2024, 1, 18), date(2024, 3, 24));
-    let set = all[&set_id].range(from, until)?.unwrap();
-    let first = all[&first_id].range(from, until)?.unwrap();
-    let second = all[&second_id].range(from, until)?.unwrap();
+    let set = all[&set_id].range(from, until).unwrap();
+    let first = all[&first_id].range(from, until).unwrap();
+    let second = all[&second_id].range(from, until).unwrap();
     assert_balance_amounts_sum(&set.open, &first.open, &second.open);
     assert_balance_amounts_sum(&set.period, &first.period, &second.period);
     assert_balance_amounts_sum(&set.close, &first.close, &second.close);
@@ -669,10 +660,10 @@ async fn periods_equals_cumulative_projection() -> anyhow::Result<()> {
         assert_eq!(series.periods.len(), periods.len());
         for (period, (start, end)) in series.periods.iter().zip(periods.bounds()) {
             assert_eq!((period.start, period.end), (start, end));
-            let projected = cumulative.range(start, end)?.expect("period bounds");
-            assert_eq!(period.range.open.details(), projected.open.details());
-            assert_eq!(period.range.period.details(), projected.period.details());
-            assert_eq!(period.range.close.details(), projected.close.details());
+            let projected = cumulative.range(start, end).expect("period bounds");
+            assert_eq!(period.range.open.details, projected.open.details);
+            assert_eq!(period.range.period.details, projected.period.details);
+            assert_eq!(period.range.close.details, projected.close.details);
         }
     }
     Ok(())

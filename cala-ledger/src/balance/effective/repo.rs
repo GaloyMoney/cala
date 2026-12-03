@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
 use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
+use es_entity::errlanes::{lanes, Fail, Fault};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -236,7 +236,7 @@ impl EffectiveBalanceRepo {
         let mut ret = HashMap::new();
         for row in rows {
             let balance = row.into_account_balance()?;
-            let details = balance.details();
+            let details = &balance.details;
             ret.insert(
                 (details.journal_id, details.account_id, details.currency),
                 balance,
@@ -468,7 +468,7 @@ impl EffectiveBalanceRepo {
         for RangeEndRow { first, account_row } in rows {
             let all_time_version = account_row.all_time_version();
             let balance = account_row.into_account_balance()?;
-            let details = balance.details();
+            let details = &balance.details;
             let entry = ret
                 .entry((details.journal_id, details.account_id, details.currency))
                 .or_insert((None, 0, None, 0));
@@ -624,7 +624,7 @@ impl EffectiveBalanceRepo {
         {
             let all_time_version = account_row.all_time_version();
             let balance = account_row.into_account_balance()?;
-            let details = balance.details();
+            let details = &balance.details;
             let id = (details.journal_id, details.account_id, details.currency);
             checkpoints.insert((cutoff, id), (balance, all_time_version));
         }
@@ -717,7 +717,7 @@ impl EffectiveBalanceRepo {
 
         let ranges = Self::collect_range_ends(rows)?;
         let has_next_page = ranges.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ranges)?;
+        let mut entities = Self::balance_ranges_from_snapshots(ranges);
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceByCurrencyCursor::from);
 
@@ -830,7 +830,7 @@ impl EffectiveBalanceRepo {
 
         let ret = Self::collect_range_ends(rows)?;
         let has_next_page = ret.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ret)?;
+        let mut entities = Self::balance_ranges_from_snapshots(ret);
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceCursor::from);
 
@@ -842,27 +842,23 @@ impl EffectiveBalanceRepo {
         ))
     }
 
-    fn balance_ranges_from_snapshots(
-        ranges: BalanceRangeResult,
-    ) -> Result<Vec<BalanceRange>, Fault<lanes!(Fatal)>> {
-        let mut ret = Vec::with_capacity(ranges.len());
-        for (_, (start, start_version, end, end_version)) in ranges {
-            if let Some(range) = BalanceRange::from_bounds(start, start_version, end, end_version)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?
-            {
-                ret.push(range);
-            }
-        }
+    fn balance_ranges_from_snapshots(ranges: BalanceRangeResult) -> Vec<BalanceRange> {
+        let mut ranges = ranges
+            .into_iter()
+            .filter_map(|(_, (start, start_version, end, end_version))| {
+                end.map(|end| BalanceRange::new(start, end, end_version - start_version))
+            })
+            .collect::<Vec<_>>();
 
-        ret.sort_by_key(|range| {
+        ranges.sort_by_key(|range| {
             (
-                range.close.details().journal_id,
-                range.close.details().account_id,
-                range.close.details().currency,
+                range.close.details.journal_id,
+                range.close.details.account_id,
+                range.close.details.currency,
             )
         });
 
-        Ok(ret)
+        ranges
     }
 
     /// Applies a batch's per-`(pair, date)` deltas to the stored cumulative
