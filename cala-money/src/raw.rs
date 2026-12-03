@@ -39,8 +39,12 @@ pub(crate) const LOW_64: u128 = 18446744073709551615;
 /// `2^127`, the top bit of a `u128`.
 pub(crate) const TOP_BIT: u128 = 170141183460469231731687303715884105728;
 
-/// `POW10[k] = 10^k` for `k` in `0..=38`.
-const POW10: [u128; 39] = [
+/// `POWERS_OF_TEN[k] = 10^k` for `k` in `0..=38`.
+///
+/// Not named `POW10`: Creusot names a proof theory after its item, and on a
+/// case-insensitive filesystem the theories of `POW10` and `pow10` would share
+/// one certificate file.
+const POWERS_OF_TEN: [u128; 39] = [
     1,
     10,
     100,
@@ -102,7 +106,7 @@ pub fn pow10(k: u8) -> Option<u128> {
     if k > MAX_DIGITS {
         None
     } else {
-        Some(POW10[k as usize])
+        Some(POWERS_OF_TEN[k as usize])
     }
 }
 

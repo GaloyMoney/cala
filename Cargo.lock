@@ -344,6 +344,7 @@ dependencies = [
  "cached",
  "cala-cel-interpreter",
  "cala-ledger-core-types",
+ "cala-money",
  "chrono",
  "es-entity",
  "futures",
@@ -402,6 +403,7 @@ dependencies = [
  "errlanes 0.24.1-dev",
  "schemars 1.2.3",
  "serde",
+ "serde_json",
  "sqlx",
 ]
 
