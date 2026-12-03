@@ -401,6 +401,7 @@ version = "0.37.1-dev"
 dependencies = [
  "creusot-std",
  "errlanes 0.24.1-dev",
+ "rusty-money",
  "schemars 1.2.3",
  "serde",
  "serde_json",

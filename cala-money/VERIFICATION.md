@@ -34,7 +34,7 @@ Trusted items, all without contracts:
 | Item | Why |
 |---|---|
 | `Decimal::ZERO`, `SignedDecimal::ZERO`, `Amount::ZERO`, `Amount::EXPONENT`, `SignedAmount::ZERO`, the compile-time bounds check `Precision::VALID` | Creusot cannot expose a constant built from private fields. Each has a contract-carrying function that proofs use instead (`zero()`, `exponent()`). |
-| `CurrencyCode`: `from_static`, `code`, `FromStr`, `TryFrom`, `Display`, `Debug`, and the `const fn` parser | String handling, and a loop invariant cannot be written in a `const fn`. Equality of `CurrencyCode` is not trusted: it is Creusot's derived `PartialEq` over a derived deep model. |
+| `CurrencyCode`: `as_str`, `code`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals, which have no Creusot specification. Tests cover them instead: every code in `CurrencyCode::ALL` round-trips through its text, and empty, lower-case, padded, too-long and unknown codes are rejected. `minor_exponent` is not trusted. Equality of `CurrencyCode` is not trusted either. Its deep model is the `u8` discriminant of the enum generated from `currency_table.rs`, and `eq` compares discriminants, proved against that model. Creusot's derived `PartialEq` was tried first: it matches every pair of the 203 variants and did not verify in an hour. Distinct variants have distinct discriminants, so "deep models differ" still means "currencies differ" in every contract that mentions a currency. |
 | `Display` and `FromStr` for `Decimal` / `SignedDecimal`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
 
 Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
@@ -75,7 +75,7 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | A7 | `AnyAmount` operations, including "mismatch exactly when currencies differ" | proved |
 | A8 | Conversions between the three levels preserve `value38` | proved |
 
-Totals: 1265 certificate files. A clean run (certificates, `verif/`,
+Totals: 1259 certificate files. A clean run (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
 

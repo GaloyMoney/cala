@@ -5,97 +5,104 @@ use core::str::FromStr;
 
 use crate::ParseMoneyRejection;
 
+pub use crate::currency_table::CurrencyCode;
+
 #[cfg(creusot)]
 use creusot_std::macros::trusted;
 
-/// The shortest valid code.
-const MIN_LEN: usize = 3;
-/// The longest valid code.
-const MAX_LEN: usize = 8;
-
-/// A currency code: 3 to 8 characters, each an ASCII uppercase letter or a
-/// digit. There is no table of known currencies; any well-formed code is
-/// accepted.
-///
-/// Stored inline, so the type is `Copy` and allocation-free. The unused tail of
-/// `bytes` is always zero, so the derived order is the order of the codes.
-// Under Creusot, `PartialEq` comes from Creusot's derive, proved against the
-// deep model. A normal build uses the standard derives; `Ord` and `Hash` are
-// not used by any proof, so they exist only in a normal build.
-#[derive(Clone, Copy, Eq)]
-#[cfg_attr(not(creusot), derive(PartialEq, PartialOrd, Ord, Hash))]
-#[cfg_attr(
-    creusot,
-    derive(creusot_std::std::cmp::PartialEq, creusot_std::model::DeepModel)
-)]
-pub struct CurrencyCode {
-    bytes: [u8; MAX_LEN],
-    len: u8,
-}
-
-/// Reads a code from bytes. Trusted for Creusot with no contract: a loop
-/// invariant cannot be written in a `const fn`.
-#[cfg_attr(creusot, trusted)]
-const fn parse_code(input: &[u8]) -> Option<CurrencyCode> {
-    let len = input.len();
-    if len < MIN_LEN || len > MAX_LEN {
-        return None;
-    }
-    let mut bytes = [0u8; MAX_LEN];
-    let mut i = 0;
-    // `i < len <= MAX_LEN`, so neither index is out of bounds.
-    while i < len {
-        let b = input[i];
-        if !(b.is_ascii_uppercase() || b.is_ascii_digit()) {
-            return None;
+/// Generates [`CurrencyCode`] from the rows in `currency_table.rs`: one
+/// variant per row, with its code and minor exponent.
+macro_rules! currency_codes {
+    ($($variant:ident, $code:literal, $exponent:literal;)+) => {
+        /// A currency code: one of the ISO 4217 and crypto codes `rusty-money`
+        /// 0.5.1 knows, which is what cala accepted before `cala-money`.
+        ///
+        /// The only way to build a code from text is the fallible parser
+        /// ([`FromStr`](core::str::FromStr), `TryFrom<&str>`). Matching is
+        /// exact and case-sensitive: `"usd"` is rejected.
+        ///
+        /// The variants are declared in code order, so the derived order is
+        /// the order of the codes.
+        // Under Creusot the deep model is the discriminant and `PartialEq`
+        // compares discriminants, proved against that model. Creusot's
+        // derived `PartialEq` matches every pair of variants, which does not
+        // verify for a table this size. A normal build uses the standard
+        // derives; `Ord` and `Hash` are not used by any proof, so they exist
+        // only in a normal build.
+        #[derive(Clone, Copy, Eq)]
+        #[cfg_attr(not(creusot), derive(PartialEq, PartialOrd, Ord, Hash))]
+        #[repr(u8)]
+        pub enum CurrencyCode {
+            $(
+                #[doc = concat!("`", $code, "`, minor exponent ", stringify!($exponent), ".")]
+                $variant,
+            )+
         }
-        bytes[i] = b;
-        i += 1;
-    }
-    Some(CurrencyCode {
-        bytes,
-        len: len as u8,
-    })
+
+        #[cfg(creusot)]
+        use creusot_std::{logic::Int, macros::*, model::DeepModel};
+
+        #[cfg(creusot)]
+        impl DeepModel for CurrencyCode {
+            type DeepModelTy = Int;
+
+            #[logic(open)]
+            fn deep_model(self) -> Int {
+                pearlite! { (self as u8)@ }
+            }
+        }
+
+        #[cfg(creusot)]
+        impl PartialEq for CurrencyCode {
+            #[ensures(result == (self.deep_model() == other.deep_model()))]
+            fn eq(&self, other: &Self) -> bool {
+                (*self as u8) == (*other as u8)
+            }
+        }
+
+        impl CurrencyCode {
+            /// Every code in the table, in code order.
+            pub const ALL: &'static [CurrencyCode] = &[$(CurrencyCode::$variant,)+];
+
+            /// The code as text, e.g. `"USD"`.
+            #[cfg_attr(creusot, creusot_std::macros::trusted)]
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(CurrencyCode::$variant => $code,)+
+                }
+            }
+
+            /// The number of decimal places of the minor unit: 2 for USD,
+            /// 8 for BTC.
+            pub const fn minor_exponent(self) -> u8 {
+                match self {
+                    $(CurrencyCode::$variant => $exponent,)+
+                }
+            }
+
+            /// The code whose text is exactly `code`.
+            #[cfg_attr(creusot, creusot_std::macros::trusted)]
+            pub(crate) fn lookup(code: &str) -> Option<CurrencyCode> {
+                match code {
+                    $($code => Some(CurrencyCode::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
 }
+pub(crate) use currency_codes;
 
 impl CurrencyCode {
     /// US dollar.
-    pub const USD: Self = Self::from_static("USD");
+    pub const USD: Self = Self::Usd;
     /// Bitcoin.
-    pub const BTC: Self = Self::from_static("BTC");
+    pub const BTC: Self = Self::Btc;
 
-    /// A code from a literal, for use in a `const` context, where an invalid
-    /// literal is a compile error:
-    ///
-    /// ```
-    /// use cala_money::CurrencyCode;
-    /// const SATS: CurrencyCode = CurrencyCode::from_static("SATS");
-    /// assert_eq!(SATS.code(), "SATS");
-    /// ```
-    ///
-    /// ```compile_fail
-    /// use cala_money::CurrencyCode;
-    /// const BAD: CurrencyCode = CurrencyCode::from_static("usd");
-    /// ```
-    ///
-    /// Outside a `const` context an invalid literal panics; parse runtime
-    /// input with [`FromStr`] instead.
+    /// The code as text, e.g. `"USD"`. The same as [`CurrencyCode::as_str`].
     #[cfg_attr(creusot, trusted)]
-    pub const fn from_static(code: &'static str) -> Self {
-        match parse_code(code.as_bytes()) {
-            Some(c) => c,
-            None => panic!("invalid currency code literal"),
-        }
-    }
-
-    /// The code as text, e.g. `"USD"`.
-    #[cfg_attr(creusot, trusted)]
-    pub fn code(&self) -> &str {
-        match self.bytes.get(..self.len as usize) {
-            // Only ASCII bytes are ever stored, so this is always valid UTF-8.
-            Some(bytes) => core::str::from_utf8(bytes).unwrap_or_default(),
-            None => "",
-        }
+    pub const fn code(self) -> &'static str {
+        self.as_str()
     }
 }
 
@@ -104,7 +111,7 @@ impl FromStr for CurrencyCode {
 
     #[cfg_attr(creusot, trusted)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match parse_code(s.as_bytes()) {
+        match Self::lookup(s) {
             Some(code) => Ok(code),
             None => Err(ParseMoneyRejection::InvalidCurrencyCode),
         }
@@ -132,14 +139,14 @@ impl TryFrom<String> for CurrencyCode {
 impl fmt::Display for CurrencyCode {
     #[cfg_attr(creusot, trusted)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.code())
+        f.write_str(self.as_str())
     }
 }
 
 impl fmt::Debug for CurrencyCode {
     #[cfg_attr(creusot, trusted)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "CurrencyCode({})", self.code())
+        write!(f, "CurrencyCode({})", self.as_str())
     }
 }
 
@@ -151,54 +158,55 @@ pub trait StaticCurrency: Copy + 'static {
     const MINOR_EXPONENT: u8;
 }
 
-/// Defines a zero-sized currency marker type implementing [`StaticCurrency`].
+/// Defines a zero-sized currency marker type implementing [`StaticCurrency`]
+/// for a [`CurrencyCode`] variant. The minor exponent comes from the table.
 ///
 /// ```
-/// cala_money::define_currency!(Sat, "SAT", minor: 0);
-/// use cala_money::StaticCurrency;
-/// assert_eq!(Sat::CODE.code(), "SAT");
+/// use cala_money::{define_currency, CurrencyCode, StaticCurrency};
+/// define_currency!(Jpy, CurrencyCode::Jpy);
+/// assert_eq!(Jpy::CODE.as_str(), "JPY");
+/// assert_eq!(Jpy::MINOR_EXPONENT, 0);
+/// ```
+///
+/// A currency that is not in the table does not compile, because its variant
+/// does not exist:
+///
+/// ```compile_fail
+/// use cala_money::{define_currency, CurrencyCode};
+/// define_currency!(Sat, CurrencyCode::Sat);
 /// ```
 ///
 /// An amount may carry up to 12 digits below the minor unit, and 38 decimal
-/// places is the most a `u128` can hold, so a minor exponent above 26 does not
-/// compile:
-///
-/// ```compile_fail
-/// cala_money::define_currency!(Tiny, "TINY", minor: 27);
-/// ```
-///
-/// An invalid code does not compile either:
-///
-/// ```compile_fail
-/// cala_money::define_currency!(Bad, "bad", minor: 2);
-/// ```
+/// places is the most a `u128` can hold, so a currency whose minor exponent is
+/// above 26 does not compile. No row of the table is above 26.
 #[macro_export]
 macro_rules! define_currency {
-    ($name:ident, $code:literal, minor: $minor:literal) => {
-        #[doc = concat!("The currency `", $code, "`.")]
+    ($name:ident, $code:path) => {
+        #[doc = concat!("The currency `", stringify!($code), "`.")]
         #[derive(Clone, Copy, Debug)]
         pub struct $name;
 
+        impl $crate::StaticCurrency for $name {
+            const CODE: $crate::CurrencyCode = $code;
+            const MINOR_EXPONENT: u8 = $crate::CurrencyCode::minor_exponent($code);
+        }
+
         const _: () = assert!(
-            $minor + 12 <= 38,
+            <$name as $crate::StaticCurrency>::MINOR_EXPONENT + 12 <= 38,
             "a currency's minor exponent plus 12 must be at most 38"
         );
-        const _: $crate::CurrencyCode = $crate::CurrencyCode::from_static($code);
-
-        impl $crate::StaticCurrency for $name {
-            const CODE: $crate::CurrencyCode = $crate::CurrencyCode::from_static($code);
-            const MINOR_EXPONENT: u8 = $minor;
-        }
     };
 }
 
 /// The currencies lana uses.
 pub mod currencies {
-    crate::define_currency!(Usd, "USD", minor: 2);
-    crate::define_currency!(Eur, "EUR", minor: 2);
-    crate::define_currency!(Gbp, "GBP", minor: 2);
-    crate::define_currency!(Btc, "BTC", minor: 8);
-    crate::define_currency!(Usdc, "USDC", minor: 6);
+    use crate::CurrencyCode;
+
+    crate::define_currency!(Usd, CurrencyCode::Usd);
+    crate::define_currency!(Eur, CurrencyCode::Eur);
+    crate::define_currency!(Gbp, CurrencyCode::Gbp);
+    crate::define_currency!(Btc, CurrencyCode::Btc);
+    crate::define_currency!(Usdc, CurrencyCode::Usdc);
 }
 
 #[cfg(test)]
@@ -207,31 +215,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_well_formed_codes() {
-        for code in ["USD", "BTC", "USDC", "XAU", "ABCDEFGH", "A1B", "123"] {
-            let parsed: CurrencyCode = code.parse().unwrap();
-            assert_eq!(parsed.code(), code);
-            assert_eq!(parsed.to_string(), code);
+    fn table_is_sorted_without_duplicates() {
+        assert_eq!(CurrencyCode::ALL.len(), 189 + 14);
+        assert_eq!(core::mem::size_of::<CurrencyCode>(), 1);
+        for pair in CurrencyCode::ALL.windows(2) {
+            let [a, b] = pair else { unreachable!() };
+            assert!(a.as_str().as_bytes() < b.as_str().as_bytes(), "{a} {b}");
+            assert!(a < b, "{a} {b}");
         }
-        assert_eq!(CurrencyCode::try_from("SATS").unwrap().code(), "SATS");
-        assert_eq!(
-            CurrencyCode::try_from(String::from("EUR")).unwrap().code(),
-            "EUR"
-        );
     }
 
     #[test]
-    fn rejects_malformed_codes() {
+    fn every_code_round_trips() {
+        for &code in CurrencyCode::ALL {
+            assert!(matches!(code.as_str().parse::<CurrencyCode>(), Ok(c) if c == code));
+            assert!(matches!(CurrencyCode::try_from(code.as_str()), Ok(c) if c == code));
+            assert!(matches!(CurrencyCode::try_from(code.as_str().to_owned()), Ok(c) if c == code));
+            assert_eq!(code.to_string(), code.as_str());
+            assert_eq!(code.code(), code.as_str());
+        }
+    }
+
+    #[test]
+    fn rejects_codes_not_in_the_table() {
         for code in [
             "",
-            "US",
             "usd",
             "Usd",
-            "ABCDEFGHI",
-            "US D",
-            "US-D",
-            "ÜSD",
+            "USD ",
             " USD",
+            "ABCDEFGHI",
+            "SATS",
+            "XYZ",
+            "US",
+            "ÜSD",
         ] {
             assert!(
                 matches!(
@@ -246,12 +263,13 @@ mod tests {
     #[test]
     fn equality_order_and_constants() {
         assert_eq!(CurrencyCode::USD, "USD".parse().unwrap());
+        assert_eq!(CurrencyCode::USD, CurrencyCode::Usd);
+        assert_eq!(CurrencyCode::BTC, CurrencyCode::Btc);
         assert_eq!(CurrencyCode::BTC.code(), "BTC");
         assert_ne!(CurrencyCode::USD, CurrencyCode::BTC);
-        let usdc: CurrencyCode = "USDC".parse().unwrap();
-        assert_ne!(CurrencyCode::USD, usdc);
+        assert_ne!(CurrencyCode::USD, CurrencyCode::Usdc);
         assert!(CurrencyCode::BTC < CurrencyCode::USD);
-        assert!(CurrencyCode::USD < usdc);
+        assert!(CurrencyCode::USD < CurrencyCode::Usdc);
         assert_eq!(format!("{:?}", CurrencyCode::USD), "CurrencyCode(USD)");
     }
 
@@ -260,10 +278,31 @@ mod tests {
         assert_eq!(Usd::CODE, CurrencyCode::USD);
         assert_eq!(Usd::MINOR_EXPONENT, 2);
         assert_eq!(Eur::CODE.code(), "EUR");
+        assert_eq!(Eur::MINOR_EXPONENT, 2);
         assert_eq!(Gbp::MINOR_EXPONENT, 2);
         assert_eq!(Btc::CODE, CurrencyCode::BTC);
         assert_eq!(Btc::MINOR_EXPONENT, 8);
         assert_eq!(Usdc::CODE.code(), "USDC");
         assert_eq!(Usdc::MINOR_EXPONENT, 6);
+    }
+
+    /// Temporary: the table is a faithful copy of `rusty-money` 0.5.1. Every
+    /// code is found there (in `iso` first, as cala looked it up) with the
+    /// same exponent; the row count equals the two lists' lengths, counted
+    /// from its source (189 + 14). Removed with the `rusty-money`
+    /// dev-dependency.
+    #[test]
+    fn table_matches_rusty_money() {
+        for &code in CurrencyCode::ALL {
+            let exponent = match rusty_money::iso::find(code.as_str()) {
+                Some(currency) => currency.exponent,
+                None => {
+                    rusty_money::crypto::find(code.as_str())
+                        .unwrap_or_else(|| panic!("{code} is not in rusty-money"))
+                        .exponent
+                }
+            };
+            assert_eq!(exponent, u32::from(code.minor_exponent()), "{code}");
+        }
     }
 }

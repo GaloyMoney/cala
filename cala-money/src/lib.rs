@@ -17,6 +17,7 @@ mod spec;
 mod amount;
 mod any;
 mod currency;
+mod currency_table;
 mod decimal;
 mod decimal_amount;
 mod rejection;

@@ -28,3 +28,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# Temporary: checks the currency table against its source. Removed before
+# the PR is ready for review (handoff section 18.2).
+rusty-money = { version = "0.5.1", features = ["iso", "crypto"] }
