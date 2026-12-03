@@ -19,7 +19,22 @@ pub(crate) struct CouldNotDecodeStored(#[source] serde_json::Error);
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(CorruptState), from)]
 #[error("could not decode stored ledger currency")]
-pub(crate) struct CouldNotDecodeCurrency(#[source] crate::primitives::ParseCurrencyError);
+pub(crate) struct CouldNotDecodeCurrency(#[source] cala_money::ParseMoneyRejection);
+
+/// A stored balance whose derived values do not fit. The write path refuses to
+/// store such a balance, so reading one means the database holds a balance
+/// cala could not have written.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not derive a stored ledger balance")]
+pub(crate) struct CouldNotDeriveStoredBalance(#[source] cala_money::MoneyRejection);
+
+/// A fold over already accepted entries and stored balances produced a value
+/// that does not fit. Nothing a caller sent can be corrected here.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(Invariant), from)]
+#[error("a ledger balance fold does not fit")]
+pub(crate) struct BalanceFoldOutOfRange(#[source] cala_money::MoneyRejection);
 
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]
@@ -302,7 +317,6 @@ mod rejection_code_contracts {
             ParamDefaultRejectionCode,
             UnsupportedParamTypeCode,
             ParseLayerErrorCode,
-            ParseCurrencyErrorCode,
             AccountCodeAlreadyExistsCode,
             AccountExternalIdAlreadyExistsCode,
             JournalCodeAlreadyExistsCode,

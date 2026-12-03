@@ -1,8 +1,8 @@
 use crate::param::ParamDefaultRejection;
+use cala_money::SignedDecimal;
 use cala_types::{param::*, primitives::*};
 use cel_interpreter::*;
 use es_entity::errlanes;
-use rust_decimal::Decimal;
 
 /// The input responsible for a preparation or direct validation rejection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub enum PreparePostingRejection {
         posting: PostingRef,
         currency: Currency,
         layer: Layer,
-        amount: Decimal,
+        amount: SignedDecimal,
     },
     /// Evaluating a transaction or entry field, including result conversion.
     #[rejection(code = "CALA_POSTING_EXPRESSION_FAILED")]
@@ -98,6 +98,14 @@ pub enum PreparePostingRejection {
         parameter: String,
         #[source]
         source: Box<ParamValueRejection>,
+    },
+    /// A per-currency, per-layer total of the template's entries does not fit.
+    #[rejection(code = "CALA_POSTING_TOTAL_OUT_OF_RANGE")]
+    #[error("Posting total out of range")]
+    AmountOutOfRange {
+        posting: PostingRef,
+        #[source]
+        source: cala_money::MoneyRejection,
     },
     #[error("{0}")]
     #[rejection(delegate, from)]
@@ -160,6 +168,14 @@ pub enum ApplyPostingRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     AncestorAccountLocked(crate::balance::error::BalanceAccountLocked),
+    /// A balance total, or a value derived from it, would not fit once the
+    /// batch's entries are added.
+    #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE")]
+    #[error("Posting amount out of range")]
+    AmountOutOfRange {
+        #[source]
+        source: cala_money::MoneyRejection,
+    },
 }
 
 /// Batch preparation reuses single-posting preparation and adds cross-input checks.
@@ -210,7 +226,7 @@ impl PreparePostingRejection {
     pub(crate) fn unbalanced(
         currency: Currency,
         layer: Layer,
-        amount: Decimal,
+        amount: SignedDecimal,
         posting: PostingRef,
     ) -> Self {
         Self::UnbalancedTransaction {
@@ -267,12 +283,14 @@ impl From<sqlx::Error> for PostWrite {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
+    use cala_money::ParseMoneyRejection;
     use es_entity::errlanes::{Level, Rejection, ResultExt};
     use std::error::Error;
 
     fn preparation_context(error: PreparePostingRejection) -> Option<PostingRef> {
         match error {
             PreparePostingRejection::UnbalancedTransaction { posting, .. }
+            | PreparePostingRejection::AmountOutOfRange { posting, .. }
             | PreparePostingRejection::Cel { posting, .. }
             | PreparePostingRejection::Default { posting, .. }
             | PreparePostingRejection::Param { posting, .. } => Some(posting),
@@ -305,6 +323,7 @@ mod contract_tests {
                 BatchPreparePostingRejection::DuplicateTransactionIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::DuplicateExternalIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::UnbalancedTransaction { posting, .. }
+                | BatchPreparePostingRejection::AmountOutOfRange { posting, .. }
                 | BatchPreparePostingRejection::Cel { posting, .. }
                 | BatchPreparePostingRejection::Default { posting, .. }
                 | BatchPreparePostingRejection::Param { posting, .. } => Some(posting),
@@ -326,7 +345,7 @@ mod contract_tests {
             PostingRejection::from(PreparePostingRejection::unbalanced(
                 Currency::USD,
                 Layer::Settled,
-                Decimal::ONE,
+                SignedDecimal::from(1),
                 posting,
             ))
         };
@@ -337,8 +356,8 @@ mod contract_tests {
         );
         assert_eq!(single.level(), Level::Warn);
         assert!(matches!(&single, PostingRejection::Prepare(
-            PreparePostingRejection::UnbalancedTransaction { currency: Currency::Iso(_), layer: Layer::Settled, amount, .. }
-        ) if *amount == Decimal::ONE));
+            PreparePostingRejection::UnbalancedTransaction { currency, layer: Layer::Settled, amount, .. }
+        ) if *currency == Currency::USD && *amount == SignedDecimal::from(1)));
         assert_eq!(single_context(single), Some(posting));
         let batch = BatchPostingRejection::from(attributed());
         assert_eq!(
@@ -385,7 +404,9 @@ mod contract_tests {
             tx_id: TransactionId::new(),
         };
         let attributed = || {
-            let expression: CelExpression = "'INVALID'".parse().unwrap();
+            // Any well-formed code is a currency now, so the failing input is
+            // a malformed one.
+            let expression: CelExpression = "'invalid'".parse().unwrap();
             let error = expression
                 .try_evaluate::<Currency>(&CelContext::new())
                 .unwrap_err();
@@ -408,8 +429,11 @@ mod contract_tests {
                 .unwrap();
             assert_eq!(detail.type_name, "currency");
             assert!(matches!(
-                detail.source().unwrap().downcast_ref::<ParseCurrencyError>(),
-                Some(ParseCurrencyError::UnknownCurrency(value)) if value == "INVALID"
+                detail
+                    .source()
+                    .unwrap()
+                    .downcast_ref::<ParseMoneyRejection>(),
+                Some(ParseMoneyRejection::InvalidCurrencyCode)
             ));
         }
         assert_eq!(
@@ -496,7 +520,7 @@ mod attribution_telemetry_tests {
                 Err(PreparePostingRejection::unbalanced(
                     Currency::USD,
                     Layer::Settled,
-                    Decimal::ONE,
+                    SignedDecimal::from(1),
                     posting,
                 ))
             };

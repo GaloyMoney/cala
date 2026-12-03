@@ -75,7 +75,8 @@ impl BalanceRepo {
         if let Some(row) = row {
             let details: BalanceSnapshot = serde_json::from_value(row.values)
                 .classify::<crate::error::CouldNotDecodeStored>()?;
-            Ok(AccountBalance::new(row.normal_balance_type, details))
+            Ok(AccountBalance::new(row.normal_balance_type, details)
+                .classify::<crate::error::CouldNotDeriveStoredBalance>()?)
         } else {
             Err(BalanceNotFound(journal_id, account_id, currency).into())
         }
@@ -163,7 +164,8 @@ impl BalanceRepo {
                 .classify::<crate::error::CouldNotDecodeStored>()?;
             ret.insert(
                 (details.journal_id, details.account_id, details.currency),
-                AccountBalance::new(row.normal_balance_type, details),
+                AccountBalance::new(row.normal_balance_type, details)
+                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?,
             );
         }
         Ok(ret)
@@ -216,7 +218,8 @@ impl BalanceRepo {
             .map(|row| {
                 let details: BalanceSnapshot = serde_json::from_value(row.values)
                     .classify::<crate::error::CouldNotDecodeStored>()?;
-                Ok(AccountBalance::new(row.normal_balance_type, details))
+                Ok(AccountBalance::new(row.normal_balance_type, details)
+                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?)
             })
             .collect::<Result<Vec<_>, Fault<lanes!(Fatal)>>>()?;
         let end_cursor = entities.last().map(AccountBalanceByCurrencyCursor::from);
@@ -289,7 +292,8 @@ impl BalanceRepo {
             .map(|row| {
                 let details: BalanceSnapshot = serde_json::from_value(row.values)
                     .classify::<crate::error::CouldNotDecodeStored>()?;
-                Ok(AccountBalance::new(row.normal_balance_type, details))
+                Ok(AccountBalance::new(row.normal_balance_type, details)
+                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?)
             })
             .collect::<Result<Vec<_>, Fault<lanes!(Fatal)>>>()?;
         let end_cursor = entities.last().map(AccountBalanceCursor::from);

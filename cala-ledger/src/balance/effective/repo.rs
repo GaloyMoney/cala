@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, Fault};
-use rust_decimal::Decimal;
+use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -236,7 +236,7 @@ impl EffectiveBalanceRepo {
         let mut ret = HashMap::new();
         for row in rows {
             let balance = row.into_account_balance()?;
-            let details = &balance.details;
+            let details = balance.details();
             ret.insert(
                 (details.journal_id, details.account_id, details.currency),
                 balance,
@@ -468,7 +468,7 @@ impl EffectiveBalanceRepo {
         for RangeEndRow { first, account_row } in rows {
             let all_time_version = account_row.all_time_version();
             let balance = account_row.into_account_balance()?;
-            let details = &balance.details;
+            let details = balance.details();
             let entry = ret
                 .entry((details.journal_id, details.account_id, details.currency))
                 .or_insert((None, 0, None, 0));
@@ -624,7 +624,7 @@ impl EffectiveBalanceRepo {
         {
             let all_time_version = account_row.all_time_version();
             let balance = account_row.into_account_balance()?;
-            let details = &balance.details;
+            let details = balance.details();
             let id = (details.journal_id, details.account_id, details.currency);
             checkpoints.insert((cutoff, id), (balance, all_time_version));
         }
@@ -717,7 +717,7 @@ impl EffectiveBalanceRepo {
 
         let ranges = Self::collect_range_ends(rows)?;
         let has_next_page = ranges.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ranges);
+        let mut entities = Self::balance_ranges_from_snapshots(ranges)?;
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceByCurrencyCursor::from);
 
@@ -830,7 +830,7 @@ impl EffectiveBalanceRepo {
 
         let ret = Self::collect_range_ends(rows)?;
         let has_next_page = ret.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ret);
+        let mut entities = Self::balance_ranges_from_snapshots(ret)?;
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceCursor::from);
 
@@ -842,23 +842,27 @@ impl EffectiveBalanceRepo {
         ))
     }
 
-    fn balance_ranges_from_snapshots(ranges: BalanceRangeResult) -> Vec<BalanceRange> {
-        let mut ranges = ranges
-            .into_iter()
-            .filter_map(|(_, (start, start_version, end, end_version))| {
-                end.map(|end| BalanceRange::new(start, end, end_version - start_version))
-            })
-            .collect::<Vec<_>>();
+    fn balance_ranges_from_snapshots(
+        ranges: BalanceRangeResult,
+    ) -> Result<Vec<BalanceRange>, Fault<lanes!(Fatal)>> {
+        let mut ret = Vec::with_capacity(ranges.len());
+        for (_, (start, start_version, end, end_version)) in ranges {
+            if let Some(range) = BalanceRange::from_bounds(start, start_version, end, end_version)
+                .classify::<crate::error::CouldNotDeriveStoredBalance>()?
+            {
+                ret.push(range);
+            }
+        }
 
-        ranges.sort_by_key(|range| {
+        ret.sort_by_key(|range| {
             (
-                range.close.details.journal_id,
-                range.close.details.account_id,
-                range.close.details.currency,
+                range.close.details().journal_id,
+                range.close.details().account_id,
+                range.close.details().currency,
             )
         });
 
-        ranges
+        Ok(ret)
     }
 
     /// Applies a batch's per-`(pair, date)` deltas to the stored cumulative
@@ -960,15 +964,15 @@ impl EffectiveBalanceRepo {
 
         let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        let settled_dr: Vec<Decimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
-        let settled_cr: Vec<Decimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
+        let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
+        let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
         let settled_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.settled.entry_id).collect();
-        let pending_dr: Vec<Decimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
-        let pending_cr: Vec<Decimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
+        let pending_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
+        let pending_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
         let pending_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.pending.entry_id).collect();
-        let encumbrance_dr: Vec<Decimal> =
+        let encumbrance_dr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.dr_balance).collect();
-        let encumbrance_cr: Vec<Decimal> =
+        let encumbrance_cr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.cr_balance).collect();
         let encumbrance_entry_ids: Vec<EntryId> =
             deltas.iter().map(|d| d.encumbrance.entry_id).collect();
@@ -1062,12 +1066,12 @@ impl EffectiveBalanceRepo {
             &account_ids as &[AccountId],
             &currencies[..] as &[&str],
             &effectives[..],
-            &settled_dr[..],
-            &settled_cr[..],
-            &pending_dr[..],
-            &pending_cr[..],
-            &encumbrance_dr[..],
-            &encumbrance_cr[..],
+            &settled_dr[..] as &[SignedDecimal],
+            &settled_cr[..] as &[SignedDecimal],
+            &pending_dr[..] as &[SignedDecimal],
+            &pending_cr[..] as &[SignedDecimal],
+            &encumbrance_dr[..] as &[SignedDecimal],
+            &encumbrance_cr[..] as &[SignedDecimal],
             &n[..],
             &last_entry_ids as &[EntryId],
             &settled_entry_ids as &[EntryId],

@@ -1,5 +1,5 @@
-//! `Decimal` and `SignedDecimal`: decimal values in major units, the replacement
-//! for `rust_decimal::Decimal` across cala.
+//! `Decimal` and `SignedDecimal`: decimal values in major units, cala's
+//! decimal type.
 //!
 //! A value is `units / 10^exponent` with `exponent <= 38`. Every contract is
 //! stated through `value38`, the value multiplied by `10^38`, which is always a

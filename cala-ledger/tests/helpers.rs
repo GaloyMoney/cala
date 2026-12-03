@@ -2,9 +2,19 @@
 use rand::distr::{Alphanumeric, SampleString};
 
 use cala_ledger::{
-    account::*, account_set::NewAccountSet, job::*, journal::*, primitives::BalanceRollup,
-    tx_template::*, AccountId, CalaLedger, Currency,
+    account::*, account_set::NewAccountSet, job::*, journal::*, money::SignedDecimal,
+    primitives::BalanceRollup, tx_template::*, AccountId, CalaLedger, Currency,
 };
+
+/// Parse a decimal literal (e.g. `"1.50"`, `"-3"`) into a `SignedDecimal`.
+pub fn dec(s: &str) -> SignedDecimal {
+    s.parse().expect("valid decimal literal")
+}
+
+/// Convert an integer into a `SignedDecimal` (scale 0).
+pub fn dec_int(n: i64) -> SignedDecimal {
+    n.into()
+}
 
 pub fn expect_single_page<T, C>(page: es_entity::PaginatedQueryRet<T, C>) -> Vec<T> {
     match page.into_page() {
@@ -71,7 +81,7 @@ pub async fn wait_for_settled(
     journal_id: JournalId,
     account_id: impl Into<AccountId> + Copy + std::fmt::Debug,
     currency: Currency,
-    expected: rust_decimal::Decimal,
+    expected: SignedDecimal,
 ) -> anyhow::Result<()> {
     for _ in 0..300 {
         if let Ok(bal) = cala.balances().find(journal_id, account_id, currency).await {
@@ -93,7 +103,7 @@ pub async fn wait_for_effective(
     account_id: impl Into<AccountId> + Copy + std::fmt::Debug,
     currency: Currency,
     date: chrono::NaiveDate,
-    expected: rust_decimal::Decimal,
+    expected: SignedDecimal,
 ) -> anyhow::Result<()> {
     for _ in 0..300 {
         if let Ok(bal) = cala

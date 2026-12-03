@@ -1,6 +1,6 @@
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fault, ResultExt};
-use rust_decimal::Decimal;
 
 use cala_types::{
     balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
@@ -36,16 +36,16 @@ pub(crate) struct EffectiveRow {
     version: i32,
     all_time_version: i32,
     latest_entry_id: EntryId,
-    settled_dr_balance: Decimal,
-    settled_cr_balance: Decimal,
+    settled_dr_balance: SignedDecimal,
+    settled_cr_balance: SignedDecimal,
     settled_entry_id: EntryId,
     settled_modified_at: DateTime<Utc>,
-    pending_dr_balance: Decimal,
-    pending_cr_balance: Decimal,
+    pending_dr_balance: SignedDecimal,
+    pending_cr_balance: SignedDecimal,
     pending_entry_id: EntryId,
     pending_modified_at: DateTime<Utc>,
-    encumbrance_dr_balance: Decimal,
-    encumbrance_cr_balance: Decimal,
+    encumbrance_dr_balance: SignedDecimal,
+    encumbrance_cr_balance: SignedDecimal,
     encumbrance_entry_id: EntryId,
     encumbrance_modified_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -138,9 +138,9 @@ impl AccountEffectiveRow {
     }
 
     pub(crate) fn into_account_balance(self) -> Result<AccountBalance, Fault<lanes!(Fatal)>> {
-        Ok(AccountBalance::new(
-            self.normal_balance_type,
-            self.row.into_balance_snapshot()?,
-        ))
+        Ok(
+            AccountBalance::new(self.normal_balance_type, self.row.into_balance_snapshot()?)
+                .classify::<crate::error::CouldNotDeriveStoredBalance>()?,
+        )
     }
 }

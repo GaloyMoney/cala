@@ -2,8 +2,8 @@ mod helpers;
 
 use chrono::{TimeZone, Utc};
 use es_entity::clock::ClockHandle;
+use helpers::dec_int;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
 use cala_ledger::{tx_template::*, *};
 
@@ -37,7 +37,7 @@ async fn transaction_effective_date_uses_clock() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(100));
+    params.insert("amount", dec_int(100));
 
     let tx = cala
         .post_transaction(TransactionId::new(), &tx_code, params)
@@ -78,7 +78,7 @@ async fn clock_advancement_changes_effective_date() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(50));
+    params.insert("amount", dec_int(50));
 
     let tx1 = cala
         .post_transaction(TransactionId::new(), &tx_code, params)
@@ -92,7 +92,7 @@ async fn clock_advancement_changes_effective_date() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(75));
+    params.insert("amount", dec_int(75));
 
     let tx2 = cala
         .post_transaction(TransactionId::new(), &tx_code, params)
@@ -135,7 +135,7 @@ async fn transaction_created_at_uses_clock_time() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(100));
+    params.insert("amount", dec_int(100));
 
     let first_tx = cala
         .post_transaction(TransactionId::new(), &tx_code, params)
@@ -151,7 +151,7 @@ async fn transaction_created_at_uses_clock_time() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(100));
+    params.insert("amount", dec_int(100));
 
     let second_tx = cala
         .post_transaction(TransactionId::new(), &tx_code, params)
@@ -220,7 +220,7 @@ async fn clock_propagates_through_atomic_operations() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", Decimal::from(200));
+    params.insert("amount", dec_int(200));
 
     let tx = cala
         .post_transaction_in_op(&mut op, TransactionId::new(), &tx_code, params)

@@ -3,8 +3,8 @@
 
 mod helpers;
 
+use helpers::{dec, dec_int};
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
 use cala_ledger::{
     account::NewAccount,
@@ -109,12 +109,12 @@ async fn batch_of_postings_on_overlapping_accounts_chains_balances() -> anyhow::
         .find(journal.id(), sender.id(), "BTC".parse().unwrap())
         .await?;
     assert_eq!(
-        balance.details.settled.dr_balance,
-        Decimal::from(5 * BTC_PER_POSTING)
+        balance.details().settled.dr_balance,
+        dec_int(5 * BTC_PER_POSTING)
     );
     // Five postings x two BTC entries against this account: the snapshot chain
     // advanced once per entry, not once for the batch.
-    assert_eq!(balance.details.version, 5);
+    assert_eq!(balance.details().version, 5);
 
     // Every posting's entries are readable and attached to their transaction.
     for tx in posted.iter() {
@@ -180,13 +180,13 @@ async fn batch_result_matches_the_same_postings_run_one_at_a_time() -> anyhow::R
             .find(journal.id(), looped_sender.id(), currency)
             .await?;
         assert_eq!(
-            batched.details.settled.dr_balance,
-            looped.details.settled.dr_balance
+            batched.details().settled.dr_balance,
+            looped.details().settled.dr_balance
         );
-        assert_eq!(batched.details.version, looped.details.version);
+        assert_eq!(batched.details().version, looped.details().version);
         assert_eq!(
-            batched.details.pending.dr_balance,
-            looped.details.pending.dr_balance
+            batched.details().pending.dr_balance,
+            looped.details().pending.dr_balance
         );
     }
     Ok(())
@@ -232,13 +232,10 @@ async fn batch_spans_journals_and_templates() -> anyhow::Result<()> {
         .find(journal_b.id(), sender.id(), btc)
         .await?;
     assert_eq!(
-        in_a.details.settled.dr_balance,
-        Decimal::from(2 * BTC_PER_POSTING)
+        in_a.details().settled.dr_balance,
+        dec_int(2 * BTC_PER_POSTING)
     );
-    assert_eq!(
-        in_b.details.settled.dr_balance,
-        Decimal::from(BTC_PER_POSTING)
-    );
+    assert_eq!(in_b.details().settled.dr_balance, dec_int(BTC_PER_POSTING));
     Ok(())
 }
 
@@ -432,15 +429,15 @@ async fn concurrent_overlapping_batches_do_not_deadlock() -> anyhow::Result<()> 
     // 6 workers x 4 rounds x 3 postings, each moving BTC_PER_POSTING out of one
     // account and into another: the pool's debits and credits must balance.
     let btc = "BTC".parse().unwrap();
-    let mut total_dr = Decimal::ZERO;
-    let mut total_cr = Decimal::ZERO;
+    let mut total_dr = dec("0");
+    let mut total_cr = dec("0");
     for account_id in accounts {
         let balance = cala.balances().find(journal.id(), account_id, btc).await?;
-        total_dr += balance.details.settled.dr_balance;
-        total_cr += balance.details.settled.cr_balance;
+        total_dr = total_dr.checked_add(balance.details().settled.dr_balance)?;
+        total_cr = total_cr.checked_add(balance.details().settled.cr_balance)?;
     }
     assert_eq!(total_dr, total_cr);
-    assert_eq!(total_dr, Decimal::from(6 * 4 * 3 * BTC_PER_POSTING));
+    assert_eq!(total_dr, dec_int(6 * 4 * 3 * BTC_PER_POSTING));
     Ok(())
 }
 
@@ -532,7 +529,7 @@ async fn velocity_balances_match_sequential_across_a_batch() -> anyhow::Result<(
         params.insert("journal_id", journal.id().to_string());
         params.insert("sender", sender);
         params.insert("recipient", recipient);
-        params.insert("amount", Decimal::from(100));
+        params.insert("amount", dec_int(100));
         params.insert("currency", "BTC".to_string());
         params.insert("layer", "SETTLED".to_string());
         PostingInput::new(TransactionId::new(), &code, params)
@@ -866,12 +863,12 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         .find(journal_b.id(), set_b.id(), btc)
         .await?;
     assert_eq!(
-        a_in_a.details.settled.dr_balance,
-        Decimal::from(BTC_PER_POSTING)
+        a_in_a.details().settled.dr_balance,
+        dec_int(BTC_PER_POSTING)
     );
     assert_eq!(
-        b_in_b.details.settled.dr_balance,
-        Decimal::from(BTC_PER_POSTING)
+        b_in_b.details().settled.dr_balance,
+        dec_int(BTC_PER_POSTING)
     );
 
     // ...and nothing at all in the other journal.
@@ -883,7 +880,7 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         assert!(
             stray.is_err(),
             "{label} must have no balance row, got {:?}",
-            stray.ok().map(|b| b.details.settled.dr_balance)
+            stray.ok().map(|b| b.details().settled.dr_balance)
         );
     }
     Ok(())

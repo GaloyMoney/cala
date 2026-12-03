@@ -1,4 +1,4 @@
-use rust_decimal::Decimal;
+use cala_money::SignedDecimal;
 use serde::{Deserialize, Serialize};
 
 use super::primitives::*;
@@ -14,7 +14,7 @@ pub struct EntryValues {
     pub entry_type: String,
     pub sequence: u32,
     pub layer: Layer,
-    pub units: Decimal,
+    pub units: SignedDecimal,
     pub currency: Currency,
     pub direction: DebitOrCredit,
     pub description: Option<String>,

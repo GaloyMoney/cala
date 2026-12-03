@@ -64,8 +64,8 @@ impl EvalContext {
 
 #[cfg(test)]
 mod tests {
+    use cala_money::SignedDecimal;
     use es_entity::clock::Clock;
-    use rust_decimal::Decimal;
     use serde_json::json;
 
     use cel_interpreter::CelExpression;
@@ -120,7 +120,7 @@ mod tests {
             layer: Layer::Settled,
             currency: "USD".parse().unwrap(),
             direction: DebitOrCredit::Credit,
-            units: Decimal::from(100),
+            units: SignedDecimal::from(100),
             description: None,
             metadata: None,
         }

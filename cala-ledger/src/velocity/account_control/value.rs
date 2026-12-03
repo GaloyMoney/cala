@@ -1,6 +1,6 @@
+use cala_money::SignedDecimal;
 use cel_interpreter::{CelContext, CelConversionRejection, CelExpression};
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use tracing::{field, Span};
 
@@ -74,6 +74,9 @@ impl AccountVelocityLimit {
     }
 
     #[tracing::instrument(level = "debug", name = "velocity_limit.enforce", skip(self, ctx, snapshot), fields(limit_id = %self.limit_id, account_id = %snapshot.account_id, currency = %snapshot.currency, velocity.limit, velocity.requested, velocity.layer, velocity.direction))]
+    // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
+    // cannot box it, so the rejection stays above clippy's size threshold.
+    #[allow(clippy::result_large_err)]
     pub fn enforce(
         &self,
         ctx: &CelContext,
@@ -99,9 +102,9 @@ impl AccountVelocityLimit {
                     continue;
                 }
             }
-            let balance =
-                crate::balance::BalanceWithDirection::new(limit.enforcement_direction, snapshot);
-            let requested = balance.available(limit.layer);
+            let requested = snapshot
+                .derive(limit.enforcement_direction)?
+                .available(limit.layer);
 
             if requested > limit.amount {
                 let err = LimitExceededError {
@@ -134,7 +137,7 @@ pub struct AccountLimit {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccountBalanceLimit {
     pub layer: Layer,
-    pub amount: Decimal,
+    pub amount: SignedDecimal,
     pub enforcement_direction: DebitOrCredit,
     pub start: DateTime<Utc>,
     pub end: Option<DateTime<Utc>>,
@@ -186,7 +189,7 @@ mod tests {
             layer: Layer::Settled,
             currency: "USD".parse().unwrap(),
             direction: DebitOrCredit::Debit,
-            units: Decimal::ONE,
+            units: SignedDecimal::from(1),
             description: None,
             metadata: None,
         }
@@ -310,7 +313,7 @@ mod tests {
                 timestamp_source: None,
                 balance: vec![AccountBalanceLimit {
                     layer: Layer::Settled,
-                    amount: Decimal::ONE,
+                    amount: SignedDecimal::from(1),
                     enforcement_direction: DebitOrCredit::Debit,
                     start: time,
                     end: None,
@@ -318,15 +321,18 @@ mod tests {
             },
         };
         let mut entry = entry();
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
-        entry.units = Decimal::ONE_HUNDRED;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        entry.units = SignedDecimal::from(100);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         entry.direction = DebitOrCredit::Credit;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -344,7 +350,7 @@ mod tests {
                 timestamp_source: None,
                 balance: vec![AccountBalanceLimit {
                     layer: Layer::Settled,
-                    amount: Decimal::ONE,
+                    amount: SignedDecimal::from(1),
                     enforcement_direction: DebitOrCredit::Debit,
                     start: time,
                     end: None,
@@ -352,8 +358,9 @@ mod tests {
             },
         };
         let mut entry = entry();
-        entry.units = Decimal::ONE_HUNDRED;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        entry.units = SignedDecimal::from(100);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -371,7 +378,7 @@ mod tests {
                 timestamp_source: None,
                 balance: vec![AccountBalanceLimit {
                     layer: Layer::Pending,
-                    amount: Decimal::ONE,
+                    amount: SignedDecimal::from(1),
                     enforcement_direction: DebitOrCredit::Debit,
                     start: time,
                     end: None,
@@ -379,18 +386,21 @@ mod tests {
             },
         };
         let mut entry = entry();
-        entry.units = Decimal::ONE_HUNDRED;
+        entry.units = SignedDecimal::from(100);
         entry.layer = Layer::Settled;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         entry.layer = Layer::Pending;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
 
         entry.layer = Layer::Encumbrance;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -408,7 +418,7 @@ mod tests {
                 timestamp_source: Some("time".parse().unwrap()),
                 balance: vec![AccountBalanceLimit {
                     layer: Layer::Settled,
-                    amount: Decimal::ONE,
+                    amount: SignedDecimal::from(1),
                     enforcement_direction: DebitOrCredit::Debit,
                     start: time,
                     end: Some(time + chrono::Duration::minutes(1)),
@@ -416,9 +426,10 @@ mod tests {
             },
         };
         let mut entry = entry();
-        entry.units = Decimal::ONE_HUNDRED;
+        entry.units = SignedDecimal::from(100);
         ctx.add_variable("time", time);
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         ctx.add_variable("time", time - chrono::Duration::minutes(1));
@@ -442,7 +453,7 @@ mod tests {
                 timestamp_source: None,
                 balance: vec![AccountBalanceLimit {
                     layer: Layer::Settled,
-                    amount: Decimal::ONE,
+                    amount: SignedDecimal::from(1),
                     enforcement_direction: DebitOrCredit::Credit,
                     start: time,
                     end: None,
@@ -451,11 +462,13 @@ mod tests {
         };
         let mut entry = entry();
         entry.direction = DebitOrCredit::Credit;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
-        entry.units = Decimal::ONE_HUNDRED;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        entry.units = SignedDecimal::from(100);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
     }

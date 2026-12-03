@@ -20,8 +20,6 @@
 mod helpers;
 
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 
 use cala_ledger::{
     account::{Account, NewAccount},
@@ -29,6 +27,7 @@ use cala_ledger::{
     balance::error::BalanceNotFound,
     job::Jobs,
     journal::NewJournal,
+    money::SignedDecimal,
     posting::{PostingRejection, ValidatePostingRejection},
     primitives::BalanceRollup,
     tx_template::Params,
@@ -36,7 +35,19 @@ use cala_ledger::{
 };
 
 const N_MEMBERS: usize = 4;
-const POST_AMOUNT: Decimal = dec!(7);
+
+/// The amount of every single post.
+fn post_amount() -> SignedDecimal {
+    helpers::dec("7")
+}
+
+/// The total of `n` posts of `post_amount()`.
+fn posts_total(n: usize) -> SignedDecimal {
+    let n = i64::try_from(n).expect("post count fits in i64");
+    post_amount()
+        .checked_mul(helpers::dec_int(n))
+        .expect("post total does not overflow")
+}
 
 struct Fixture {
     cala: CalaLedger,
@@ -135,7 +146,7 @@ async fn post_to(fixture: &Fixture, recipient: AccountId, n: usize) -> anyhow::R
         params.insert("journal_id", fixture.journal_id.to_string());
         params.insert("sender", fixture.sender.id());
         params.insert("recipient", recipient);
-        params.insert("amount", POST_AMOUNT);
+        params.insert("amount", post_amount());
         fixture
             .cala
             .post_transaction(TransactionId::new(), &fixture.tx_code, params)
@@ -159,7 +170,7 @@ async fn post_dated(
         params.insert("journal_id", fixture.journal_id.to_string());
         params.insert("sender", fixture.sender.id());
         params.insert("recipient", recipient);
-        params.insert("amount", POST_AMOUNT);
+        params.insert("amount", post_amount());
         params.insert("effective", effective);
         fixture
             .cala
@@ -172,9 +183,9 @@ async fn post_dated(
 async fn assert_member_sum(
     fixture: &Fixture,
     currency: Currency,
-    expected: Decimal,
+    expected: SignedDecimal,
 ) -> anyhow::Result<()> {
-    let mut sum = Decimal::ZERO;
+    let mut sum = helpers::dec("0");
     for m in &fixture.members {
         match fixture
             .cala
@@ -182,7 +193,7 @@ async fn assert_member_sum(
             .find(fixture.journal_id, m.id(), currency)
             .await
         {
-            Ok(b) => sum += b.settled(),
+            Ok(b) => sum = sum.checked_add(b.settled())?,
             Err(cala_ledger::errlanes::Fail::Rejected(BalanceNotFound(..))) => {}
             Err(e) => return Err(e.into()),
         }
@@ -213,7 +224,7 @@ async fn streaming_rollup_catches_up_from_backlog() -> anyhow::Result<()> {
 
     let n_posts = 12;
     post_round_robin(&fixture, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     // Sanity: nothing has rolled up the EC set yet (poller not started).
     assert!(
@@ -265,7 +276,7 @@ async fn streaming_rollup_fans_into_nested_ec_ancestors() -> anyhow::Result<()> 
 
     let n_posts = 8;
     post_round_robin(&fixture, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -323,7 +334,7 @@ async fn streaming_rollup_matches_inline_set_history() -> anyhow::Result<()> {
 
     let n_posts = 5;
     post_to(&fixture, recipient, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -349,7 +360,8 @@ async fn streaming_rollup_matches_inline_set_history() -> anyhow::Result<()> {
         .await?;
     assert_eq!(ec_bal.settled(), inline_bal.settled());
     assert_eq!(
-        ec_bal.details.version, inline_bal.details.version,
+        ec_bal.details().version,
+        inline_bal.details().version,
         "EC set must have the same per-event version count as the inline set",
     );
     Ok(())
@@ -376,7 +388,7 @@ async fn streaming_rollup_shared_member_fans_into_multiple_sets() -> anyhow::Res
 
     let n_posts = 6;
     post_to(&fixture, recipient, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -404,7 +416,7 @@ async fn streaming_rollup_maintains_effective_balances() -> anyhow::Result<()> {
 
     let n_posts = 8;
     post_round_robin(&fixture, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -443,7 +455,7 @@ async fn streaming_rollup_maintains_ec_plain_account_leaf() -> anyhow::Result<()
 
     let n_posts = 9;
     post_to(&fixture, leaf.id(), n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     // EC leaf: nothing is written inline while the poller is stopped.
     assert!(
@@ -483,7 +495,7 @@ async fn streaming_rollup_folds_ec_plain_leaf_and_its_ec_set() -> anyhow::Result
 
     let n_posts = 7;
     post_to(&fixture, leaf.id(), n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -511,7 +523,7 @@ async fn streaming_rollup_maintains_ec_plain_leaf_effective_balance() -> anyhow:
 
     let n_posts = 6;
     post_to(&fixture, leaf.id(), n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     jobs.start_poll().await?;
 
@@ -559,7 +571,7 @@ async fn rejects_direct_entry_to_account_set() -> anyhow::Result<()> {
         params.insert("journal_id", fixture.journal_id.to_string());
         params.insert("sender", fixture.sender.id());
         params.insert("recipient", set_account);
-        params.insert("amount", POST_AMOUNT);
+        params.insert("amount", post_amount());
         // `Transaction` isn't `Debug`, so match on the result by reference
         // (avoids `expect_err`'s `T: Debug` bound).
         let result = fixture
@@ -643,7 +655,7 @@ async fn missing_account_is_not_reported_as_account_set() -> anyhow::Result<()> 
     params.insert("journal_id", fixture.journal_id.to_string());
     params.insert("sender", fixture.sender.id());
     params.insert("recipient", missing);
-    params.insert("amount", POST_AMOUNT);
+    params.insert("amount", post_amount());
     let result = fixture
         .cala
         .post_transaction(TransactionId::new(), &fixture.tx_code, params)
@@ -672,7 +684,7 @@ async fn synchronous_plain_account_is_readable_immediately() -> anyhow::Result<(
     let recipient = fixture.members[0].id();
     let n_posts = 4;
     post_to(&fixture, recipient, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     // No `start_poll` — read-your-write holds for a synchronous account.
     let bal = fixture
@@ -707,7 +719,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
 
     let n_posts = 12;
     post_round_robin(&fixture, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     // Poller not started: the status snapshot must report honest lag.
     let status = fixture.cala.ec_rollup_status().await?;
@@ -769,7 +781,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
     // reflected on return.
     let more_posts = 5;
     post_round_robin(&fixture, more_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts + more_posts);
+    let expected = posts_total(n_posts + more_posts);
     fixture
         .cala
         .ec_rollup_status()
@@ -881,7 +893,7 @@ async fn await_frontier_waits_for_a_previously_captured_sequence() -> anyhow::Re
 
     let n_posts = 8;
     post_round_robin(&fixture, n_posts).await?;
-    let expected = POST_AMOUNT * Decimal::from(n_posts);
+    let expected = posts_total(n_posts);
 
     // Capture just the plain sequence value — the `EcRollupStatus` that
     // read it is dropped immediately, proving it isn't needed again.
@@ -1009,7 +1021,7 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
     post_dated(&fixture, &dated_tx_code, recipient, today, 20).await?;
     post_dated(&fixture, &dated_tx_code, recipient, yesterday, 20).await?;
     post_dated(&fixture, &dated_tx_code, recipient, today, 5).await?;
-    let total = POST_AMOUNT * Decimal::from(45);
+    let total = posts_total(45);
 
     jobs.start_poll().await?;
 
@@ -1065,7 +1077,8 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
         )
         .await?;
     assert_eq!(
-        ec_range.period.details.version, inline_range.period.details.version,
+        ec_range.period.details().version,
+        inline_range.period.details().version,
         "version count over the backdated range must match the inline oracle",
     );
 
@@ -1147,7 +1160,7 @@ async fn streaming_rollup_reads_future_history_once_per_batch() -> anyhow::Resul
     post_dated(&fixture, &dated_tx_code, recipient, today, 20).await?;
     post_dated(&fixture, &dated_tx_code, recipient, yesterday, 20).await?;
     post_dated(&fixture, &dated_tx_code, recipient, today, 5).await?;
-    let total = POST_AMOUNT * Decimal::from(45);
+    let total = posts_total(45);
 
     let read_calls = Arc::new(AtomicUsize::new(0));
     let group_calls = Arc::new(AtomicUsize::new(0));
@@ -1256,7 +1269,7 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         post_dated(&fixture, &dated_tx_code, recipient, date, n).await?;
         total += n;
     }
-    let total_amount = POST_AMOUNT * Decimal::from(total);
+    let total_amount = posts_total(total);
 
     jobs.start_poll().await?;
     helpers::wait_for_effective(
@@ -1277,11 +1290,13 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         let inline = effective
             .find_cumulative(fixture.journal_id, inline_set.id(), usd, date)
             .await?
-            .details;
+            .details()
+            .clone();
         let ec = effective
             .find_cumulative(fixture.journal_id, ec_set.id(), usd, date)
             .await?
-            .details;
+            .details()
+            .clone();
         // `modified_at` legitimately differs between the two paths (each
         // stamps its own write time); everything else must agree.
         for (layer, ec_layer, inline_layer) in [
@@ -1324,9 +1339,9 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         )
         .await?;
     assert_eq!(
-        ec_range.period.details.version,
-        inline_range.period.details.version
+        ec_range.period.details().version,
+        inline_range.period.details().version
     );
-    assert_eq!(ec_range.period.details.version, total as u32);
+    assert_eq!(ec_range.period.details().version, total as u32);
     Ok(())
 }

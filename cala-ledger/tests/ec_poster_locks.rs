@@ -16,8 +16,8 @@
 
 mod helpers;
 
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal_macros::dec;
 
 use cala_ledger::{
     account::*, account_set::NewAccountSet, primitives::BalanceRollup, tx_template::Params, *,
@@ -132,7 +132,7 @@ async fn posting_holds_shared_guard_locks_on_entry_accounts_never_ancestors() ->
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", sender.id());
     params.insert("recipient", recipient.id());
-    params.insert("amount", dec!(5));
+    params.insert("amount", dec("5"));
     cala.post_transaction_in_op(&mut op, TransactionId::new(), &tx_code, params)
         .await?;
 
@@ -210,7 +210,7 @@ async fn ec_only_posting_holds_exactly_its_leaf_locks() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id().to_string());
     params.insert("sender", ec_sender.id());
     params.insert("recipient", ec_recipient.id());
-    params.insert("amount", dec!(5));
+    params.insert("amount", dec("5"));
     cala.post_transaction_in_op(&mut op, TransactionId::new(), &tx_code, params)
         .await?;
 

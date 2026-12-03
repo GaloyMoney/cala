@@ -2,10 +2,11 @@
 //! runs against its own isolated database.
 mod helpers;
 
+use cala_ledger::money::SignedDecimal;
 use chrono::NaiveDate;
 use futures::StreamExt;
+use helpers::{dec, dec_int};
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 use serde_json::json;
 use std::{
     sync::{
@@ -201,7 +202,7 @@ async fn post(f: &Fixture, p: Post<'_>) -> anyhow::Result<()> {
     params.insert("journal_id", f.journal_id);
     params.insert("sender", p.sender);
     params.insert("recipient", p.recipient);
-    params.insert("amount", Decimal::from(p.amount));
+    params.insert("amount", dec_int(p.amount));
     params.insert("effective", p.effective);
     params.insert("layer", p.layer);
     params.insert("meta", p.meta);
@@ -288,12 +289,12 @@ fn id(
 type Row = (
     String,
     NaiveDate,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
+    SignedDecimal,
+    SignedDecimal,
+    SignedDecimal,
+    SignedDecimal,
+    SignedDecimal,
+    SignedDecimal,
     i32,
     i32,
 );
@@ -474,19 +475,31 @@ async fn global_no_condition_equals_base_effective_series() -> anyhow::Result<()
             let c = calc
                 .find_cumulative(&id(&f, calculation, target, json!({})), date)
                 .await?;
-            assert_eq!(b.details.settled.dr_balance, c.details.settled.dr_balance);
-            assert_eq!(b.details.settled.cr_balance, c.details.settled.cr_balance);
-            assert_eq!(b.details.pending.dr_balance, c.details.pending.dr_balance);
-            assert_eq!(b.details.pending.cr_balance, c.details.pending.cr_balance);
             assert_eq!(
-                b.details.encumbrance.dr_balance,
-                c.details.encumbrance.dr_balance
+                b.details().settled.dr_balance,
+                c.details().settled.dr_balance
             );
             assert_eq!(
-                b.details.encumbrance.cr_balance,
-                c.details.encumbrance.cr_balance
+                b.details().settled.cr_balance,
+                c.details().settled.cr_balance
             );
-            assert_eq!(b.details.version, c.details.version);
+            assert_eq!(
+                b.details().pending.dr_balance,
+                c.details().pending.dr_balance
+            );
+            assert_eq!(
+                b.details().pending.cr_balance,
+                c.details().pending.cr_balance
+            );
+            assert_eq!(
+                b.details().encumbrance.dr_balance,
+                c.details().encumbrance.dr_balance
+            );
+            assert_eq!(
+                b.details().encumbrance.cr_balance,
+                c.details().encumbrance.cr_balance
+            );
+            assert_eq!(b.details().version, c.details().version);
         }
         for (from, until) in [(d(4), Some(d(1))), (d(2), Some(today)), (d(10), None)] {
             let b = effective
@@ -503,7 +516,7 @@ async fn global_no_condition_equals_base_effective_series() -> anyhow::Result<()
                 assert_eq!(b.settled(), c.settled());
                 assert_eq!(b.pending(), c.pending());
                 assert_eq!(b.encumbrance(), c.encumbrance());
-                assert_eq!(b.details.version, c.details.version);
+                assert_eq!(b.details().version, c.details().version);
             }
         }
     }
@@ -558,15 +571,15 @@ async fn condition_excludes_entries() -> anyhow::Result<()> {
             Some(day(2025, 12, 31)),
         )
         .await?;
-    assert_eq!(base.period.settled(), Decimal::from(10 - 120));
+    assert_eq!(base.period.settled(), dec_int(10 - 120));
     let id = id(&f, calculation, revenue, json!({}));
     let calc = f.cala.calculations().effective();
     let range = calc
         .find_in_range(&id, day(2025, 12, 1), Some(day(2025, 12, 31)))
         .await?;
-    assert_eq!(range.period.settled(), Decimal::from(10));
+    assert_eq!(range.period.settled(), dec_int(10));
     let year_end = calc.find_cumulative(&id, day(2025, 12, 31)).await?;
-    assert_eq!(year_end.settled(), Decimal::from(120));
+    assert_eq!(year_end.settled(), dec_int(120));
     Ok(())
 }
 
@@ -625,7 +638,7 @@ async fn dimensions_split_series() -> anyhow::Result<()> {
             )
             .await?;
         assert_eq!(
-            test_series.settled() + other_series.settled(),
+            test_series.settled().checked_add(other_series.settled())?,
             base.settled()
         );
     }
@@ -642,7 +655,7 @@ async fn dimensions_split_series() -> anyhow::Result<()> {
             },
         )
         .await?;
-    let tuples: Vec<(serde_json::Value, Decimal)> = listed
+    let tuples: Vec<(serde_json::Value, SignedDecimal)> = listed
         .entities()
         .iter()
         .map(|(window, balance)| (window.inner().clone(), balance.settled()))
@@ -650,8 +663,8 @@ async fn dimensions_split_series() -> anyhow::Result<()> {
     assert_eq!(
         tuples,
         vec![
-            (json!({"entry_type": "OTHER_CR"}), Decimal::from(11)),
-            (json!({"entry_type": "TEST_CR"}), Decimal::from(14)),
+            (json!({"entry_type": "OTHER_CR"}), dec_int(11)),
+            (json!({"entry_type": "TEST_CR"}), dec_int(14)),
         ]
     );
     Ok(())
@@ -681,11 +694,11 @@ async fn attached_scope_covers_only_targets() -> anyhow::Result<()> {
     let covered = calc
         .find_cumulative(&id(&f, calculation, inner, json!({})), today)
         .await?;
-    assert_eq!(covered.settled(), Decimal::from(10));
+    assert_eq!(covered.settled(), dec_int(10));
     let covered = calc
         .find_cumulative(&id(&f, calculation, r2, json!({})), today)
         .await?;
-    assert_eq!(covered.settled(), Decimal::from(4));
+    assert_eq!(covered.settled(), dec_int(4));
     for uncovered in [r1, outer.into(), f.sender] {
         assert!(matches!(
             calc.find_cumulative(&id(&f, calculation, uncovered, json!({})), today)
@@ -714,7 +727,7 @@ async fn activation_boundary() -> anyhow::Result<()> {
     wait_for_calculations(&f.cala).await?;
     let rows = calculation_rows(&f, global, r1, json!({})).await?;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].3, Decimal::from(10), "only B's credit");
+    assert_eq!(rows[0].3, dec_int(10), "only B's credit");
     assert_eq!(rows[0].9, 1, "all_time_version counts B's entry only");
 
     post(&f, Post::new(&template, f.sender, r2, 100, today)).await?;
@@ -723,7 +736,7 @@ async fn activation_boundary() -> anyhow::Result<()> {
     wait_for_calculations(&f.cala).await?;
     let rows = calculation_rows(&f, attached, r2, json!({})).await?;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].3, Decimal::from(1000), "only D's credit");
+    assert_eq!(rows[0].3, dec_int(1000), "only D's credit");
     assert_eq!(rows[0].9, 1);
     Ok(())
 }
@@ -759,7 +772,7 @@ async fn effective_date_source() -> anyhow::Result<()> {
     let rows = calculation_rows(&f, calculation, recipient, json!({})).await?;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].1, statement_date);
-    assert_eq!(rows[0].3, Decimal::from(9));
+    assert_eq!(rows[0].3, dec_int(9));
     let base = base_rows(&f, recipient).await?;
     assert_eq!(base.len(), 1);
     assert_eq!(base[0].1, today);
@@ -995,12 +1008,13 @@ async fn periods_match_range_and_cumulative() -> anyhow::Result<()> {
             assert_amounts_eq(&period.range.period, &base.range.period, &what);
             assert_amounts_eq(&period.range.close, &base.range.close, &what);
             assert_eq!(
-                period.range.period.details.version, base.range.period.details.version,
+                period.range.period.details().version,
+                base.range.period.details().version,
                 "{what} version vs base"
             );
 
             if start < day(2024, 1, 1) {
-                assert_eq!(period.range.close.settled(), Decimal::ZERO);
+                assert_eq!(period.range.close.settled(), dec("0"));
                 continue;
             }
             let cumulative = calc.find_cumulative(id, end).await?;
@@ -1009,7 +1023,8 @@ async fn periods_match_range_and_cumulative() -> anyhow::Result<()> {
             assert_amounts_eq(&period.range.open, &range.open, &what);
             assert_amounts_eq(&period.range.period, &range.period, &what);
             assert_eq!(
-                period.range.period.details.version, range.period.details.version,
+                period.range.period.details().version,
+                range.period.details().version,
                 "{what} version vs range"
             );
         }
@@ -1078,7 +1093,8 @@ fn assert_range_amounts_eq(actual: &BalanceRange, expected: &BalanceRange, what:
     assert_amounts_eq(&actual.period, &expected.period, &format!("{what} period"));
     assert_amounts_eq(&actual.close, &expected.close, &format!("{what} close"));
     assert_eq!(
-        actual.period.details.version, expected.period.details.version,
+        actual.period.details().version,
+        expected.period.details().version,
         "{what} version"
     );
 }
@@ -1120,24 +1136,28 @@ async fn cumulative_at_matches_base_and_own_reads() -> anyhow::Result<()> {
             let what = format!("{} at {d}", id.account_id);
             let at = cumulative.at(d).expect("requested date");
             assert_amounts_eq(at, base.at(d).unwrap(), &what);
-            assert_eq!(at.details.version, base.at(d).unwrap().details.version);
-            assert_eq!(at.details, single.at(d).unwrap().details, "{what} single");
+            assert_eq!(at.details().version, base.at(d).unwrap().details().version);
+            assert_eq!(
+                at.details(),
+                single.at(d).unwrap().details(),
+                "{what} single"
+            );
             match calc.find_cumulative(id, d).await {
                 Ok(own) => {
                     assert_amounts_eq(at, &own, &what);
-                    assert_eq!(at.details.version, own.details.version, "{what}");
+                    assert_eq!(at.details().version, own.details().version, "{what}");
                 }
                 Err(Fail::Rejected(CalculationBalanceRejection::NotFound(_))) => {
-                    assert_eq!(at.settled(), Decimal::ZERO, "{what}");
-                    assert_eq!(at.details.version, 0, "{what}");
+                    assert_eq!(at.settled(), dec("0"), "{what}");
+                    assert_eq!(at.details().version, 0, "{what}");
                 }
                 Err(e) => return Err(e.into()),
             }
         }
         for (from, until) in ranges {
             let what = format!("{} {from}..{until}", id.account_id);
-            let range = cumulative.range(from, until).expect("requested bounds");
-            assert_range_amounts_eq(&range, &base.range(from, until).unwrap(), &what);
+            let range = cumulative.range(from, until)?.expect("requested bounds");
+            assert_range_amounts_eq(&range, &base.range(from, until)?.unwrap(), &what);
             let own = calc.find_in_range(id, from, Some(until)).await?;
             assert_range_amounts_eq(&range, &own, &what);
         }
@@ -1192,10 +1212,10 @@ async fn calculation_periods_equals_cumulative_projection() -> anyhow::Result<()
         assert_eq!(series.periods.len(), periods.len());
         for (period, (start, end)) in series.periods.iter().zip(periods.bounds()) {
             assert_eq!((period.start, period.end), (start, end));
-            let projected = cumulative.range(start, end).expect("period bounds");
-            assert_eq!(period.range.open.details, projected.open.details);
-            assert_eq!(period.range.period.details, projected.period.details);
-            assert_eq!(period.range.close.details, projected.close.details);
+            let projected = cumulative.range(start, end)?.expect("period bounds");
+            assert_eq!(period.range.open.details(), projected.open.details());
+            assert_eq!(period.range.period.details(), projected.period.details());
+            assert_eq!(period.range.close.details(), projected.close.details());
         }
     }
     Ok(())
@@ -1274,7 +1294,7 @@ async fn from_now_matches_previous_behaviour() -> anyhow::Result<()> {
     wait_for_calculations(&f.cala).await?;
     let rows = calculation_rows(&f, global, r1, json!({})).await?;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].3, Decimal::from(10), "only B's credit");
+    assert_eq!(rows[0].3, dec_int(10), "only B's credit");
     assert_eq!(rows[0].9, 1, "all_time_version counts B's entry only");
 
     post(&f, Post::new(&template, f.sender, r2, 100, today)).await?;
@@ -1284,7 +1304,7 @@ async fn from_now_matches_previous_behaviour() -> anyhow::Result<()> {
     wait_for_calculations(&f.cala).await?;
     let rows = calculation_rows(&f, attached, r2, json!({})).await?;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].3, Decimal::from(1000), "only D's credit");
+    assert_eq!(rows[0].3, dec_int(1000), "only D's credit");
     assert_eq!(rows[0].9, 1);
     assert!(open_backfills(&f.pool, attached).await?.is_empty());
     Ok(())
@@ -1753,7 +1773,7 @@ fn posting_input(
     params.insert("journal_id", f.journal_id);
     params.insert("sender", sender);
     params.insert("recipient", recipient);
-    params.insert("amount", Decimal::from(amount));
+    params.insert("amount", dec_int(amount));
     params.insert("effective", effective);
     posting::PostingInput::new(TransactionId::new(), template, params)
 }

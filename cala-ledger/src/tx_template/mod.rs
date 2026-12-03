@@ -6,10 +6,10 @@ mod repo;
 
 pub mod error;
 
+use cala_money::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
 use es_entity::Ensured;
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -328,14 +328,17 @@ impl TxTemplates {
                         source: Box::new(source),
                     })?;
 
-            let units: Decimal =
-                entry
-                    .units
-                    .try_evaluate(ctx)
-                    .map_err(|source| PreparePostingRejection::Cel {
-                        posting,
-                        source: Box::new(source),
-                    })?;
+            // The one place trailing zeros are stripped: a CEL result
+            // becoming an entry's units. Balances keep the finest exponent
+            // ever added to them.
+            let units: SignedDecimal = entry
+                .units
+                .try_evaluate::<SignedDecimal>(ctx)
+                .map_err(|source| PreparePostingRejection::Cel {
+                    posting,
+                    source: Box::new(source),
+                })?
+                .normalize();
             let currency: Currency = entry.currency.try_evaluate(ctx).map_err(|source| {
                 PreparePostingRejection::Cel {
                     posting,
@@ -349,11 +352,14 @@ impl TxTemplates {
                 }
             })?;
 
-            let total = totals.entry((currency, layer)).or_insert(Decimal::ZERO);
-            match direction {
-                DebitOrCredit::Debit => *total -= units,
-                DebitOrCredit::Credit => *total += units,
-            };
+            let total = totals
+                .entry((currency, layer))
+                .or_insert(SignedDecimal::ZERO);
+            *total = match direction {
+                DebitOrCredit::Debit => total.checked_sub(units),
+                DebitOrCredit::Credit => total.checked_add(units),
+            }
+            .map_err(|source| PreparePostingRejection::AmountOutOfRange { posting, source })?;
             let description: Option<String> = match entry.description.as_ref() {
                 Some(description) => Some(description.try_evaluate(ctx).map_err(|source| {
                     PreparePostingRejection::Cel {
@@ -393,7 +399,7 @@ impl TxTemplates {
         }
 
         for ((c, l), v) in totals {
-            if v != Decimal::ZERO {
+            if !v.is_zero() {
                 return Err(PreparePostingRejection::unbalanced(c, l, v, posting));
             }
         }

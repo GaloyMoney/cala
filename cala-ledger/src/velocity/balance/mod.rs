@@ -53,6 +53,9 @@ impl VelocityBalances {
     /// read, no write. Before this, every posting paid a control probe
     /// unconditionally, and any posting against a controlled account paid the
     /// lock and read even when no limit's window applied.
+    // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
+    // cannot box it, so the rejection stays above clippy's size threshold.
+    #[allow(clippy::result_large_err)]
     pub(crate) async fn enforce_batch_in_op(
         &self,
         db: &mut impl es_entity::AtomicOperation,
@@ -190,6 +193,7 @@ impl VelocityBalances {
     /// `contexts` is keyed by transaction: within a batch the entries under one
     /// balance key can come from different postings, and a limit condition is
     /// evaluated against the posting that produced the entry.
+    #[allow(clippy::result_large_err)] // see `enforce_batch_in_op`
     fn new_snapshots_with_limit_enforcement<'a>(
         contexts: &mut HashMap<TransactionId, EvalContext>,
         time: DateTime<Utc>,
@@ -209,12 +213,12 @@ impl VelocityBalances {
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry)?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
-                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry),
+                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)?,
                 };
 
                 let ctx = contexts
@@ -240,9 +244,9 @@ mod tests {
     mod new_snapshots_with_limit_enforcement {
         use super::*;
 
+        use cala_money::SignedDecimal;
         use chrono::Utc;
         use es_entity::clock::Clock;
-        use rust_decimal::Decimal;
         use std::collections::HashMap;
 
         use cala_types::{balance::BalanceAmount, velocity::Window};
@@ -256,7 +260,7 @@ mod tests {
         };
 
         fn create_test_entry(
-            units: Decimal,
+            units: SignedDecimal,
             direction: DebitOrCredit,
             layer: Layer,
             currency: &str,
@@ -305,20 +309,20 @@ mod tests {
                 entry_id,
                 currency,
                 settled: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 pending: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 encumbrance: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
@@ -393,7 +397,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(50),
+                SignedDecimal::from(50),
                 DebitOrCredit::Credit,
                 Layer::Pending,
                 "USD",
@@ -435,7 +439,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -473,8 +477,8 @@ mod tests {
             let account = create_test_account_values(key.account_id);
             let mut contexts = contexts_for(&transaction, &account);
 
-            let initial_debit = Decimal::from(100);
-            let initial_credit = Decimal::from(25);
+            let initial_debit = SignedDecimal::from(100);
+            let initial_credit = SignedDecimal::from(25);
             let version = 3;
             let mut current_balance =
                 create_test_balance_snapshot(key.account_id, key.journal_id, key.currency, version);
@@ -485,14 +489,14 @@ mod tests {
             current_balances.insert(key.clone(), Some(current_balance));
 
             // First entry will create a latest balance
-            let entry1_debit = Decimal::from(50);
+            let entry1_debit = SignedDecimal::from(50);
             let mut entry1 =
                 create_test_entry(entry1_debit, DebitOrCredit::Debit, Layer::Settled, "USD");
             entry1.account_id = key.account_id;
             entry_tx(&mut entry1, &transaction);
 
             // Second entry should use the latest balance, not the current
-            let entry2_credit = Decimal::from(30);
+            let entry2_credit = SignedDecimal::from(30);
             let mut entry2 =
                 create_test_entry(entry2_credit, DebitOrCredit::Credit, Layer::Settled, "USD");
             entry2.account_id = key.account_id;
@@ -516,13 +520,13 @@ mod tests {
             assert_eq!(snapshots[0].version, version + 1);
             assert_eq!(
                 snapshots[0].settled.dr_balance,
-                initial_debit + entry1_debit
+                initial_debit.checked_add(entry1_debit).unwrap()
             );
 
             assert_eq!(snapshots[1].version, version + 2);
             assert_eq!(
                 snapshots[1].settled.cr_balance,
-                initial_credit + entry2_credit
+                initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
 
@@ -541,7 +545,7 @@ mod tests {
             let member_account_id = AccountId::new();
             assert_ne!(member_account_id, key.account_id);
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -578,7 +582,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -616,7 +620,7 @@ mod tests {
                     timestamp_source: None,
                     balance: vec![AccountBalanceLimit {
                         layer: Layer::Settled,
-                        amount: Decimal::from(100),
+                        amount: SignedDecimal::from(100),
                         enforcement_direction: DebitOrCredit::Debit,
                         start: Utc::now() - chrono::Duration::seconds(1), // Start 1 second ago to ensure it's active
                         end: None,
@@ -625,7 +629,7 @@ mod tests {
             };
 
             let mut entry = create_test_entry(
-                Decimal::from(500),
+                SignedDecimal::from(500),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",

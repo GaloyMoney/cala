@@ -1,9 +1,6 @@
-use rusty_money::{crypto, iso};
 use serde::{Deserialize, Serialize};
 
-use cel_interpreter::{
-    CelConversionRejection, CelResult, CelType, CelValue, ExternalParseError, ExternalTypeCoercion,
-};
+use cel_interpreter::{CelResult, CelType, CelValue, ExternalTypeCoercion};
 
 es_entity::entity_id! { AccountId }
 impl From<AccountId> for cel_interpreter::CelValue {
@@ -173,121 +170,14 @@ impl From<Layer> for CelValue {
     }
 }
 
-#[derive(Debug, Clone, Copy, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String")]
-#[serde(into = "&str")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub enum Currency {
-    Iso(&'static iso::Currency),
-    Crypto(&'static crypto::Currency),
-}
-
-impl Currency {
-    pub const BTC: Self = Self::Crypto(crypto::BTC);
-    pub const USD: Self = Self::Iso(iso::USD);
-
-    pub fn code(&self) -> &'static str {
-        match self {
-            Currency::Iso(c) => c.iso_alpha_code,
-            Currency::Crypto(c) => c.code,
-        }
-    }
-}
-
-impl std::fmt::Display for Currency {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.code())
-    }
-}
-
-impl From<Currency> for CelValue {
-    fn from(c: Currency) -> Self {
-        c.code().into()
-    }
-}
-
-impl std::hash::Hash for Currency {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.code().hash(state);
-    }
-}
-
-impl PartialEq for Currency {
-    fn eq(&self, other: &Self) -> bool {
-        self.code() == other.code()
-    }
-}
-
-impl Ord for Currency {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.code().cmp(other.code())
-    }
-}
-
-impl PartialOrd for Currency {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-#[derive(es_entity::errlanes::Rejection, Debug)]
-pub enum ParseCurrencyError {
-    #[rejection(code = "CALA_UNKNOWN_CURRENCY")]
-    #[error("CalaCoreTypeError - UnknownCurrency: {0}")]
-    UnknownCurrency(String),
-}
-
-impl std::str::FromStr for Currency {
-    type Err = ParseCurrencyError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match iso::find(s) {
-            Some(c) => Ok(Currency::Iso(c)),
-            _ => match crypto::find(s) {
-                Some(c) => Ok(Currency::Crypto(c)),
-                _ => Err(ParseCurrencyError::UnknownCurrency(s.to_string())),
-            },
-        }
-    }
-}
-
-impl TryFrom<String> for Currency {
-    type Error = ParseCurrencyError;
-
-    fn try_from(s: String) -> Result<Self, Self::Error> {
-        s.parse()
-    }
-}
-
-impl From<Currency> for &'static str {
-    fn from(c: Currency) -> Self {
-        c.code()
-    }
-}
-
-impl TryFrom<CelResult<'_>> for Currency {
-    type Error = CelConversionRejection;
-
-    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
-        match val {
-            CelValue::String(v) => v.as_ref().parse::<Currency>().map_err(|source| {
-                ExternalParseError {
-                    expression: format!("{expr:?}"),
-                    type_name: "currency",
-                    source: Box::new(source),
-                }
-                .into()
-            }),
-            v => {
-                Err(ExternalTypeCoercion(format!("{expr:?}"), CelType::from(&v), "Currency").into())
-            }
-        }
-    }
-}
+/// A currency code. Any well-formed code (3 to 8 ASCII uppercase letters or
+/// digits) is accepted. The CEL conversions live in `cel-interpreter`.
+pub type Currency = cala_money::CurrencyCode;
 
 #[cfg(test)]
 mod tests {
-    use super::{Currency, DebitOrCredit, Layer, ParseCurrencyError};
+    use super::{Currency, DebitOrCredit, Layer};
+    use cala_money::ParseMoneyRejection;
     use cel_interpreter::{
         CelContext, CelConversionRejection, CelExecutionError, CelExpression, ExternalParseError,
     };
@@ -331,7 +221,9 @@ mod tests {
     #[test]
     fn external_targets_share_conversion_contract_and_preserve_sources() {
         let context = CelContext::new();
-        let expression: CelExpression = "'INVALID'".parse().unwrap();
+        // Any well-formed code is a currency now, so the invalid input is a
+        // malformed one.
+        let expression: CelExpression = "'invalid'".parse().unwrap();
         let currency: Result<Currency, CelConversionRejection> = expression.try_evaluate(&context);
         let error = currency.unwrap_err();
         assert_eq!(<&str>::from(error.code()), "CEL_EXTERNAL_PARSE_ERROR");
@@ -341,7 +233,7 @@ mod tests {
             .unwrap()
             .source()
             .unwrap()
-            .is::<ParseCurrencyError>());
+            .is::<ParseMoneyRejection>());
         assert!(matches!(
             &error,
             CelConversionRejection::ExternalParse(ExternalParseError {
@@ -350,8 +242,8 @@ mod tests {
             })
         ));
         let direct = Currency::try_from(cel_interpreter::CelResult {
-            expr: "'INVALID'",
-            val: cel_interpreter::CelValue::from("INVALID"),
+            expr: "'invalid'",
+            val: cel_interpreter::CelValue::from("invalid"),
         })
         .unwrap_err();
         assert_eq!(error.to_string(), direct.to_string());

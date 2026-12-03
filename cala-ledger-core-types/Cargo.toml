@@ -9,9 +9,10 @@ license = "Apache-2.0"
 [features]
 
 fail-on-warnings = []
-json-schema = ["es-entity/json-schema", "dep:schemars", "cel-interpreter/json-schema"]
+json-schema = ["es-entity/json-schema", "dep:schemars", "cel-interpreter/json-schema", "cala-money/json-schema"]
 
 [dependencies]
+cala-money = { workspace = true, features = ["serde", "sqlx"] }
 cel-interpreter = { workspace = true }
 es-entity = { workspace = true }
 
@@ -22,5 +23,3 @@ strum = { workspace = true }
 sqlx = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
-rust_decimal = { workspace = true }
-rusty-money = { workspace = true }

@@ -125,7 +125,7 @@ pub enum ParamValueRejection {
     InvalidDecimal {
         input: String,
         #[source]
-        source: rust_decimal::Error,
+        source: cala_money::ParseMoneyRejection,
     },
     #[rejection(code = "PARAM_INVALID_DATE")]
     #[error("Could not parse {} as Date: {}", input, source)]

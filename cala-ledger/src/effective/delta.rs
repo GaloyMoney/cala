@@ -6,8 +6,8 @@
 //! affected rows in a single set-based statement (each table's
 //! `apply_deltas_in_op`).
 
+use cala_money::{MoneyRejection, SignedDecimal};
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
 
 use std::{collections::HashMap, hash::Hash};
 
@@ -26,8 +26,8 @@ type EntryPosition = (usize, u32);
 /// Summed amounts and last entry of one layer within a [`DateDelta`].
 #[derive(Debug, Clone)]
 pub(crate) struct LayerDelta {
-    pub dr_balance: Decimal,
-    pub cr_balance: Decimal,
+    pub dr_balance: SignedDecimal,
+    pub cr_balance: SignedDecimal,
     /// Last entry of this layer; the nil UUID when no entry touched it.
     pub entry_id: EntryId,
     last_position: Option<EntryPosition>,
@@ -36,22 +36,23 @@ pub(crate) struct LayerDelta {
 impl LayerDelta {
     fn new() -> Self {
         Self {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::ZERO,
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::ZERO,
             entry_id: EntryId::from(UNASSIGNED_ENTRY_ID),
             last_position: None,
         }
     }
 
-    fn push(&mut self, position: EntryPosition, entry: &EntryValues) {
+    fn push(&mut self, position: EntryPosition, entry: &EntryValues) -> Result<(), MoneyRejection> {
         match entry.direction {
-            DebitOrCredit::Debit => self.dr_balance += entry.units,
-            DebitOrCredit::Credit => self.cr_balance += entry.units,
+            DebitOrCredit::Debit => self.dr_balance = self.dr_balance.checked_add(entry.units)?,
+            DebitOrCredit::Credit => self.cr_balance = self.cr_balance.checked_add(entry.units)?,
         }
         if self.last_position.is_none_or(|last| position >= last) {
             self.last_position = Some(position);
             self.entry_id = entry.id;
         }
+        Ok(())
     }
 }
 
@@ -95,14 +96,15 @@ impl<K> Default for DeltaAccumulator<K> {
 impl DeltaAccumulator<()> {
     /// Fold `entry`, belonging to the `tx_index`-th transaction of the batch
     /// and dated `effective`, into the delta of `account_id` (the entry's own
-    /// account or one of its ancestor sets).
+    /// account or one of its ancestor sets). Fails when a layer total does
+    /// not fit; the accumulator must then be discarded.
     pub fn push(
         &mut self,
         account_id: AccountId,
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) {
+    ) -> Result<(), MoneyRejection> {
         self.push_keyed((), account_id, effective, tx_index, entry)
     }
 }
@@ -120,7 +122,7 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) {
+    ) -> Result<(), MoneyRejection> {
         let position = (tx_index, entry.sequence);
         let delta = self
             .deltas
@@ -137,16 +139,17 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
                 pending: LayerDelta::new(),
                 encumbrance: LayerDelta::new(),
             });
+        match entry.layer {
+            Layer::Settled => delta.settled.push(position, entry)?,
+            Layer::Pending => delta.pending.push(position, entry)?,
+            Layer::Encumbrance => delta.encumbrance.push(position, entry)?,
+        }
         delta.entries += 1;
         if position >= delta.last_position {
             delta.last_position = position;
             delta.last_entry_id = entry.id;
         }
-        match entry.layer {
-            Layer::Settled => delta.settled.push(position, entry),
-            Layer::Pending => delta.pending.push(position, entry),
-            Layer::Encumbrance => delta.encumbrance.push(position, entry),
-        }
+        Ok(())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -160,8 +163,6 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
 
 #[cfg(test)]
 mod tests {
-    use rust_decimal::Decimal;
-
     use super::*;
 
     fn entry(account_id: AccountId, sequence: u32, units: i64) -> EntryValues {
@@ -176,7 +177,7 @@ mod tests {
             layer: Layer::Settled,
             currency: "USD".parse().unwrap(),
             direction: DebitOrCredit::Credit,
-            units: Decimal::from(units),
+            units: SignedDecimal::from(units),
             description: None,
             metadata: None,
         }
@@ -187,19 +188,25 @@ mod tests {
         let account_id = AccountId::new();
         let date = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
         let mut deltas = DeltaAccumulator::<&str>::new();
-        deltas.push_keyed("a", account_id, date, 0, &entry(account_id, 1, 10));
-        deltas.push_keyed("b", account_id, date, 0, &entry(account_id, 2, 5));
-        deltas.push_keyed("a", account_id, date, 0, &entry(account_id, 3, 7));
+        deltas
+            .push_keyed("a", account_id, date, 0, &entry(account_id, 1, 10))
+            .unwrap();
+        deltas
+            .push_keyed("b", account_id, date, 0, &entry(account_id, 2, 5))
+            .unwrap();
+        deltas
+            .push_keyed("a", account_id, date, 0, &entry(account_id, 3, 7))
+            .unwrap();
 
         let mut deltas = deltas.into_deltas();
         deltas.sort_by_key(|d| d.series);
         assert_eq!(deltas.len(), 2);
         assert_eq!(deltas[0].series, "a");
         assert_eq!(deltas[0].entries, 2);
-        assert_eq!(deltas[0].settled.cr_balance, Decimal::from(17));
+        assert_eq!(deltas[0].settled.cr_balance, SignedDecimal::from(17));
         assert_eq!(deltas[1].series, "b");
         assert_eq!(deltas[1].entries, 1);
-        assert_eq!(deltas[1].settled.cr_balance, Decimal::from(5));
+        assert_eq!(deltas[1].settled.cr_balance, SignedDecimal::from(5));
     }
 
     #[test]
@@ -209,13 +216,13 @@ mod tests {
         let first = entry(account_id, 1, 10);
         let second = entry(account_id, 2, 5);
         let mut deltas = DeltaAccumulator::new();
-        deltas.push(account_id, date, 0, &first);
-        deltas.push(account_id, date, 0, &second);
+        deltas.push(account_id, date, 0, &first).unwrap();
+        deltas.push(account_id, date, 0, &second).unwrap();
 
         let deltas = deltas.into_deltas();
         assert_eq!(deltas.len(), 1);
         assert_eq!(deltas[0].entries, 2);
-        assert_eq!(deltas[0].settled.cr_balance, Decimal::from(15));
+        assert_eq!(deltas[0].settled.cr_balance, SignedDecimal::from(15));
         assert_eq!(deltas[0].last_entry_id, second.id);
     }
 }

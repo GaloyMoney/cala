@@ -14,8 +14,9 @@ use creusot_std::macros::trusted;
 /// variant per row, with its code and minor exponent.
 macro_rules! currency_codes {
     ($($variant:ident, $code:literal, $exponent:literal;)+) => {
-        /// A currency code: one of the ISO 4217 and crypto codes `rusty-money`
-        /// 0.5.1 knows, which is what cala accepted before `cala-money`.
+        /// A currency code: one of the ISO 4217 and crypto codes in
+        /// `currency_table.rs`, which is what cala accepted before
+        /// `cala-money`.
         ///
         /// The only way to build a code from text is the fallible parser
         /// ([`FromStr`](core::str::FromStr), `TryFrom<&str>`). Matching is
@@ -305,26 +306,6 @@ mod tests {
         for (code, exponent, text, expected) in defined {
             assert_eq!(code.as_str(), text);
             assert_eq!(exponent, expected, "{text}");
-        }
-    }
-
-    /// Temporary: the table is a faithful copy of `rusty-money` 0.5.1. Every
-    /// code is found there (in `iso` first, as cala looked it up) with the
-    /// same exponent; the row count equals the two lists' lengths, counted
-    /// from its source (189 + 14). Removed with the `rusty-money`
-    /// dev-dependency.
-    #[test]
-    fn table_matches_rusty_money() {
-        for &code in CurrencyCode::ALL {
-            let exponent = match rusty_money::iso::find(code.as_str()) {
-                Some(currency) => currency.exponent,
-                None => {
-                    rusty_money::crypto::find(code.as_str())
-                        .unwrap_or_else(|| panic!("{code} is not in rusty-money"))
-                        .exponent
-                }
-            };
-            assert_eq!(exponent, u32::from(code.minor_exponent()), "{code}");
         }
     }
 }

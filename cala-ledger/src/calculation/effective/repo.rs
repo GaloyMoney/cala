@@ -1,6 +1,6 @@
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, Fault};
-use rust_decimal::Decimal;
 use sqlx::{FromRow, PgPool, Row};
 use std::collections::HashMap;
 
@@ -98,7 +98,7 @@ impl CalculationEffectiveRow {
 
     fn into_series(self) -> Result<(CalculationBalanceId, AccountBalance), Fault<lanes!(Fatal)>> {
         let balance = self.account_row.into_account_balance()?;
-        let details = &balance.details;
+        let details = balance.details();
         let id = CalculationBalanceId {
             journal_id: details.journal_id,
             calculation_id: self.calculation_id,
@@ -538,7 +538,7 @@ impl CalculationEffectiveBalanceRepo {
         let end_cursor = entities
             .last()
             .map(|(dimensions, balance)| CalculationSeriesCursor {
-                currency: balance.details.currency,
+                currency: balance.details().currency,
                 dimensions: dimensions.inner().clone(),
             });
 
@@ -655,15 +655,15 @@ impl CalculationEffectiveBalanceRepo {
 
         let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        let settled_dr: Vec<Decimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
-        let settled_cr: Vec<Decimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
+        let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
+        let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
         let settled_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.settled.entry_id).collect();
-        let pending_dr: Vec<Decimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
-        let pending_cr: Vec<Decimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
+        let pending_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
+        let pending_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
         let pending_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.pending.entry_id).collect();
-        let encumbrance_dr: Vec<Decimal> =
+        let encumbrance_dr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.dr_balance).collect();
-        let encumbrance_cr: Vec<Decimal> =
+        let encumbrance_cr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.cr_balance).collect();
         let encumbrance_entry_ids: Vec<EntryId> =
             deltas.iter().map(|d| d.encumbrance.entry_id).collect();
@@ -764,12 +764,12 @@ impl CalculationEffectiveBalanceRepo {
             &currencies[..] as &[&str],
             &dimensions[..],
             &effectives[..],
-            &settled_dr[..],
-            &settled_cr[..],
-            &pending_dr[..],
-            &pending_cr[..],
-            &encumbrance_dr[..],
-            &encumbrance_cr[..],
+            &settled_dr[..] as &[SignedDecimal],
+            &settled_cr[..] as &[SignedDecimal],
+            &pending_dr[..] as &[SignedDecimal],
+            &pending_cr[..] as &[SignedDecimal],
+            &encumbrance_dr[..] as &[SignedDecimal],
+            &encumbrance_cr[..] as &[SignedDecimal],
             &n[..],
             &last_entry_ids as &[EntryId],
             &settled_entry_ids as &[EntryId],
@@ -787,8 +787,8 @@ impl CalculationEffectiveBalanceRepo {
 
 #[cfg(test)]
 mod tests {
+    use cala_money::SignedDecimal;
     use chrono::{NaiveDate, Utc};
-    use rust_decimal::Decimal;
     use serde_json::json;
 
     use cala_types::{
@@ -899,7 +899,7 @@ mod tests {
             layer: Layer::Settled,
             currency: currency.parse().unwrap(),
             direction,
-            units: Decimal::from(units),
+            units: SignedDecimal::from(units),
             description: None,
             metadata: None,
         }
@@ -926,7 +926,7 @@ mod tests {
         ) -> anyhow::Result<()> {
             let mut deltas = DeltaAccumulator::<Key>::new();
             for (key, date, tx_index, entry) in batch {
-                deltas.push_keyed(key.clone(), self.account_id, *date, *tx_index, entry);
+                deltas.push_keyed(key.clone(), self.account_id, *date, *tx_index, entry)?;
             }
             let mut op = self.cala.begin_operation().await?;
             self.repo
@@ -942,7 +942,16 @@ mod tests {
             &self,
             dimensions: serde_json::Value,
             currency: &str,
-        ) -> anyhow::Result<Vec<(NaiveDate, Decimal, Decimal, i32, i32, uuid::Uuid)>> {
+        ) -> anyhow::Result<
+            Vec<(
+                NaiveDate,
+                SignedDecimal,
+                SignedDecimal,
+                i32,
+                i32,
+                uuid::Uuid,
+            )>,
+        > {
             Ok(sqlx::query_as(
                 "SELECT effective, settled_dr_balance, settled_cr_balance, version,
                         all_time_version, latest_entry_id
@@ -998,7 +1007,7 @@ mod tests {
     async fn apply_deltas_unit() -> anyhow::Result<()> {
         let f = fixture().await?;
         let e = write_history(&f).await?;
-        let d = Decimal::from;
+        let d = SignedDecimal::from;
 
         assert_eq!(
             f.rows(json!({}), "USD").await?,
@@ -1029,16 +1038,16 @@ mod tests {
         let f = fixture().await?;
         write_history(&f).await?;
         let reads = f.cala.calculations().effective();
-        let d = Decimal::from;
+        let d = SignedDecimal::from;
         let usd = f.id(json!({}), "USD");
 
         let on = reads.find_cumulative(&usd, day(10)).await?;
-        assert_eq!(on.details.settled.cr_balance, d(20));
-        assert_eq!(on.details.settled.dr_balance, d(4));
-        assert_eq!(on.details.version, 3);
+        assert_eq!(on.details().settled.cr_balance, d(20));
+        assert_eq!(on.details().settled.dr_balance, d(4));
+        assert_eq!(on.details().version, 3);
         let between = reads.find_cumulative(&usd, day(6)).await?;
-        assert_eq!(between.details.settled.dr_balance, d(4));
-        assert_eq!(between.details.settled.cr_balance, d(0));
+        assert_eq!(between.details().settled.dr_balance, d(4));
+        assert_eq!(between.details().settled.cr_balance, d(0));
         assert!(matches!(
             reads.find_cumulative(&usd, day(4)).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(
@@ -1047,12 +1056,12 @@ mod tests {
         ));
 
         let range = reads.find_in_range(&usd, day(6), Some(day(15))).await?;
-        assert_eq!(range.open.details.settled.dr_balance, d(4));
-        assert_eq!(range.open.details.settled.cr_balance, d(0));
-        assert_eq!(range.period.details.settled.dr_balance, d(0));
-        assert_eq!(range.period.details.settled.cr_balance, d(20));
-        assert_eq!(range.period.details.version, 4);
-        assert_eq!(range.close.details.settled.cr_balance, d(20));
+        assert_eq!(range.open.details().settled.dr_balance, d(4));
+        assert_eq!(range.open.details().settled.cr_balance, d(0));
+        assert_eq!(range.period.details().settled.dr_balance, d(0));
+        assert_eq!(range.period.details().settled.cr_balance, d(20));
+        assert_eq!(range.period.details().version, 4);
+        assert_eq!(range.close.details().settled.cr_balance, d(20));
         assert!(matches!(
             reads.find_in_range(&usd, day(1), Some(day(4))).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(_)))
@@ -1067,13 +1076,13 @@ mod tests {
         let ids = [usd.clone(), dim_a.clone(), wrong_dims.clone(), absent];
         let all = reads.find_all_cumulative(&ids, day(31)).await?;
         assert_eq!(all.len(), 2);
-        assert_eq!(all[&usd].details.settled.cr_balance, d(21));
-        assert_eq!(all[&dim_a].details.settled.cr_balance, d(7));
+        assert_eq!(all[&usd].details().settled.cr_balance, d(21));
+        assert_eq!(all[&dim_a].details().settled.cr_balance, d(7));
 
         let ranges = reads.find_all_in_range(&ids, day(1), Some(day(31))).await?;
         assert_eq!(ranges.len(), 2);
-        assert_eq!(ranges[&usd].period.details.settled.cr_balance, d(21));
-        assert_eq!(ranges[&usd].period.details.version, 6);
+        assert_eq!(ranges[&usd].period.details().settled.cr_balance, d(21));
+        assert_eq!(ranges[&usd].period.details().version, 6);
 
         let first = reads
             .list_cumulative_for_account(
@@ -1101,15 +1110,15 @@ mod tests {
             )
             .await?;
         assert!(!second.has_next_page());
-        let listed: Vec<(String, serde_json::Value, Decimal)> = first
+        let listed: Vec<(String, serde_json::Value, SignedDecimal)> = first
             .entities()
             .iter()
             .chain(second.entities().iter())
             .map(|(window, balance)| {
                 (
-                    balance.details.currency.code().to_string(),
+                    balance.details().currency.code().to_string(),
                     window.inner().clone(),
-                    balance.details.settled.cr_balance,
+                    balance.details().settled.cr_balance,
                 )
             })
             .collect();
