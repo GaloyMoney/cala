@@ -5,8 +5,8 @@
       "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
       "vc_from_parts": { "prover": "alt-ergo", "time": 0.008 },
-      "vc_new": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_new'0": { "prover": "alt-ergo", "time": 0.03 }
+      "vc_try_new": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_try_new'0": { "prover": "alt-ergo", "time": 0.03 }
     }
   }
 }

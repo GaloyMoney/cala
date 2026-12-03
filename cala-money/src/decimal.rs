@@ -140,7 +140,7 @@ impl Decimal {
         Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
         Err(_) => false,
     }))]
-    pub fn new(units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
+    pub fn try_new(units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
         if exponent > raw::MAX_DIGITS {
             Err(MoneyRejection::PrecisionTooFine)
         } else {
@@ -637,8 +637,8 @@ impl SignedDecimal {
         Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
         Err(_) => false,
     }))]
-    pub fn new(negative: bool, units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
-        match Decimal::new(units, exponent) {
+    pub fn try_new(negative: bool, units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
+        match Decimal::try_new(units, exponent) {
             Ok(magnitude) => Ok(Self::from_parts(negative, magnitude)),
             Err(e) => Err(e),
         }
@@ -1084,11 +1084,11 @@ mod tests {
     use super::*;
 
     fn s(units: u128, exponent: u8) -> Decimal {
-        Decimal::new(units, exponent).unwrap()
+        Decimal::try_new(units, exponent).unwrap()
     }
 
     fn ss(value: i128, exponent: u8) -> SignedDecimal {
-        SignedDecimal::new(value < 0, value.unsigned_abs(), exponent).unwrap()
+        SignedDecimal::try_new(value < 0, value.unsigned_abs(), exponent).unwrap()
     }
 
     fn parts(v: Decimal) -> (u128, u8) {
@@ -1104,11 +1104,11 @@ mod tests {
         assert_eq!(parts(s(15, 1)), (15, 1));
         assert_eq!(parts(s(1, 38)), (1, 38));
         assert!(matches!(
-            Decimal::new(1, 39),
+            Decimal::try_new(1, 39),
             Err(MoneyRejection::PrecisionTooFine)
         ));
         assert!(matches!(
-            SignedDecimal::new(true, 1, 39),
+            SignedDecimal::try_new(true, 1, 39),
             Err(MoneyRejection::PrecisionTooFine)
         ));
     }
@@ -1121,7 +1121,7 @@ mod tests {
         assert!(!s(1, 9).is_zero());
         assert!(SignedDecimal::ZERO.is_zero());
         // Zero is never negative.
-        let negative_zero = SignedDecimal::new(true, 0, 2).unwrap();
+        let negative_zero = SignedDecimal::try_new(true, 0, 2).unwrap();
         assert!(!negative_zero.is_negative());
         assert_eq!(negative_zero, SignedDecimal::ZERO);
     }
@@ -1296,8 +1296,8 @@ mod tests {
             signed_parts(ss(0, 0).checked_sub(ss(0, 2)).unwrap()),
             (false, 0, 2)
         );
-        let max = SignedDecimal::new(false, u128::MAX, 0).unwrap();
-        let min = SignedDecimal::new(true, u128::MAX, 0).unwrap();
+        let max = SignedDecimal::try_new(false, u128::MAX, 0).unwrap();
+        let min = SignedDecimal::try_new(true, u128::MAX, 0).unwrap();
         assert!(matches!(
             max.checked_add(ss(1, 0)),
             Err(MoneyRejection::Overflow)

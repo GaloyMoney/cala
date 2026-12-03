@@ -438,7 +438,7 @@ mod tests {
     use crate::currencies::{Btc, Usd};
 
     fn s(units: u128, exponent: u8) -> Decimal {
-        Decimal::new(units, exponent).unwrap()
+        Decimal::try_new(units, exponent).unwrap()
     }
 
     #[test]
@@ -491,7 +491,7 @@ mod tests {
         );
         let n = SignedDecimalAmount::<Usd>::try_new(
             CurrencyCode::USD,
-            SignedDecimal::new(true, 1505, 3).unwrap(),
+            SignedDecimal::try_new(true, 1505, 3).unwrap(),
         )
         .unwrap();
         let r = n.round_to::<0>(Rounding::AwayFromZero).unwrap();
@@ -511,14 +511,14 @@ mod tests {
         let signed = SignedDecimalAmount::from(b);
         assert_eq!(
             signed.into_decimal(),
-            SignedDecimal::new(false, 25, 2).unwrap()
+            SignedDecimal::try_new(false, 25, 2).unwrap()
         );
         let neg = SignedDecimalAmount::from(SignedAmount::<Usd>::new(true, 25));
         assert!(neg < signed);
         assert!(neg.checked_add(signed).unwrap().into_decimal().is_zero());
         assert_eq!(
             neg.checked_sub(signed).unwrap().into_decimal(),
-            SignedDecimal::new(true, 50, 2).unwrap()
+            SignedDecimal::try_new(true, 50, 2).unwrap()
         );
     }
 }

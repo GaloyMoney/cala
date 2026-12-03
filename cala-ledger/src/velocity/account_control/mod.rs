@@ -223,7 +223,7 @@ mod tests {
         let evaluated = evaluate(with_default.clone(), Params::new()).unwrap();
         assert_eq!(
             evaluated[0].limit.balance[0].amount,
-            SignedDecimal::new(false, 125, 2).unwrap()
+            SignedDecimal::try_new(false, 125, 2).unwrap()
         );
         with_default.params.as_mut().unwrap()[0].default = Some("'invalid'".parse().unwrap());
         assert!(matches!(

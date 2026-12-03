@@ -42,7 +42,7 @@ impl FromDecimalInput for Decimal {
         if negative && magnitude != 0 {
             return None;
         }
-        Decimal::new(magnitude, 0).ok()
+        Decimal::try_new(magnitude, 0).ok()
     }
 }
 
@@ -54,7 +54,7 @@ impl FromDecimalInput for SignedDecimal {
     }
 
     fn from_integer(negative: bool, magnitude: u128) -> Option<Self> {
-        SignedDecimal::new(negative, magnitude, 0).ok()
+        SignedDecimal::try_new(negative, magnitude, 0).ok()
     }
 }
 

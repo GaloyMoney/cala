@@ -116,7 +116,7 @@ impl FromStr for Decimal {
         if negative && units != 0 {
             return Err(ParseMoneyRejection::InvalidDecimal);
         }
-        Decimal::new(units, exponent).map_err(|_| ParseMoneyRejection::InvalidDecimal)
+        Decimal::try_new(units, exponent).map_err(|_| ParseMoneyRejection::InvalidDecimal)
     }
 }
 
@@ -126,7 +126,7 @@ impl FromStr for SignedDecimal {
     #[cfg_attr(creusot, trusted)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (negative, units, exponent) = parse_decimal(s.as_bytes())?;
-        SignedDecimal::new(negative, units, exponent)
+        SignedDecimal::try_new(negative, units, exponent)
             .map_err(|_| ParseMoneyRejection::InvalidDecimal)
     }
 }
@@ -142,15 +142,18 @@ mod tests {
 
     #[test]
     fn formats() {
-        assert_eq!(Decimal::new(150, 2).unwrap().to_string(), "1.50");
-        assert_eq!(Decimal::new(5, 3).unwrap().to_string(), "0.005");
-        assert_eq!(Decimal::new(0, 2).unwrap().to_string(), "0.00");
-        assert_eq!(Decimal::new(7, 0).unwrap().to_string(), "7");
+        assert_eq!(Decimal::try_new(150, 2).unwrap().to_string(), "1.50");
+        assert_eq!(Decimal::try_new(5, 3).unwrap().to_string(), "0.005");
+        assert_eq!(Decimal::try_new(0, 2).unwrap().to_string(), "0.00");
+        assert_eq!(Decimal::try_new(7, 0).unwrap().to_string(), "7");
         assert_eq!(
-            SignedDecimal::new(true, 150, 2).unwrap().to_string(),
+            SignedDecimal::try_new(true, 150, 2).unwrap().to_string(),
             "-1.50"
         );
-        assert_eq!(SignedDecimal::new(true, 0, 2).unwrap().to_string(), "0.00");
+        assert_eq!(
+            SignedDecimal::try_new(true, 0, 2).unwrap().to_string(),
+            "0.00"
+        );
     }
 
     #[test]

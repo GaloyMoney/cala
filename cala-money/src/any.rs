@@ -366,11 +366,17 @@ mod tests {
     use crate::currencies::{Btc, Usd};
 
     fn usd(units: u128, exponent: u8) -> AnyAmount {
-        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::USD)
+        AnyAmount::new(
+            Decimal::try_new(units, exponent).unwrap(),
+            CurrencyCode::USD,
+        )
     }
 
     fn btc(units: u128, exponent: u8) -> AnyAmount {
-        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::BTC)
+        AnyAmount::new(
+            Decimal::try_new(units, exponent).unwrap(),
+            CurrencyCode::BTC,
+        )
     }
 
     #[test]
@@ -426,7 +432,7 @@ mod tests {
         let total = signed
             .checked_add(AnySignedAmount::from(usd(2, 0)))
             .unwrap();
-        assert_eq!(total.value(), SignedDecimal::new(false, 50, 2).unwrap());
+        assert_eq!(total.value(), SignedDecimal::try_new(false, 50, 2).unwrap());
         assert!(matches!(
             signed.checked_sub(AnySignedAmount::from(btc(1, 0))),
             Err(MoneyRejection::CurrencyMismatch)

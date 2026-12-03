@@ -54,7 +54,7 @@ fn arb_value(u: &mut Unstructured, depth: u8) -> Option<CelValue> {
             let negative = bool::arbitrary(u).ok()?;
             let units = u128::arbitrary(u).ok()?;
             let exponent = u.int_in_range(0..=38u8).ok()?;
-            cala_ledger::money::SignedDecimal::new(negative, units, exponent)
+            cala_ledger::money::SignedDecimal::try_new(negative, units, exponent)
                 .unwrap_or(cala_ledger::money::SignedDecimal::ZERO)
                 .into()
         }

@@ -43,7 +43,7 @@ struct OracleTxn {
 }
 
 fn units(units: u128, exponent: u8) -> SignedDecimal {
-    SignedDecimal::new(false, units, exponent).expect("exponent at most 38")
+    SignedDecimal::try_new(false, units, exponent).expect("exponent at most 38")
 }
 
 fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
