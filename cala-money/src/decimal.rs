@@ -200,10 +200,12 @@ impl Decimal {
         self.exponent
     }
 
-    /// `self + other`, at the finer of the two exponents.
+    /// `self + other`, at the finer of the two exponents. `Overflow` exactly
+    /// when the aligned units add above 128 bits.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == self.value38() + other.value38()
-            && r.exponent_log() == self.max_exponent(other),
+            && r.exponent_log() == self.max_exponent(other)
+            && self.aligned_units(other) + other.aligned_units(self) <= u128::MAX@,
         Err(MoneyRejection::Overflow) =>
             self.aligned_units(other) + other.aligned_units(self) > u128::MAX@,
         Err(_) => false,
@@ -238,6 +240,9 @@ impl Decimal {
                     });
                     proof_assert!(a@ * pow10_spec(38 - exponent@) == self.value38());
                     proof_assert!(b@ * pow10_spec(38 - exponent@) == other.value38());
+                    proof_assert!(
+                        self.aligned_units(other) + other.aligned_units(self) == sum.units_log()
+                    );
                     Ok(sum)
                 }
                 None => Err(MoneyRejection::Overflow),
@@ -247,10 +252,13 @@ impl Decimal {
 
     /// `self - other`, at the finer of the two exponents. `Negative` exactly
     /// when `other > self`. `Overflow` when `self` is the coarser operand and
-    /// its units do not fit once widened to the finer exponent.
+    /// its units do not fit once widened to the finer exponent. On `Ok` both
+    /// operands fit at the finer exponent.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == self.value38() - other.value38()
-            && r.exponent_log() == self.max_exponent(other),
+            && r.exponent_log() == self.max_exponent(other)
+            && self.aligned_units(other) <= u128::MAX@
+            && other.aligned_units(self) <= u128::MAX@,
         Err(MoneyRejection::Negative) => other.value38() > self.value38(),
         Err(MoneyRejection::Overflow) => other.value38() <= self.value38()
             && self.aligned_units(other) > u128::MAX@,
@@ -293,6 +301,7 @@ impl Decimal {
                                 == self.units_log() * pow10_spec(38 - self.exponent_log())
                                     - b@ * pow10_spec(38 - self.exponent_log())
                         );
+                        proof_assert!(other.aligned_units(self) == b@);
                         Ok(Self {
                             units,
                             exponent: self.exponent,
@@ -324,6 +333,8 @@ impl Decimal {
                                 == a@ * pow10_spec(38 - other.exponent_log())
                                     - other.units_log() * pow10_spec(38 - other.exponent_log())
                         );
+                        proof_assert!(self.aligned_units(other) == a@);
+                        proof_assert!(other.aligned_units(self) == other.units_log());
                         Ok(Self {
                             units,
                             exponent: other.exponent,
@@ -754,10 +765,14 @@ impl SignedDecimal {
         Self::from_parts(!self.negative, self.magnitude)
     }
 
-    /// `self + other`, at the finer of the two exponents.
+    /// `self + other`, at the finer of the two exponents. `Overflow` exactly
+    /// when [`add_overflows`](SignedDecimal::add_overflows) holds.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == self.value38() + other.value38()
-            && r.exponent_log() == self.magnitude_log().max_exponent(other.magnitude_log()),
+            && r.exponent_log() == self.magnitude_log().max_exponent(other.magnitude_log())
+            && !SignedDecimal::add_overflows(
+                self.negative_log(), self.magnitude_log(),
+                other.negative_log(), other.magnitude_log()),
         Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
             self.negative_log(), self.magnitude_log(),
             other.negative_log(), other.magnitude_log()),
@@ -796,10 +811,15 @@ impl SignedDecimal {
         }
     }
 
-    /// `self - other`: the sum with the negation of `other`.
+    /// `self - other`: the sum with the negation of `other`. `Overflow`
+    /// exactly when that sum overflows.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == self.value38() - other.value38()
-            && r.exponent_log() == self.magnitude_log().max_exponent(other.magnitude_log()),
+            && r.exponent_log() == self.magnitude_log().max_exponent(other.magnitude_log())
+            && !SignedDecimal::add_overflows(
+                self.negative_log(), self.magnitude_log(),
+                !other.negative_log() && other.magnitude_log().units_log() != 0,
+                other.magnitude_log()),
         Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
             self.negative_log(), self.magnitude_log(),
             !other.negative_log() && other.magnitude_log().units_log() != 0,

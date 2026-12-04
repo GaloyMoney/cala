@@ -3,7 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_checked_add": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_checked_sub": { "prover": "alt-ergo", "time": 0.033 },
+      "vc_checked_sub": { "prover": "alt-ergo", "time": 0.042 },
       "vc_neg": { "prover": "alt-ergo", "time": 0.006 }
     }
   }
