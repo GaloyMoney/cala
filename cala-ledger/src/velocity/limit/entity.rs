@@ -60,7 +60,7 @@ pub struct NewVelocityLimit {
     pub(super) name: String,
     description: String,
     window: Vec<NewPartitionKey>,
-    condition: Option<String>,
+    condition: Option<CelExpression>,
     currency: Option<Currency>,
     params: Option<Vec<NewParamDefinition>>,
     limit: NewLimit,
@@ -80,7 +80,7 @@ impl NewVelocityLimit {
         params: Option<Vec<NewParamDefinition>>,
         limit: NewLimit,
     ) -> Result<Self, CelParseRejection> {
-        validate_optional_expression(&condition)?;
+        let condition = parse_optional_expression(condition)?;
         Ok(Self {
             id,
             name,
@@ -110,44 +110,23 @@ impl IntoEvents<VelocityLimitEvent> for NewVelocityLimit {
                     name: self.name,
                     description: self.description,
                     currency: self.currency,
-                    window: self
-                        .window
-                        .into_iter()
-                        .map(|input| PartitionKey {
-                            alias: input.alias,
-                            value: CelExpression::try_from(input.value).expect("already validated"),
-                        })
-                        .collect(),
-                    condition: self
-                        .condition
-                        .map(|expr| CelExpression::try_from(expr).expect("already validated")),
+                    window: self.window.into_iter().map(PartitionKey::from).collect(),
+                    condition: self.condition,
                     params: self
                         .params
                         .map(|params| params.into_iter().map(ParamDefinition::from).collect()),
                     limit: Limit {
-                        timestamp_source: limit
-                            .timestamp_source
-                            .map(CelExpression::try_from)
-                            .transpose()
-                            .expect("already validated"),
+                        timestamp_source: limit.timestamp_source,
                         balance: limit
                             .balance
                             .into_iter()
                             .map(|input| BalanceLimit {
                                 limit_type: input.limit_type,
-                                layer: CelExpression::try_from(input.layer)
-                                    .expect("already validated"),
-                                amount: CelExpression::try_from(input.amount)
-                                    .expect("already validated"),
-                                enforcement_direction: CelExpression::try_from(
-                                    input.enforcement_direction,
-                                )
-                                .expect("already validated"),
-                                start: CelExpression::try_from(input.start)
-                                    .expect("already validated"),
-                                end: input.end.map(|expr| {
-                                    CelExpression::try_from(expr).expect("already validated")
-                                }),
+                                layer: input.layer,
+                                amount: input.amount,
+                                enforcement_direction: input.enforcement_direction,
+                                start: input.start,
+                                end: input.end,
                             })
                             .collect(),
                     },
@@ -159,7 +138,7 @@ impl IntoEvents<VelocityLimitEvent> for NewVelocityLimit {
 
 #[derive(Clone, Debug)]
 pub struct NewLimit {
-    timestamp_source: Option<String>,
+    timestamp_source: Option<CelExpression>,
     balance: Vec<NewBalanceLimit>,
 }
 
@@ -170,7 +149,7 @@ impl NewLimit {
         #[builder(into)] timestamp_source: Option<String>,
         balance: Vec<NewBalanceLimit>,
     ) -> Result<Self, CelParseRejection> {
-        validate_optional_expression(&timestamp_source)?;
+        let timestamp_source = parse_optional_expression(timestamp_source)?;
         Ok(Self {
             timestamp_source,
             balance,
@@ -181,11 +160,11 @@ impl NewLimit {
 #[derive(Clone, Debug)]
 pub struct NewBalanceLimit {
     limit_type: BalanceLimitType,
-    layer: String,
-    amount: String,
-    enforcement_direction: String,
-    start: String,
-    end: Option<String>,
+    layer: CelExpression,
+    amount: CelExpression,
+    enforcement_direction: CelExpression,
+    start: CelExpression,
+    end: Option<CelExpression>,
 }
 
 #[bon::bon]
@@ -199,18 +178,13 @@ impl NewBalanceLimit {
         #[builder(into)] start: String,
         #[builder(into)] end: Option<String>,
     ) -> Result<Self, CelParseRejection> {
-        validate_expression(&layer)?;
-        validate_expression(&amount)?;
-        validate_expression(&enforcement_direction)?;
-        validate_expression(&start)?;
-        validate_optional_expression(&end)?;
         Ok(Self {
             limit_type,
-            layer,
-            amount,
-            enforcement_direction,
-            start,
-            end,
+            layer: parse_expression(layer)?,
+            amount: parse_expression(amount)?,
+            enforcement_direction: parse_expression(enforcement_direction)?,
+            start: parse_expression(start)?,
+            end: parse_optional_expression(end)?,
         })
     }
 }
@@ -225,15 +199,13 @@ impl<S: new_balance_limit_builder::State> NewBalanceLimitBuilder<S> {
 }
 
 #[instrument(name = "velocity_limit.validate_expression", skip(expr), fields(expression = %expr), err(level = tracing::Level::WARN))]
-fn validate_expression(expr: &str) -> Result<(), CelParseRejection> {
-    CelExpression::try_from(expr)?;
-    Ok(())
+fn parse_expression(expr: String) -> Result<CelExpression, CelParseRejection> {
+    CelExpression::try_from(expr)
 }
 
 #[instrument(name = "velocity_limit.validate_optional_expression", skip(expr), err(level = tracing::Level::WARN))]
-fn validate_optional_expression(expr: &Option<String>) -> Result<(), CelParseRejection> {
-    if let Some(expr) = expr {
-        CelExpression::try_from(expr.as_str())?;
-    }
-    Ok(())
+fn parse_optional_expression(
+    expr: Option<String>,
+) -> Result<Option<CelExpression>, CelParseRejection> {
+    expr.map(CelExpression::try_from).transpose()
 }

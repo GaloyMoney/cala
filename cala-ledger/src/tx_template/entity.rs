@@ -117,21 +117,22 @@ impl IntoEvents<TxTemplateEvent> for NewTxTemplate {
 
 #[derive(Clone, Debug)]
 pub struct NewTxTemplateEntry {
-    entry_type: String,
-    account_id: String,
-    layer: String,
-    direction: String,
-    units: String,
-    currency: String,
-    description: Option<String>,
-    metadata: Option<String>,
-    condition: Option<String>,
+    entry_type: CelExpression,
+    account_id: CelExpression,
+    layer: CelExpression,
+    direction: CelExpression,
+    units: CelExpression,
+    currency: CelExpression,
+    description: Option<CelExpression>,
+    metadata: Option<CelExpression>,
+    condition: Option<CelExpression>,
 }
 
 #[bon::bon]
 impl NewTxTemplateEntry {
     #[builder]
     #[allow(clippy::too_many_arguments)]
+    #[instrument(name = "tx_template_entry.validate", skip_all, err(level = tracing::Level::WARN))]
     pub fn new(
         #[builder(into)] entry_type: String,
         #[builder(into)] account_id: String,
@@ -143,55 +144,32 @@ impl NewTxTemplateEntry {
         #[builder(into)] metadata: Option<String>,
         #[builder(into)] condition: Option<String>,
     ) -> Result<Self, CelParseRejection> {
-        let entry = Self {
-            entry_type,
-            account_id,
-            layer,
-            direction,
-            units,
-            currency,
-            description,
-            metadata,
-            condition,
-        };
-        entry.validate()?;
-        Ok(entry)
-    }
-
-    #[instrument(name = "tx_template_entry.validate", skip(self), err(level = tracing::Level::WARN))]
-    fn validate(&self) -> Result<(), CelParseRejection> {
-        validate_expression(&self.entry_type)?;
-        validate_expression(&self.account_id)?;
-        validate_expression(&self.layer)?;
-        validate_expression(&self.direction)?;
-        validate_expression(&self.units)?;
-        validate_expression(&self.currency)?;
-        validate_optional_expression(&self.description)?;
-        validate_optional_expression(&self.metadata)?;
-        validate_optional_expression(&self.condition)
+        Ok(Self {
+            entry_type: parse_expression(entry_type)?,
+            account_id: parse_expression(account_id)?,
+            layer: parse_expression(layer)?,
+            direction: parse_expression(direction)?,
+            units: parse_expression(units)?,
+            currency: parse_expression(currency)?,
+            description: parse_optional_expression(description)?,
+            metadata: parse_optional_expression(metadata)?,
+            condition: parse_optional_expression(condition)?,
+        })
     }
 }
 
 impl From<NewTxTemplateEntry> for cala_types::tx_template::TxTemplateEntry {
     fn from(input: NewTxTemplateEntry) -> Self {
         cala_types::tx_template::TxTemplateEntry {
-            entry_type: CelExpression::try_from(input.entry_type)
-                .expect("always a valid entry type"),
-            account_id: CelExpression::try_from(input.account_id)
-                .expect("always a valid account id"),
-            layer: CelExpression::try_from(input.layer).expect("always a valid layer"),
-            direction: CelExpression::try_from(input.direction).expect("always a valid direction"),
-            units: CelExpression::try_from(input.units).expect("always a valid units"),
-            currency: CelExpression::try_from(input.currency).expect("always a valid currency"),
-            description: input
-                .description
-                .map(|d| CelExpression::try_from(d).expect("always a valid description")),
-            metadata: input
-                .metadata
-                .map(|m| CelExpression::try_from(m).expect("always a valid metadata")),
-            condition: input
-                .condition
-                .map(|c| CelExpression::try_from(c).expect("always a valid condition")),
+            entry_type: input.entry_type,
+            account_id: input.account_id,
+            layer: input.layer,
+            direction: input.direction,
+            units: input.units,
+            currency: input.currency,
+            description: input.description,
+            metadata: input.metadata,
+            condition: input.condition,
         }
     }
 }
@@ -199,17 +177,18 @@ impl From<NewTxTemplateEntry> for cala_types::tx_template::TxTemplateEntry {
 /// Contains the transaction-level details needed to create a `Transaction`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NewTxTemplateTransaction {
-    effective: String,
-    journal_id: String,
-    correlation_id: Option<String>,
-    external_id: Option<String>,
-    description: Option<String>,
-    metadata: Option<String>,
+    effective: CelExpression,
+    journal_id: CelExpression,
+    correlation_id: Option<CelExpression>,
+    external_id: Option<CelExpression>,
+    description: Option<CelExpression>,
+    metadata: Option<CelExpression>,
 }
 
 #[bon::bon]
 impl NewTxTemplateTransaction {
     #[builder]
+    #[instrument(name = "tx_template_transaction.validate", skip_all, err(level = tracing::Level::WARN))]
     pub fn new(
         #[builder(into)] effective: String,
         #[builder(into)] journal_id: String,
@@ -218,26 +197,14 @@ impl NewTxTemplateTransaction {
         #[builder(into)] description: Option<String>,
         #[builder(into)] metadata: Option<String>,
     ) -> Result<Self, CelParseRejection> {
-        let transaction = Self {
-            effective,
-            journal_id,
-            correlation_id,
-            external_id,
-            description,
-            metadata,
-        };
-        transaction.validate()?;
-        Ok(transaction)
-    }
-
-    #[instrument(name = "tx_template_transaction.validate", skip(self), err(level = tracing::Level::WARN))]
-    fn validate(&self) -> Result<(), CelParseRejection> {
-        validate_expression(&self.effective)?;
-        validate_expression(&self.journal_id)?;
-        validate_optional_expression(&self.correlation_id)?;
-        validate_optional_expression(&self.external_id)?;
-        validate_optional_expression(&self.description)?;
-        validate_optional_expression(&self.metadata)
+        Ok(Self {
+            effective: parse_expression(effective)?,
+            journal_id: parse_expression(journal_id)?,
+            correlation_id: parse_optional_expression(correlation_id)?,
+            external_id: parse_optional_expression(external_id)?,
+            description: parse_optional_expression(description)?,
+            metadata: parse_optional_expression(metadata)?,
+        })
     }
 }
 
@@ -253,32 +220,26 @@ impl From<NewTxTemplateTransaction> for cala_types::tx_template::TxTemplateTrans
         }: NewTxTemplateTransaction,
     ) -> Self {
         cala_types::tx_template::TxTemplateTransaction {
-            effective: CelExpression::try_from(effective).expect("always a valid effective date"),
-            journal_id: CelExpression::try_from(journal_id).expect("always a valid journal id"),
-            correlation_id: correlation_id
-                .map(|c| CelExpression::try_from(c).expect("always a valid correlation id")),
-            external_id: external_id
-                .map(|id| CelExpression::try_from(id).expect("always a valid external id")),
-            description: description
-                .map(|d| CelExpression::try_from(d).expect("always a valid description")),
-            metadata: metadata
-                .map(|m| CelExpression::try_from(m).expect("always a valid metadata")),
+            effective,
+            journal_id,
+            correlation_id,
+            external_id,
+            description,
+            metadata,
         }
     }
 }
 
 #[instrument(name = "tx_template.validate_expression", skip(expr), fields(expression = %expr), err(level = tracing::Level::WARN))]
-fn validate_expression(expr: &str) -> Result<(), CelParseRejection> {
-    CelExpression::try_from(expr)?;
-    Ok(())
+fn parse_expression(expr: String) -> Result<CelExpression, CelParseRejection> {
+    CelExpression::try_from(expr)
 }
 
 #[instrument(name = "tx_template.validate_optional_expression", skip(expr), err(level = tracing::Level::WARN))]
-fn validate_optional_expression(expr: &Option<String>) -> Result<(), CelParseRejection> {
-    if let Some(expr) = expr {
-        CelExpression::try_from(expr.as_str())?;
-    }
-    Ok(())
+fn parse_optional_expression(
+    expr: Option<String>,
+) -> Result<Option<CelExpression>, CelParseRejection> {
+    expr.map(CelExpression::try_from).transpose()
 }
 
 #[cfg(test)]

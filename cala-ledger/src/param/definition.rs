@@ -25,7 +25,7 @@ pub enum InvalidParamDefinition {
 pub struct NewParamDefinition {
     pub(crate) name: String,
     pub(crate) r#type: ParamDataType,
-    pub(crate) default: Option<String>,
+    pub(crate) default: Option<CelExpression>,
     pub(crate) description: Option<String>,
 }
 
@@ -39,8 +39,8 @@ impl NewParamDefinition {
         #[builder(into)] description: Option<String>,
     ) -> Result<Self, InvalidParamDefinition> {
         use es_entity::clock::Clock;
+        let default = default.map(CelExpression::try_from).transpose()?;
         if let Some(expr) = default.as_ref() {
-            let expr = CelExpression::try_from(expr.as_str())?;
             let value = expr.evaluate(&crate::cel_context::initialize(Clock::handle().clone()))?;
             r#type.coerce_value(value).map_err(|source| {
                 InvalidParamDefinition::DefaultTypeMismatch {
@@ -58,19 +58,16 @@ impl NewParamDefinition {
     }
 
     pub fn default_expr(&self) -> Option<CelExpression> {
-        self.default
-            .as_ref()
-            .map(|v| v.parse().expect("Couldn't create default_expr"))
+        self.default.clone()
     }
 }
 
 impl From<NewParamDefinition> for cala_types::tx_template::ParamDefinition {
     fn from(param: NewParamDefinition) -> Self {
-        let default = param.default_expr();
         cala_types::tx_template::ParamDefinition {
             name: param.name,
             r#type: param.r#type,
-            default,
+            default: param.default,
             description: param.description,
         }
     }
