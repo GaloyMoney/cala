@@ -145,6 +145,7 @@ mod dimension;
 mod ec_rollup;
 mod effective;
 mod eval_context;
+mod limit;
 mod param;
 
 pub mod account;

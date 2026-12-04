@@ -363,7 +363,7 @@ impl Balances {
                 &ec_mappings,
                 &ec_leaves,
             )
-            .classify::<crate::error::BalanceFoldOutOfRange>()?;
+            .map_err(SnapshotFoldError::into_fault)?;
             for snapshot in new_balances.iter() {
                 // Per pair the highest version lands last, so last-write-wins
                 // leaves the map at each pair's latest snapshot.

@@ -252,7 +252,7 @@ impl CalculationEffectiveBalances {
         HashMap<CalculationBalanceId, EffectiveBalanceSeries>,
         Fail<InvalidEffectivePeriods, lanes!(Transient, Fatal)>,
     > {
-        let probes = ids.len().saturating_mul(periods.len() + 1);
+        let probes = ids.len().saturating_mul(periods.len().saturating_add(1));
         if probes > MAX_EFFECTIVE_PERIODS_WORK {
             return Err(InvalidEffectivePeriods.into());
         }

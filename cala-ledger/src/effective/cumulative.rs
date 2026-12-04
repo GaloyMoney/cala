@@ -130,10 +130,13 @@ impl CumulativeBalances {
         };
         let close_version = close.all_time_version.unwrap_or(0);
         let range = match open.all_time_version {
+            // (default) `checked_sub`, as the stored range queries do: a
+            // close version below the open version is inconsistent stored
+            // data, a fatal fault.
             Some(open_version) => BalanceRange::try_new(
                 Some(open.balance.clone()),
                 close.balance.clone(),
-                close_version.saturating_sub(open_version),
+                crate::balance::stored_version_diff(open_version, close_version)?,
             ),
             None => BalanceRange::try_new(None, close.balance.clone(), close_version),
         }

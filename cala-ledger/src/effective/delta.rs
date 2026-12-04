@@ -144,7 +144,10 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
             Layer::Pending => delta.pending.push(position, entry)?,
             Layer::Encumbrance => delta.encumbrance.push(position, entry)?,
         }
-        delta.entries += 1;
+        delta.entries = delta
+            .entries
+            .checked_add(1)
+            .ok_or(MoneyRejection::Overflow)?;
         if position >= delta.last_position {
             delta.last_position = position;
             delta.last_entry_id = entry.id;

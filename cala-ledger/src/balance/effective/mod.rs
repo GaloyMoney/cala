@@ -250,7 +250,7 @@ impl EffectiveBalances {
         HashMap<BalanceId, EffectiveBalanceSeries>,
         Fail<InvalidEffectivePeriods, lanes!(Transient, Fatal)>,
     > {
-        let probes = ids.len().saturating_mul(periods.len() + 1);
+        let probes = ids.len().saturating_mul(periods.len().saturating_add(1));
         if probes > MAX_EFFECTIVE_PERIODS_WORK {
             return Err(InvalidEffectivePeriods.into());
         }
@@ -611,17 +611,17 @@ mod __fuzz {
 
     pub fn fuzz_recalculate(data: &[u8]) {
         let parts: Vec<&[u8]> = data.split(|&b| b == 0xFF).collect();
-        if parts.len() < 4 {
-            return;
-        }
-        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(parts[0]) else {
+        let [entries_part, snapshots_part, last_part, plan_part, ..] = parts.as_slice() else {
             return;
         };
-        let Ok(snapshots) = serde_json::from_slice::<Vec<DatedSnapshot>>(parts[1]) else {
+        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(entries_part) else {
             return;
         };
-        let last = serde_json::from_slice::<DatedSnapshot>(parts[2]).ok();
-        let Ok(plan) = serde_json::from_slice::<Vec<PlanOp>>(parts[3]) else {
+        let Ok(snapshots) = serde_json::from_slice::<Vec<DatedSnapshot>>(snapshots_part) else {
+            return;
+        };
+        let last = serde_json::from_slice::<DatedSnapshot>(last_part).ok();
+        let Ok(plan) = serde_json::from_slice::<Vec<PlanOp>>(plan_part) else {
             return;
         };
 

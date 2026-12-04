@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
 use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, Fault};
+use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -286,7 +286,7 @@ impl EffectiveBalanceRepo {
             ORDER BY c.currency ASC
             LIMIT $1"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(account_id)
         .bind(date)
@@ -367,7 +367,7 @@ impl EffectiveBalanceRepo {
         .bind(date)
         .bind(after_account_id)
         .bind(after_currency.as_deref())
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -442,7 +442,7 @@ impl EffectiveBalanceRepo {
         .bind(after_account_id)
         .bind(after_currency.as_deref())
         .bind(after_effective)
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -707,7 +707,7 @@ impl EffectiveBalanceRepo {
             UNION ALL
             SELECT * FROM last"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(account_id)
         .bind(from)
@@ -825,7 +825,7 @@ impl EffectiveBalanceRepo {
         .bind(until)
         .bind(after_account_id)
         .bind(after_currency.as_deref())
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -963,7 +963,10 @@ impl EffectiveBalanceRepo {
         .execute(op.as_executor())
         .await?;
 
-        let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
+        let n: Vec<i32> = deltas
+            .iter()
+            .map(|d| i32::try_from(d.entries).classify::<crate::error::IntegerOutOfColumnRange>())
+            .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
         let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();

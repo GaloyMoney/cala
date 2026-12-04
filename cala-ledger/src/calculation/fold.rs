@@ -231,7 +231,7 @@ impl Calculations {
                                 .classify::<crate::error::BalanceFoldOutOfRange>()?,
                             Ok(None) => {}
                             Err(error) => {
-                                stats.evaluation_errors += 1;
+                                stats.evaluation_errors = stats.evaluation_errors.saturating_add(1);
                                 tracing::error!(
                                     calculation_id = %calculation.id,
                                     entry_id = %entry.id,
@@ -250,7 +250,7 @@ impl Calculations {
             return Ok(());
         }
         let deltas = deltas.into_deltas();
-        stats.deltas += deltas.len();
+        stats.deltas = stats.deltas.saturating_add(deltas.len());
         // `None` means the group had no transactions, so there are no deltas:
         // the same early return as `deltas.is_empty()` above.
         let Some(modified_at) = modified_at else {

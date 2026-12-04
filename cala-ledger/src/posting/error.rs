@@ -107,6 +107,11 @@ pub enum PreparePostingRejection {
         #[source]
         source: cala_money::MoneyRejection,
     },
+    /// The template yields more entries than an entry sequence (`u32`) can
+    /// number.
+    #[rejection(code = "CALA_POSTING_TOO_MANY_ENTRIES")]
+    #[error("Posting has too many entries")]
+    TooManyEntries { posting: PostingRef },
     #[error("{0}")]
     #[rejection(delegate, from)]
     TemplateNotFound(crate::tx_template::error::TxTemplateNotFound),
@@ -309,7 +314,8 @@ mod contract_tests {
             | PreparePostingRejection::AmountOutOfRange { posting, .. }
             | PreparePostingRejection::Cel { posting, .. }
             | PreparePostingRejection::Default { posting, .. }
-            | PreparePostingRejection::Param { posting, .. } => Some(posting),
+            | PreparePostingRejection::Param { posting, .. }
+            | PreparePostingRejection::TooManyEntries { posting } => Some(posting),
             PreparePostingRejection::TemplateNotFound(_)
             | PreparePostingRejection::TooManyBalances(_) => None,
         }
@@ -342,7 +348,8 @@ mod contract_tests {
                 | BatchPreparePostingRejection::AmountOutOfRange { posting, .. }
                 | BatchPreparePostingRejection::Cel { posting, .. }
                 | BatchPreparePostingRejection::Default { posting, .. }
-                | BatchPreparePostingRejection::Param { posting, .. } => Some(posting),
+                | BatchPreparePostingRejection::Param { posting, .. }
+                | BatchPreparePostingRejection::TooManyEntries { posting } => Some(posting),
                 BatchPreparePostingRejection::TemplateNotFound(_)
                 | BatchPreparePostingRejection::TooManyBalances(_) => None,
             },

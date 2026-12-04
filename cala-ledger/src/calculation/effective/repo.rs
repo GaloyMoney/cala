@@ -519,7 +519,7 @@ impl CalculationEffectiveBalanceRepo {
             ORDER BY c.currency ASC, c.dimensions::text ASC
             LIMIT $1"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(calculation_id)
         .bind(account_id)
@@ -653,7 +653,14 @@ impl CalculationEffectiveBalanceRepo {
         .execute(op.as_executor())
         .await?;
 
-        let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
+        let n: Vec<i32> = deltas
+            .iter()
+            .map(|d| {
+                es_entity::errlanes::ResultExt::classify::<crate::error::IntegerOutOfColumnRange>(
+                    i32::try_from(d.entries),
+                )
+            })
+            .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
         let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();

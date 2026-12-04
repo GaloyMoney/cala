@@ -369,7 +369,16 @@ impl Postings {
         // Both folds run before the first write: a total that does not fit
         // rejects the batch.
         let snapshots = Self::fold_balances(&hydrated, &entry_values, &read, &mappings, now)
-            .map_err(|source| ApplyPostingRejection::AmountOutOfRange { source })?;
+            .map_err(
+                |error| -> Fail<ApplyPostingRejection, lanes!(Transient, Fatal)> {
+                    match error {
+                        crate::balance::SnapshotFoldError::OutOfRange(source) => {
+                            Fail::Rejected(ApplyPostingRejection::AmountOutOfRange { source })
+                        }
+                        crate::balance::SnapshotFoldError::Fault(fatal) => fatal.into(),
+                    }
+                },
+            )?;
         let effective_deltas = self
             .effective_deltas(&hydrated, &entry_values, &read, &mappings)
             .map_err(|source| ApplyPostingRejection::AmountOutOfRange { source })?;
@@ -662,7 +671,7 @@ impl Postings {
         read: &PostingState,
         mappings: &AncestorMappings,
         now: DateTime<Utc>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Result<Vec<BalanceSnapshot>, crate::balance::SnapshotFoldError> {
         let mut journals: Vec<JournalId> =
             Self::dedup(transactions.iter().map(|tx| tx.values().journal_id));
         journals.sort_unstable();

@@ -1,6 +1,6 @@
 use super::error::EnforceVelocityRejection;
 use cel_interpreter::CelConversionRejection;
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod repo;
 
 use chrono::{DateTime, Utc};
@@ -124,7 +124,8 @@ impl VelocityBalances {
             created_at,
             current_balances,
             &entries_to_enforce,
-        )?;
+        )
+        .lift()?;
 
         self.repo.insert_new_snapshots(db, new_balances).await?;
 
@@ -199,8 +200,10 @@ impl VelocityBalances {
         time: DateTime<Utc>,
         mut current_balances: HashMap<VelocityBalanceKey, Option<BalanceSnapshot>>,
         entries_to_add: &'a HashMap<VelocityBalanceKey, Vec<(&AccountVelocityLimit, &EntryValues)>>,
-    ) -> Result<HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>, EnforceVelocityRejection>
-    {
+    ) -> Result<
+        HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>,
+        Fail<EnforceVelocityRejection, lanes!(Fatal)>,
+    > {
         let mut res = HashMap::new();
 
         for (key, entries) in entries_to_add.iter() {
@@ -213,12 +216,14 @@ impl VelocityBalances {
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)?
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
+                            .map_err(Self::fold_failure)?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
-                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)?,
+                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)
+                        .map_err(Self::fold_failure)?,
                 };
 
                 let ctx = contexts
@@ -234,6 +239,17 @@ impl VelocityBalances {
             res.insert(key, new_balances);
         }
         Ok(res)
+    }
+
+    fn fold_failure(
+        error: crate::balance::SnapshotFoldError,
+    ) -> Fail<EnforceVelocityRejection, lanes!(Fatal)> {
+        match error {
+            crate::balance::SnapshotFoldError::OutOfRange(source) => {
+                Fail::Rejected(EnforceVelocityRejection::from(source))
+            }
+            crate::balance::SnapshotFoldError::Fault(fatal) => fatal.into(),
+        }
     }
 }
 
@@ -665,7 +681,7 @@ mod tests {
             );
             assert!(matches!(
                 result,
-                Err(EnforceVelocityRejection::LimitExceeded(_))
+                Err(Fail::Rejected(EnforceVelocityRejection::LimitExceeded(_)))
             ));
         }
     }

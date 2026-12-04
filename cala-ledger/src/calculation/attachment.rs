@@ -84,6 +84,8 @@ impl AttachmentRepo {
             .into_iter()
             .map(|t| (t.account_id, t.backfill_complete))
             .unzip();
+        let activation_sequence = i64::try_from(activation_sequence)
+            .classify::<crate::error::IntegerOutOfColumnRange>()?;
 
         sqlx::query!(
             r#"
@@ -94,7 +96,7 @@ impl AttachmentRepo {
             "#,
             calculation_id as CalculationId,
             &account_ids as &[AccountId],
-            activation_sequence as i64,
+            activation_sequence,
             &complete,
         )
         .execute(op.as_executor())
@@ -116,6 +118,8 @@ impl AttachmentRepo {
         activation_sequence: u64,
         backfill_complete: bool,
     ) -> Result<Ensured<()>, CalaFault> {
+        let activation_sequence = i64::try_from(activation_sequence)
+            .classify::<crate::error::IntegerOutOfColumnRange>()?;
         let inserted = sqlx::query!(
             r#"
             INSERT INTO cala_calculation_attachments
@@ -125,7 +129,7 @@ impl AttachmentRepo {
             "#,
             calculation_id as CalculationId,
             account_id as AccountId,
-            activation_sequence as i64,
+            activation_sequence,
             backfill_complete,
         )
         .execute(op.as_executor())
@@ -168,7 +172,7 @@ impl AttachmentRepo {
             "#,
             calculation_id as CalculationId,
             after as Option<AccountId>,
-            (first + 1) as i64,
+            crate::limit::limit_plus_one(first),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -177,14 +181,17 @@ impl AttachmentRepo {
         let entities: Vec<_> = rows
             .into_iter()
             .take(first)
-            .map(|row| CalculationAttachment {
-                calculation_id: row.calculation_id,
-                account_id: row.account_id,
-                activation_sequence: row.activation_sequence as u64,
-                backfill_complete: row.backfill_complete,
-                created_at: row.created_at,
+            .map(|row| {
+                Ok(CalculationAttachment {
+                    calculation_id: row.calculation_id,
+                    account_id: row.account_id,
+                    activation_sequence: u64::try_from(row.activation_sequence)
+                        .classify::<crate::error::CouldNotDecodeStoredInteger>()?,
+                    backfill_complete: row.backfill_complete,
+                    created_at: row.created_at,
+                })
             })
-            .collect();
+            .collect::<Result<_, CalaFault>>()?;
         let end_cursor = entities.last().map(AttachmentByAccountIdCursor::from);
         Ok(es_entity::PaginatedQueryRet::new(
             entities,
@@ -234,6 +241,8 @@ impl AttachmentRepo {
         account_ids: &[AccountId],
         activation_sequence: u64,
     ) -> Result<(), CalaFault> {
+        let activation_sequence = i64::try_from(activation_sequence)
+            .classify::<crate::error::IntegerOutOfColumnRange>()?;
         sqlx::query!(
             r#"
             UPDATE cala_calculation_attachments
@@ -242,7 +251,7 @@ impl AttachmentRepo {
             "#,
             calculation_id as CalculationId,
             account_ids as &[AccountId],
-            activation_sequence as i64,
+            activation_sequence,
         )
         .execute(op.as_executor())
         .await?;
@@ -281,17 +290,18 @@ impl AttachmentRepo {
         )
         .fetch_all(op.as_executor())
         .await?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
-                (
+                Ok((
                     (row.calculation_id, row.account_id),
                     AttachmentCoverage {
-                        activation_sequence: row.activation_sequence as u64,
+                        activation_sequence: u64::try_from(row.activation_sequence)
+                            .classify::<crate::error::CouldNotDecodeStoredInteger>(
+                        )?,
                         backfill_complete: row.backfill_complete,
                     },
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 }

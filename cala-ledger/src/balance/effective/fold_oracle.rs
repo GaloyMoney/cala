@@ -10,6 +10,7 @@
 
 use cala_money::MoneyRejection;
 use chrono::{DateTime, NaiveDate, Utc};
+use es_entity::errlanes::{Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
 
 use std::cmp::Ordering;
@@ -152,26 +153,29 @@ impl<'a> EffectiveBalanceData<'a> {
         self,
         journal_id: JournalId,
     ) -> impl Iterator<Item = EffectiveBalanceSnapshot> + use<'a> {
-        self.updates
-            .into_iter()
-            .enumerate()
-            .map(move |(idx, update)| {
+        // A version that does not fit ends the series early; the oracle's
+        // callers compare whole series, so a short one fails the comparison.
+        self.updates.into_iter().scan(
+            self.latest_all_time_version,
+            move |all_time_version, update| {
+                *all_time_version = all_time_version.checked_add(1)?;
                 let (snapshot, effective) = update.snapshot();
-                EffectiveBalanceSnapshot {
+                Some(EffectiveBalanceSnapshot {
                     journal_id,
                     account_id: self.account_id,
                     currency: self.currency,
                     effective,
                     version: snapshot.version,
-                    all_time_version: idx as u64 + 1 + self.latest_all_time_version,
+                    all_time_version: *all_time_version,
                     created_at: snapshot.created_at,
                     modified_at: snapshot.modified_at,
                     entry_id: snapshot.entry_id,
                     settled: snapshot.settled(),
                     pending: snapshot.pending(),
                     encumbrance: snapshot.encumbrance(),
-                }
-            })
+                })
+            },
+        )
     }
 
     #[cfg(test)]
@@ -202,14 +206,13 @@ impl<'a> EffectiveBalanceData<'a> {
     pub fn re_calculate_snapshots(
         &mut self,
         rewritten_at: DateTime<Utc>,
-    ) -> Result<(), MoneyRejection> {
-        // Nothing to recompute when there are no updates and no prior
-        // snapshot to carry forward (the seeding path below indexes
-        // `self.updates[0]`, which would otherwise panic).
-        if self.updates.is_empty() {
-            return Ok(());
-        }
+    ) -> Result<(), crate::balance::SnapshotFoldError> {
         self.updates.sort();
+        // Nothing to recompute when there are no updates and no prior
+        // snapshot to carry forward.
+        let Some(earliest) = self.updates.first() else {
+            return Ok(());
+        };
         let (mut last_balance, mut last_effective) = match self.last_snapshot.take() {
             Some((snapshot_date, snapshot)) => (snapshot, snapshot_date),
             None => {
@@ -218,11 +221,11 @@ impl<'a> EffectiveBalanceData<'a> {
                 // every deleted row is strictly later than it, and the sort
                 // places same-date entries after same-date snapshots.
                 debug_assert!(
-                    matches!(self.updates[0], SnapshotOrEntry::Entry { .. }),
+                    matches!(earliest, SnapshotOrEntry::Entry { .. }),
                     "seeding without a prior snapshot requires the earliest \
                      update to be a batch entry, not a pre-existing row",
                 );
-                let (entry, effective, created_at) = self.updates[0].entry();
+                let (entry, effective, created_at) = earliest.entry();
                 (
                     Self::first_snapshot(created_at, self.account_id, entry),
                     effective,
@@ -271,7 +274,13 @@ impl<'a> EffectiveBalanceData<'a> {
                     values: stored,
                 } => {
                     last_effective = *effective;
-                    let diff_snapshot = diff_snapshot.as_mut().expect("diff must be initialized");
+                    // A rewritten row always follows the entry that seeded
+                    // the diff: the sort places entries before later rows.
+                    let Some(diff_snapshot) = diff_snapshot.as_mut() else {
+                        return Err(Fatal::new(FatalKind::Invariant)
+                            .with_context("rewritten effective row precedes every entry")
+                            .into());
+                    };
                     let mut diff = Row::of(diff_snapshot);
                     let mut row = Row::of(stored);
                     let values = &mut row;
