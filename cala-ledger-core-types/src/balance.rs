@@ -1,46 +1,28 @@
-use cala_ledger_kernel::Balance;
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::{AnySignedAmount, MoneyRejection};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::primitives::*;
 
-/// A balance at one version: its ids and stamps, and the six totals.
-///
-/// The totals live in a kernel `Balance`, so every value read from a snapshot
-/// is computed by proved code and cannot fail. Overflow surfaces only where a
-/// snapshot is built (`try_new`, deserialising) or changed (`try_apply`,
-/// `try_diff`).
-///
-/// The serialised form is the one the balance tables store and must not
-/// change: it goes through `BalanceSnapshotRepr`, which has the field layout
-/// of the earlier plain struct.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "BalanceSnapshotRepr", into = "BalanceSnapshotRepr")]
-pub struct BalanceSnapshot {
-    pub journal_id: JournalId,
-    pub account_id: AccountId,
-    pub currency: Currency,
-    pub version: u32,
-    pub created_at: DateTime<Utc>,
-    pub modified_at: DateTime<Utc>,
+pub use cala_ledger_kernel::{BalanceTotals, NetBalances};
+
+/// The entry that last changed something, and when.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stamp {
     pub entry_id: EntryId,
-    balance: Balance,
-    settled_stamp: LayerStamp,
-    pending_stamp: LayerStamp,
-    encumbrance_stamp: LayerStamp,
+    pub modified_at: DateTime<Utc>,
 }
 
-/// The last entry that changed one layer, and when.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct LayerStamp {
-    entry_id: EntryId,
-    modified_at: DateTime<Utc>,
-}
+impl Stamp {
+    pub fn new(entry_id: EntryId, modified_at: DateTime<Utc>) -> Self {
+        Self {
+            entry_id,
+            modified_at,
+        }
+    }
 
-impl LayerStamp {
     /// The more recently modified of two stamps; `self` wins a tie.
-    fn latest(self, other: Self) -> Self {
+    pub fn latest(self, other: Self) -> Self {
         if self.modified_at >= other.modified_at {
             self
         } else {
@@ -49,45 +31,81 @@ impl LayerStamp {
     }
 }
 
+/// The stamp of each layer of a balance.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerStamps {
+    pub settled: Stamp,
+    pub pending: Stamp,
+    pub encumbrance: Stamp,
+}
+
+impl LayerStamps {
+    /// Every layer stamped with `stamp`.
+    pub fn all(stamp: Stamp) -> Self {
+        Self {
+            settled: stamp,
+            pending: stamp,
+            encumbrance: stamp,
+        }
+    }
+
+    pub fn of(&self, layer: Layer) -> Stamp {
+        match layer {
+            Layer::Settled => self.settled,
+            Layer::Pending => self.pending,
+            Layer::Encumbrance => self.encumbrance,
+        }
+    }
+
+    fn set(&mut self, layer: Layer, stamp: Stamp) {
+        match layer {
+            Layer::Settled => self.settled = stamp,
+            Layer::Pending => self.pending = stamp,
+            Layer::Encumbrance => self.encumbrance = stamp,
+        }
+    }
+}
+
+/// A balance at one version: whose it is, its version and stamps, and its
+/// [`BalanceTotals`].
+///
+/// The snapshot holds no arithmetic of its own. Every value comes from
+/// [`BalanceSnapshot::totals`], whose operations are proved and whose
+/// invariant guarantees that reading cannot fail. Overflow surfaces only
+/// where totals are built or changed: `BalanceTotals::try_new`, `try_apply`,
+/// `try_add`, `try_diff`, and deserialising.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BalanceSnapshot {
+    journal_id: JournalId,
+    account_id: AccountId,
+    version: u32,
+    created_at: DateTime<Utc>,
+    last: Stamp,
+    totals: BalanceTotals,
+    layers: LayerStamps,
+}
+
 impl BalanceSnapshot {
-    /// Fails with `MoneyRejection::Overflow` when a value derived from the
-    /// totals would not fit.
-    // The scalar fields and the three layers are the snapshot itself; a
-    // struct to carry them would be a second public shape of the same data.
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
+    /// A snapshot of `totals`. `last` is the entry that produced this
+    /// version; `layers` the entry that last changed each layer.
+    pub fn new(
         journal_id: JournalId,
         account_id: AccountId,
-        currency: Currency,
         version: u32,
         created_at: DateTime<Utc>,
-        modified_at: DateTime<Utc>,
-        entry_id: EntryId,
-        settled: BalanceAmount,
-        pending: BalanceAmount,
-        encumbrance: BalanceAmount,
-    ) -> Result<Self, MoneyRejection> {
-        let balance = Balance::try_new(
-            settled.dr_balance,
-            settled.cr_balance,
-            pending.dr_balance,
-            pending.cr_balance,
-            encumbrance.dr_balance,
-            encumbrance.cr_balance,
-        )?;
-        Ok(Self {
+        last: Stamp,
+        totals: BalanceTotals,
+        layers: LayerStamps,
+    ) -> Self {
+        Self {
             journal_id,
             account_id,
-            currency,
             version,
             created_at,
-            modified_at,
-            entry_id,
-            balance,
-            settled_stamp: settled.stamp(),
-            pending_stamp: pending.stamp(),
-            encumbrance_stamp: encumbrance.stamp(),
-        })
+            last,
+            totals,
+            layers,
+        }
     }
 
     /// A snapshot at version 0 with every total zero, each layer and the
@@ -99,235 +117,230 @@ impl BalanceSnapshot {
         entry_id: EntryId,
         time: DateTime<Utc>,
     ) -> Self {
-        let stamp = LayerStamp {
-            entry_id,
-            modified_at: time,
-        };
+        let stamp = Stamp::new(entry_id, time);
         Self {
             journal_id,
             account_id,
-            currency,
             version: 0,
             created_at: time,
-            modified_at: time,
-            entry_id,
-            balance: Balance::zero(),
-            settled_stamp: stamp,
-            pending_stamp: stamp,
-            encumbrance_stamp: stamp,
+            last: stamp,
+            totals: BalanceTotals::zero(currency),
+            layers: LayerStamps::all(stamp),
         }
     }
 
-    fn stamp(&self, layer: Layer) -> LayerStamp {
+    pub fn journal_id(&self) -> JournalId {
+        self.journal_id
+    }
+
+    pub fn account_id(&self) -> AccountId {
+        self.account_id
+    }
+
+    pub fn currency(&self) -> Currency {
+        self.totals.currency()
+    }
+
+    /// The number of entries applied.
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    /// When the last entry was applied.
+    pub fn modified_at(&self) -> DateTime<Utc> {
+        self.last.modified_at
+    }
+
+    /// The last entry applied.
+    pub fn entry_id(&self) -> EntryId {
+        self.last.entry_id
+    }
+
+    /// The debit and credit totals of each layer.
+    pub fn totals(&self) -> BalanceTotals {
+        self.totals
+    }
+
+    /// The entry that last changed `layer`, and when.
+    pub fn stamp(&self, layer: Layer) -> Stamp {
+        self.layers.of(layer)
+    }
+
+    /// The stamp of each layer.
+    pub fn stamps(&self) -> LayerStamps {
+        self.layers
+    }
+
+    /// The most recent stamp among `layer` and the layers below it: the stamp
+    /// of the cumulative totals and of the available balance of `layer`.
+    pub fn cumulative_stamp(&self, layer: Layer) -> Stamp {
         match layer {
-            Layer::Settled => self.settled_stamp,
-            Layer::Pending => self.pending_stamp,
-            Layer::Encumbrance => self.encumbrance_stamp,
-        }
-    }
-
-    fn layer(&self, layer: Layer) -> BalanceAmount {
-        let stamp = self.stamp(layer);
-        BalanceAmount {
-            dr_balance: self.balance.dr(layer),
-            cr_balance: self.balance.cr(layer),
-            entry_id: stamp.entry_id,
-            modified_at: stamp.modified_at,
-        }
-    }
-
-    pub fn settled(&self) -> BalanceAmount {
-        self.layer(Layer::Settled)
-    }
-
-    pub fn pending(&self) -> BalanceAmount {
-        self.layer(Layer::Pending)
-    }
-
-    pub fn encumbrance(&self) -> BalanceAmount {
-        self.layer(Layer::Encumbrance)
-    }
-
-    /// The debit and credit totals of `layer` and every layer below it. The
-    /// stamp is that of the most recently modified of those layers.
-    pub fn available(&self, layer: Layer) -> BalanceAmount {
-        let stamp = match layer {
-            Layer::Settled => self.settled_stamp,
-            Layer::Pending => self.settled_stamp.latest(self.pending_stamp),
+            Layer::Settled => self.layers.settled,
+            Layer::Pending => self.layers.settled.latest(self.layers.pending),
             Layer::Encumbrance => self
-                .settled_stamp
-                .latest(self.pending_stamp)
-                .latest(self.encumbrance_stamp),
-        };
-        BalanceAmount {
-            dr_balance: self.balance.cumulative_dr(layer),
-            cr_balance: self.balance.cumulative_cr(layer),
-            entry_id: stamp.entry_id,
-            modified_at: stamp.modified_at,
+                .layers
+                .settled
+                .latest(self.layers.pending)
+                .latest(self.layers.encumbrance),
         }
     }
 
-    /// The balance of `layer` alone, seen from `direction`.
-    pub fn net(&self, layer: Layer, direction: DebitOrCredit) -> SignedDecimal {
-        self.balance.net(layer, direction)
-    }
-
-    /// The balance of `layer` and every layer below it, seen from `direction`.
-    pub fn net_available(&self, layer: Layer, direction: DebitOrCredit) -> SignedDecimal {
-        self.balance.available(layer, direction)
-    }
-
-    /// Whether `net_available(layer, direction)` is greater than `limit`.
-    pub fn exceeds(&self, layer: Layer, direction: DebitOrCredit, limit: SignedDecimal) -> bool {
-        self.balance.exceeds(layer, direction, limit)
-    }
-
-    /// Adds `units` to the total named by `layer` and `direction` and stamps
-    /// that layer. The snapshot's own `version`, `modified_at` and `entry_id`
-    /// are left to the caller.
-    pub fn try_apply(
+    /// Applies one entry: adds `amount` to the total named by `layer` and
+    /// `direction`, stamps that layer and the snapshot with `entry_id` at
+    /// `time`, and advances the version by one.
+    ///
+    /// `CurrencyMismatch` when `amount` is in another currency. `Overflow`
+    /// when the totals would not fit, or the version counter is exhausted.
+    pub fn apply_entry(
         self,
         time: DateTime<Utc>,
         entry_id: EntryId,
         layer: Layer,
         direction: DebitOrCredit,
-        units: SignedDecimal,
+        amount: AnySignedAmount,
     ) -> Result<Self, MoneyRejection> {
-        let balance = self.balance.try_apply(layer, direction, units)?;
-        let stamp = LayerStamp {
-            entry_id,
-            modified_at: time,
-        };
-        let mut next = Self { balance, ..self };
-        match layer {
-            Layer::Settled => next.settled_stamp = stamp,
-            Layer::Pending => next.pending_stamp = stamp,
-            Layer::Encumbrance => next.encumbrance_stamp = stamp,
-        }
-        Ok(next)
+        let totals = self.totals.try_apply(layer, direction, amount)?;
+        let version = self
+            .version
+            .checked_add(1)
+            .ok_or(MoneyRejection::Overflow)?;
+        let stamp = Stamp::new(entry_id, time);
+        let mut layers = self.layers;
+        layers.set(layer, stamp);
+        Ok(Self {
+            version,
+            last: stamp,
+            totals,
+            layers,
+            ..self
+        })
     }
 
-    /// The totals of `self` minus those of `since`, keeping `self`'s ids and
-    /// stamps.
-    pub fn try_diff(self, since: &Self) -> Result<Self, MoneyRejection> {
-        let balance = self.balance.try_diff(&since.balance)?;
-        Ok(Self { balance, ..self })
+    /// The same snapshot holding `totals`.
+    pub fn with_totals(self, totals: BalanceTotals) -> Self {
+        Self { totals, ..self }
     }
-}
 
-/// The stored JSON layout of a `BalanceSnapshot`. Field names and order are
-/// the serialised form; do not change them.
-#[derive(Serialize, Deserialize)]
-struct BalanceSnapshotRepr {
-    journal_id: JournalId,
-    account_id: AccountId,
-    currency: Currency,
-    version: u32,
-    created_at: DateTime<Utc>,
-    modified_at: DateTime<Utc>,
-    entry_id: EntryId,
-    settled: BalanceAmount,
-    pending: BalanceAmount,
-    encumbrance: BalanceAmount,
-}
-
-impl TryFrom<BalanceSnapshotRepr> for BalanceSnapshot {
-    type Error = MoneyRejection;
-
-    fn try_from(repr: BalanceSnapshotRepr) -> Result<Self, Self::Error> {
-        Self::try_new(
-            repr.journal_id,
-            repr.account_id,
-            repr.currency,
-            repr.version,
-            repr.created_at,
-            repr.modified_at,
-            repr.entry_id,
-            repr.settled,
-            repr.pending,
-            repr.encumbrance,
-        )
+    /// The same snapshot at `version`.
+    pub fn with_version(self, version: u32) -> Self {
+        Self { version, ..self }
     }
 }
 
-impl From<BalanceSnapshot> for BalanceSnapshotRepr {
-    fn from(snapshot: BalanceSnapshot) -> Self {
-        Self {
-            journal_id: snapshot.journal_id,
-            account_id: snapshot.account_id,
-            currency: snapshot.currency,
-            version: snapshot.version,
-            created_at: snapshot.created_at,
-            modified_at: snapshot.modified_at,
-            entry_id: snapshot.entry_id,
-            settled: snapshot.settled(),
-            pending: snapshot.pending(),
-            encumbrance: snapshot.encumbrance(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BalanceAmount {
-    pub dr_balance: SignedDecimal,
-    pub cr_balance: SignedDecimal,
-    pub entry_id: EntryId,
-    pub modified_at: DateTime<Utc>,
-}
-
-impl BalanceAmount {
-    fn stamp(&self) -> LayerStamp {
-        LayerStamp {
-            entry_id: self.entry_id,
-            modified_at: self.modified_at,
-        }
-    }
-}
-
+/// A [`BalanceSnapshot`] as of the end of one effective date.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EffectiveBalanceSnapshot {
-    pub journal_id: JournalId,
-    pub account_id: AccountId,
-    pub currency: Currency,
     pub effective: NaiveDate,
-    pub version: u32,
+    /// Entries folded into the series since its first row.
     pub all_time_version: u32,
-    pub created_at: DateTime<Utc>,
-    pub modified_at: DateTime<Utc>,
-    pub entry_id: EntryId,
-    pub settled: BalanceAmount,
-    pub pending: BalanceAmount,
-    pub encumbrance: BalanceAmount,
+    pub snapshot: BalanceSnapshot,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cala_money::SignedDecimal;
 
-    // Written by the code before the snapshot held a kernel balance. The
-    // exponents differ between totals on purpose: none may be normalised.
-    const STORED: &str = r#"{"journal_id":"0b4f5a3e-6a35-4b5f-9b3a-6f0f6e8a1c01","account_id":"5d6e7f80-1a2b-4c3d-8e9f-a0b1c2d3e4f5","currency":"USD","version":7,"created_at":"2026-01-02T03:04:05Z","modified_at":"2026-01-03T04:05:06.123456Z","entry_id":"9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d","settled":{"dr_balance":"10.50","cr_balance":"3","entry_id":"11111111-2222-4333-8444-555555555555","modified_at":"2026-01-02T03:04:05Z"},"pending":{"dr_balance":"0","cr_balance":"-2.125","entry_id":"66666666-7777-4888-9999-aaaaaaaaaaaa","modified_at":"2026-01-03T04:05:06.123456Z"},"encumbrance":{"dr_balance":"1.000","cr_balance":"0","entry_id":"bbbbbbbb-cccc-4ddd-8eee-ffffffffffff","modified_at":"2026-01-01T00:00:00Z"}}"#;
+    fn amount(text: &str) -> AnySignedAmount {
+        AnySignedAmount::new(text.parse::<SignedDecimal>().unwrap(), Currency::USD)
+    }
+
+    fn snapshot() -> BalanceSnapshot {
+        let created: DateTime<Utc> = "2026-01-02T03:04:05Z".parse().unwrap();
+        let first = EntryId::new();
+        let second = EntryId::new();
+        BalanceSnapshot::zero(
+            JournalId::new(),
+            AccountId::new(),
+            Currency::USD,
+            first,
+            created,
+        )
+        .apply_entry(
+            created,
+            first,
+            Layer::Settled,
+            DebitOrCredit::Debit,
+            amount("10.50"),
+        )
+        .unwrap()
+        .apply_entry(
+            "2026-01-03T04:05:06.123456Z".parse().unwrap(),
+            second,
+            Layer::Pending,
+            DebitOrCredit::Credit,
+            amount("-2.125"),
+        )
+        .unwrap()
+    }
 
     #[test]
-    fn stored_json_round_trips_unchanged() {
-        let value: serde_json::Value = serde_json::from_str(STORED).unwrap();
-        let snapshot: BalanceSnapshot = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&snapshot).unwrap(), value);
-        assert_eq!(serde_json::to_string(&snapshot).unwrap(), STORED);
+    fn apply_entry_updates_totals_stamps_and_version() {
+        let snapshot = snapshot();
+        assert_eq!(snapshot.version(), 2);
+        assert_eq!(snapshot.currency(), Currency::USD);
+        assert_eq!(snapshot.totals().dr(Layer::Settled), amount("10.50"));
+        assert_eq!(snapshot.totals().cr(Layer::Pending), amount("-2.125"));
+        // The snapshot and the layer just changed carry the last entry.
+        assert_eq!(snapshot.stamp(Layer::Pending).entry_id, snapshot.entry_id());
+        assert_eq!(
+            snapshot.stamp(Layer::Pending).modified_at,
+            snapshot.modified_at()
+        );
+        // The other layers keep their own stamp.
+        assert_ne!(snapshot.stamp(Layer::Settled).entry_id, snapshot.entry_id());
+        assert_eq!(
+            snapshot.stamp(Layer::Settled).modified_at,
+            snapshot.created_at()
+        );
+        assert_eq!(
+            snapshot.cumulative_stamp(Layer::Settled),
+            snapshot.stamp(Layer::Settled)
+        );
+        assert_eq!(
+            snapshot.cumulative_stamp(Layer::Pending),
+            snapshot.stamp(Layer::Pending)
+        );
+    }
+
+    #[test]
+    fn apply_entry_rejects_another_currency() {
+        let other = AnySignedAmount::new(SignedDecimal::from(1), Currency::BTC);
+        assert!(matches!(
+            snapshot().apply_entry(
+                Utc::now(),
+                EntryId::new(),
+                Layer::Settled,
+                DebitOrCredit::Credit,
+                other
+            ),
+            Err(MoneyRejection::CurrencyMismatch)
+        ));
+    }
+
+    #[test]
+    fn stored_json_round_trips() {
+        let snapshot = snapshot();
+        let json = serde_json::to_value(&snapshot).unwrap();
+        // No total is normalised: each keeps the exponent it was stored with.
+        assert_eq!(json["totals"]["currency"], "USD");
+        assert_eq!(json["totals"]["settled_dr"], "10.50");
+        assert_eq!(json["totals"]["pending_cr"], "-2.125");
+        let back: BalanceSnapshot = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back, snapshot);
+        assert_eq!(serde_json::to_value(&back).unwrap(), json);
     }
 
     #[test]
     fn stored_json_that_does_not_fit_is_rejected() {
         let max = u128::MAX.to_string();
-        let value: serde_json::Value = serde_json::from_str(
-            &STORED
-                .replace(
-                    r#""dr_balance":"10.50""#,
-                    &format!(r#""dr_balance":"{max}""#),
-                )
-                .replace(r#""cr_balance":"3""#, &format!(r#""cr_balance":"-{max}""#)),
-        )
-        .unwrap();
-        assert!(serde_json::from_value::<BalanceSnapshot>(value).is_err());
+        let mut json = serde_json::to_value(snapshot()).unwrap();
+        json["totals"]["settled_dr"] = max.clone().into();
+        json["totals"]["settled_cr"] = format!("-{max}").into();
+        assert!(serde_json::from_value::<BalanceSnapshot>(json).is_err());
     }
 }

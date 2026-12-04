@@ -98,12 +98,12 @@ impl CalculationEffectiveRow {
 
     fn into_series(self) -> Result<(CalculationBalanceId, AccountBalance), Fault<lanes!(Fatal)>> {
         let balance = self.account_row.into_account_balance()?;
-        let details = &balance.details;
+        let (journal_id, account_id, currency) = balance.id();
         let id = CalculationBalanceId {
-            journal_id: details.journal_id,
+            journal_id,
             calculation_id: self.calculation_id,
-            account_id: details.account_id,
-            currency: details.currency,
+            account_id,
+            currency,
             dimensions: self.dimensions,
         };
         Ok((id, balance))
@@ -538,7 +538,7 @@ impl CalculationEffectiveBalanceRepo {
         let end_cursor = entities
             .last()
             .map(|(dimensions, balance)| CalculationSeriesCursor {
-                currency: balance.details.currency,
+                currency: balance.snapshot.currency(),
                 dimensions: dimensions.inner().clone(),
             });
 
@@ -593,7 +593,7 @@ impl CalculationEffectiveBalanceRepo {
 
         let calculation_ids: Vec<CalculationId> = deltas.iter().map(|d| d.series.0).collect();
         let account_ids: Vec<AccountId> = deltas.iter().map(|d| d.account_id).collect();
-        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency.code()).collect();
+        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().code()).collect();
         let dimensions: Vec<serde_json::Value> =
             deltas.iter().map(|d| d.series.1.inner().clone()).collect();
         let effectives: Vec<NaiveDate> = deltas.iter().map(|d| d.effective).collect();
@@ -655,18 +655,22 @@ impl CalculationEffectiveBalanceRepo {
 
         let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
-        let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
-        let settled_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.settled.entry_id).collect();
-        let pending_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
-        let pending_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
-        let pending_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.pending.entry_id).collect();
-        let encumbrance_dr: Vec<SignedDecimal> =
-            deltas.iter().map(|d| d.encumbrance.dr_balance).collect();
-        let encumbrance_cr: Vec<SignedDecimal> =
-            deltas.iter().map(|d| d.encumbrance.cr_balance).collect();
-        let encumbrance_entry_ids: Vec<EntryId> =
-            deltas.iter().map(|d| d.encumbrance.entry_id).collect();
+        use cala_types::primitives::Layer;
+        let dr = |layer: Layer| -> Vec<SignedDecimal> {
+            deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
+        };
+        let cr = |layer: Layer| -> Vec<SignedDecimal> {
+            deltas.iter().map(|d| d.totals.cr(layer).value()).collect()
+        };
+        let layer_entry_ids = |layer: Layer| -> Vec<EntryId> {
+            deltas.iter().map(|d| d.layer_entry_id(layer)).collect()
+        };
+        let (settled_dr, settled_cr) = (dr(Layer::Settled), cr(Layer::Settled));
+        let (pending_dr, pending_cr) = (dr(Layer::Pending), cr(Layer::Pending));
+        let (encumbrance_dr, encumbrance_cr) = (dr(Layer::Encumbrance), cr(Layer::Encumbrance));
+        let settled_entry_ids = layer_entry_ids(Layer::Settled);
+        let pending_entry_ids = layer_entry_ids(Layer::Pending);
+        let encumbrance_entry_ids = layer_entry_ids(Layer::Encumbrance);
 
         sqlx::query!(
             r#"
@@ -1042,12 +1046,12 @@ mod tests {
         let usd = f.id(json!({}), "USD");
 
         let on = reads.find_cumulative(&usd, day(10)).await?;
-        assert_eq!(on.details.settled().cr_balance, d(20));
-        assert_eq!(on.details.settled().dr_balance, d(4));
-        assert_eq!(on.details.version, 3);
+        assert_eq!(on.snapshot.totals().cr(Layer::Settled).value(), d(20));
+        assert_eq!(on.snapshot.totals().dr(Layer::Settled).value(), d(4));
+        assert_eq!(on.snapshot.version(), 3);
         let between = reads.find_cumulative(&usd, day(6)).await?;
-        assert_eq!(between.details.settled().dr_balance, d(4));
-        assert_eq!(between.details.settled().cr_balance, d(0));
+        assert_eq!(between.snapshot.totals().dr(Layer::Settled).value(), d(4));
+        assert_eq!(between.snapshot.totals().cr(Layer::Settled).value(), d(0));
         assert!(matches!(
             reads.find_cumulative(&usd, day(4)).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(
@@ -1056,12 +1060,27 @@ mod tests {
         ));
 
         let range = reads.find_in_range(&usd, day(6), Some(day(15))).await?;
-        assert_eq!(range.open.details.settled().dr_balance, d(4));
-        assert_eq!(range.open.details.settled().cr_balance, d(0));
-        assert_eq!(range.period.details.settled().dr_balance, d(0));
-        assert_eq!(range.period.details.settled().cr_balance, d(20));
-        assert_eq!(range.period.details.version, 4);
-        assert_eq!(range.close.details.settled().cr_balance, d(20));
+        assert_eq!(
+            range.open.snapshot.totals().dr(Layer::Settled).value(),
+            d(4)
+        );
+        assert_eq!(
+            range.open.snapshot.totals().cr(Layer::Settled).value(),
+            d(0)
+        );
+        assert_eq!(
+            range.period.snapshot.totals().dr(Layer::Settled).value(),
+            d(0)
+        );
+        assert_eq!(
+            range.period.snapshot.totals().cr(Layer::Settled).value(),
+            d(20)
+        );
+        assert_eq!(range.period.snapshot.version(), 4);
+        assert_eq!(
+            range.close.snapshot.totals().cr(Layer::Settled).value(),
+            d(20)
+        );
         assert!(matches!(
             reads.find_in_range(&usd, day(1), Some(day(4))).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(_)))
@@ -1076,13 +1095,27 @@ mod tests {
         let ids = [usd.clone(), dim_a.clone(), wrong_dims.clone(), absent];
         let all = reads.find_all_cumulative(&ids, day(31)).await?;
         assert_eq!(all.len(), 2);
-        assert_eq!(all[&usd].details.settled().cr_balance, d(21));
-        assert_eq!(all[&dim_a].details.settled().cr_balance, d(7));
+        assert_eq!(
+            all[&usd].snapshot.totals().cr(Layer::Settled).value(),
+            d(21)
+        );
+        assert_eq!(
+            all[&dim_a].snapshot.totals().cr(Layer::Settled).value(),
+            d(7)
+        );
 
         let ranges = reads.find_all_in_range(&ids, day(1), Some(day(31))).await?;
         assert_eq!(ranges.len(), 2);
-        assert_eq!(ranges[&usd].period.details.settled().cr_balance, d(21));
-        assert_eq!(ranges[&usd].period.details.version, 6);
+        assert_eq!(
+            ranges[&usd]
+                .period
+                .snapshot
+                .totals()
+                .cr(Layer::Settled)
+                .value(),
+            d(21)
+        );
+        assert_eq!(ranges[&usd].period.snapshot.version(), 6);
 
         let first = reads
             .list_cumulative_for_account(
@@ -1116,9 +1149,9 @@ mod tests {
             .chain(second.entities().iter())
             .map(|(window, balance)| {
                 (
-                    balance.details.currency.code().to_string(),
+                    balance.snapshot.currency().code().to_string(),
                     window.inner().clone(),
-                    balance.details.settled().cr_balance,
+                    balance.snapshot.totals().cr(Layer::Settled).value(),
                 )
             })
             .collect();

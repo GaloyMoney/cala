@@ -314,11 +314,11 @@ impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
     fn try_from(snapshots: &[BalanceSnapshot]) -> Result<Self, Self::Error> {
         let mut out = Self::default();
         for balance in snapshots {
-            out.journal_ids.push(balance.journal_id);
-            out.account_ids.push(balance.account_id);
-            out.currencies.push(balance.currency.code().to_owned());
-            out.versions.push(balance.version as i32);
-            out.entry_ids.push(balance.entry_id);
+            out.journal_ids.push(balance.journal_id());
+            out.account_ids.push(balance.account_id());
+            out.currencies.push(balance.currency().code().to_owned());
+            out.versions.push(balance.version() as i32);
+            out.entry_ids.push(balance.entry_id());
             out.values.push(serde_json::to_value(balance)?);
         }
         Ok(out)
@@ -814,7 +814,7 @@ impl PostingRepo {
     ) -> HashMap<(JournalId, AccountId, Currency), BalanceSnapshot> {
         snapshots
             .into_iter()
-            .map(|s| ((s.journal_id, s.account_id, s.currency), s))
+            .map(|s| ((s.journal_id(), s.account_id(), s.currency()), s))
             .collect()
     }
 

@@ -249,7 +249,10 @@ mod tests {
         use es_entity::clock::Clock;
         use std::collections::HashMap;
 
-        use cala_types::{balance::BalanceAmount, velocity::Window};
+        use cala_types::{
+            balance::{BalanceTotals, LayerStamps, Stamp},
+            velocity::Window,
+        };
 
         use crate::{
             primitives::{
@@ -321,25 +324,26 @@ mod tests {
         ) -> BalanceSnapshot {
             let time = Utc::now();
             let entry_id = EntryId::new();
-            let amount = |dr_balance, cr_balance| BalanceAmount {
-                dr_balance,
-                cr_balance,
-                entry_id,
-                modified_at: time,
-            };
-            BalanceSnapshot::try_new(
+            let stamp = Stamp::new(entry_id, time);
+            let totals = BalanceTotals::try_new(
+                currency,
+                settled_dr,
+                settled_cr,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+            .unwrap();
+            BalanceSnapshot::new(
                 journal_id,
                 account_id,
-                currency,
                 version,
                 time,
-                time,
-                entry_id,
-                amount(settled_dr, settled_cr),
-                amount(SignedDecimal::ZERO, SignedDecimal::ZERO),
-                amount(SignedDecimal::ZERO, SignedDecimal::ZERO),
+                stamp,
+                totals,
+                LayerStamps::all(stamp),
             )
-            .unwrap()
         }
 
         fn create_test_key() -> VelocityBalanceKey {
@@ -436,7 +440,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, version + 1);
+            assert_eq!(snapshot.version(), version + 1);
         }
 
         #[test]
@@ -475,7 +479,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, 1);
+            assert_eq!(snapshot.version(), 1);
         }
 
         #[test]
@@ -531,15 +535,15 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 2);
 
-            assert_eq!(snapshots[0].version, version + 1);
+            assert_eq!(snapshots[0].version(), version + 1);
             assert_eq!(
-                snapshots[0].settled().dr_balance,
+                snapshots[0].totals().dr(Layer::Settled).value(),
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
-            assert_eq!(snapshots[1].version, version + 2);
+            assert_eq!(snapshots[1].version(), version + 2);
             assert_eq!(
-                snapshots[1].settled().cr_balance,
+                snapshots[1].totals().cr(Layer::Settled).value(),
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
@@ -582,7 +586,7 @@ mod tests {
             .unwrap();
 
             let snapshot = &result.get(&key).unwrap()[0];
-            assert_eq!(snapshot.account_id, key.account_id);
+            assert_eq!(snapshot.account_id(), key.account_id);
         }
 
         #[test]

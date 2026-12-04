@@ -1,13 +1,21 @@
 #![no_main]
 
+use cala_ledger::money::SignedDecimal;
 use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot},
+    balance::BalanceSnapshot,
     primitives::{DebitOrCredit, Layer},
 };
 use libfuzzer_sys::fuzz_target;
 
 const LAYERS: [Layer; 3] = [Layer::Settled, Layer::Pending, Layer::Encumbrance];
 const DIRECTIONS: [DebitOrCredit; 2] = [DebitOrCredit::Debit, DebitOrCredit::Credit];
+
+/// The debit and credit totals of one layer, as they arrive in the input.
+#[derive(serde::Deserialize)]
+struct LayerTotals {
+    dr_balance: SignedDecimal,
+    cr_balance: SignedDecimal,
+}
 
 // An account balance derives layer/direction math (settled, pending,
 // encumbrance and the available rollups) from a BalanceSnapshot. Snapshots
@@ -18,14 +26,19 @@ const DIRECTIONS: [DebitOrCredit; 2] = [DebitOrCredit::Debit, DebitOrCredit::Cre
 fuzz_target!(|data: &[u8]| {
     // Three arbitrary layers, built into an account balance and read.
     if let Ok((settled, pending, encumbrance)) =
-        serde_json::from_slice::<(BalanceAmount, BalanceAmount, BalanceAmount)>(data)
+        serde_json::from_slice::<(LayerTotals, LayerTotals, LayerTotals)>(data)
     {
         for direction in DIRECTIONS {
             cala_ledger::fuzz::account_balance(
                 direction,
-                settled.clone(),
-                pending.clone(),
-                encumbrance.clone(),
+                [
+                    settled.dr_balance,
+                    settled.cr_balance,
+                    pending.dr_balance,
+                    pending.cr_balance,
+                    encumbrance.dr_balance,
+                    encumbrance.cr_balance,
+                ],
             );
         }
     }
@@ -34,24 +47,33 @@ fuzz_target!(|data: &[u8]| {
     let Ok(snapshot) = serde_json::from_slice::<BalanceSnapshot>(data) else {
         return;
     };
+    let totals = snapshot.totals();
     for layer in LAYERS {
-        let available = snapshot.available(layer);
+        let cumulative_dr = totals.cumulative_dr(layer).value();
+        let _ = totals.cumulative_cr(layer);
+        let _ = snapshot.cumulative_stamp(layer);
         for direction in DIRECTIONS {
-            let _ = snapshot.net(layer, direction);
-            let limit = snapshot.net_available(layer, direction);
-            assert!(!snapshot.exceeds(layer, direction, limit));
-            let _ = snapshot.exceeds(layer, direction, available.dr_balance);
+            let balances = totals.normalized(direction);
+            let _ = balances.net(layer).value();
+            let limit = balances.available(layer).value();
+            assert!(!balances.exceeds(layer, limit));
+            let _ = balances.exceeds(layer, cumulative_dr);
         }
     }
-    let _ = snapshot.clone().try_diff(&snapshot);
+    let _ = totals.try_diff(&totals);
 
     // The direction may also arrive over the wire; deserialize it too.
     if let Ok(direction) = serde_json::from_slice::<DebitOrCredit>(data) {
         cala_ledger::fuzz::account_balance(
             direction,
-            snapshot.settled(),
-            snapshot.pending(),
-            snapshot.encumbrance(),
+            [
+                totals.dr(Layer::Settled).value(),
+                totals.cr(Layer::Settled).value(),
+                totals.dr(Layer::Pending).value(),
+                totals.cr(Layer::Pending).value(),
+                totals.dr(Layer::Encumbrance).value(),
+                totals.cr(Layer::Encumbrance).value(),
+            ],
         );
     }
 });

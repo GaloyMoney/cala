@@ -6,7 +6,7 @@
         "prover": "alt-ergo",
         "time": 0.005
       },
-      "vc_fmt_Balance": { "prover": "alt-ergo", "time": 0.009 }
+      "vc_fmt_BalanceTotals_C": { "prover": "alt-ergo", "time": 0.007 }
     }
   }
 }

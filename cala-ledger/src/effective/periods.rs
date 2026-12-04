@@ -189,17 +189,17 @@ pub(crate) fn project_series(
         .collect::<Result<Vec<_>, Fault<lanes!(Fatal)>>>()?;
     let total = match (periods.first(), periods.last()) {
         (Some(first), Some(last)) => {
-            let mut total = last
+            let totals = last
                 .range
                 .close
-                .clone()
-                .derive_diff(&first.range.open)
+                .totals()
+                .try_diff(&first.range.open.totals())
                 .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
-            total.details.version = periods
+            let version = periods
                 .iter()
-                .map(|period| period.range.period.details.version)
+                .map(|period| period.range.period.snapshot.version())
                 .sum();
-            Some(total)
+            Some(last.range.close.clone().derived(totals, version))
         }
         _ => None,
     };
@@ -213,7 +213,7 @@ mod tests {
     use crate::balance::UNASSIGNED_ENTRY_ID;
     use cala_money::SignedDecimal;
     use cala_types::{
-        balance::{BalanceAmount, BalanceSnapshot},
+        balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
     };
     use chrono::Utc;
@@ -314,28 +314,33 @@ mod tests {
 
     fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
         let entry_id = EntryId::new();
-        let amount = |cr: i64| BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::from(cr),
-            entry_id,
-            modified_at: Utc::now(),
-        };
+        let stamp = || Stamp::new(entry_id, Utc::now());
+        let totals = BalanceTotals::try_new(
+            id.2,
+            SignedDecimal::ZERO,
+            SignedDecimal::from(cumulative),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+        )
+        .unwrap();
         (
             AccountBalance::new(
                 DebitOrCredit::Credit,
-                BalanceSnapshot::try_new(
+                BalanceSnapshot::new(
                     id.0,
                     id.1,
-                    id.2,
                     version,
                     Utc::now(),
-                    Utc::now(),
-                    entry_id,
-                    amount(cumulative),
-                    amount(0),
-                    amount(0),
-                )
-                .unwrap(),
+                    stamp(),
+                    totals,
+                    LayerStamps {
+                        settled: stamp(),
+                        pending: stamp(),
+                        encumbrance: stamp(),
+                    },
+                ),
             ),
             version,
         )
@@ -363,10 +368,10 @@ mod tests {
                 (
                     p.start,
                     p.end,
-                    p.range.open.settled(),
-                    p.range.period.settled(),
-                    p.range.period.details.version,
-                    p.range.close.settled(),
+                    p.range.open.balances().settled().value(),
+                    p.range.period.balances().settled().value(),
+                    p.range.period.snapshot.version(),
+                    p.range.close.balances().settled().value(),
                 )
             })
             .collect();
@@ -393,11 +398,14 @@ mod tests {
                 ),
             ],
         );
-        assert_eq!(series.opening().unwrap().settled(), d(0));
-        assert_eq!(series.closing().unwrap().settled(), d(200));
+        assert_eq!(series.opening().unwrap().balances().settled().value(), d(0));
+        assert_eq!(
+            series.closing().unwrap().balances().settled().value(),
+            d(200)
+        );
         let total = series.total_activity().unwrap();
-        assert_eq!(total.settled(), d(200));
-        assert_eq!(total.details.version, 4);
+        assert_eq!(total.balances().settled().value(), d(200));
+        assert_eq!(total.snapshot.version(), 4);
     }
 
     #[test]
@@ -413,24 +421,45 @@ mod tests {
 
         let first = &series.periods[0].range;
         for balance in [&first.open, &first.period, &first.close] {
-            assert_eq!(balance.settled(), SignedDecimal::ZERO);
-            assert_eq!(balance.details.version, 0);
-            assert_eq!(balance.details.entry_id, EntryId::from(UNASSIGNED_ENTRY_ID));
-            assert_eq!(balance.details.modified_at.timestamp(), 0);
-            assert_eq!(balance.balance_type, DebitOrCredit::Credit);
+            assert_eq!(balance.balances().settled().value(), SignedDecimal::ZERO);
+            assert_eq!(balance.snapshot.version(), 0);
+            assert_eq!(
+                balance.snapshot.entry_id(),
+                EntryId::from(UNASSIGNED_ENTRY_ID)
+            );
+            assert_eq!(balance.snapshot.modified_at().timestamp(), 0);
+            assert_eq!(balance.normal_side, DebitOrCredit::Credit);
         }
 
         let second = &series.periods[1].range;
-        assert_eq!(second.open.settled(), SignedDecimal::ZERO);
-        assert_eq!(second.period.settled(), SignedDecimal::from(70));
-        assert_eq!(second.period.details.version, 3);
-        assert_eq!(second.close.settled(), SignedDecimal::from(70));
+        assert_eq!(
+            second.open.balances().settled().value(),
+            SignedDecimal::ZERO
+        );
+        assert_eq!(
+            second.period.balances().settled().value(),
+            SignedDecimal::from(70)
+        );
+        assert_eq!(second.period.snapshot.version(), 3);
+        assert_eq!(
+            second.close.balances().settled().value(),
+            SignedDecimal::from(70)
+        );
 
         for trailing in &series.periods[2..] {
-            assert_eq!(trailing.range.open.settled(), SignedDecimal::from(70));
-            assert_eq!(trailing.range.period.settled(), SignedDecimal::ZERO);
-            assert_eq!(trailing.range.period.details.version, 0);
-            assert_eq!(trailing.range.close.settled(), SignedDecimal::from(70));
+            assert_eq!(
+                trailing.range.open.balances().settled().value(),
+                SignedDecimal::from(70)
+            );
+            assert_eq!(
+                trailing.range.period.balances().settled().value(),
+                SignedDecimal::ZERO
+            );
+            assert_eq!(trailing.range.period.snapshot.version(), 0);
+            assert_eq!(
+                trailing.range.close.balances().settled().value(),
+                SignedDecimal::from(70)
+            );
         }
     }
 

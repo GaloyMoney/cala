@@ -406,7 +406,7 @@ mod __fuzz {
         let _ = control.needs_enforcement(&ctx);
         for limit in &control.velocity_limits {
             let _ = limit.window_for_enforcement(&ctx, &entry);
-            let _ = limit.enforce(&ctx, snapshot.created_at, &snapshot);
+            let _ = limit.enforce(&ctx, snapshot.created_at(), &snapshot);
         }
     }
 }

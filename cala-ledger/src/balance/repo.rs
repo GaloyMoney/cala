@@ -161,10 +161,8 @@ impl BalanceRepo {
         for row in rows {
             let details: BalanceSnapshot = serde_json::from_value(row.values)
                 .classify::<crate::error::CouldNotDecodeStored>()?;
-            ret.insert(
-                (details.journal_id, details.account_id, details.currency),
-                AccountBalance::new(row.normal_balance_type, details),
-            );
+            let balance = AccountBalance::new(row.normal_balance_type, details);
+            ret.insert(balance.id(), balance);
         }
         Ok(ret)
     }
@@ -474,11 +472,11 @@ impl BalanceRepo {
             let mut values = Vec::with_capacity(chunk.len());
 
             for balance in chunk.iter() {
-                journal_ids.push(balance.journal_id);
-                account_ids.push(balance.account_id);
-                entry_ids.push(balance.entry_id);
-                currencies.push(balance.currency.code());
-                versions.push(balance.version as i32);
+                journal_ids.push(balance.journal_id());
+                account_ids.push(balance.account_id());
+                entry_ids.push(balance.entry_id());
+                currencies.push(balance.currency().code());
+                versions.push(balance.version() as i32);
                 values.push(
                     serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?,
                 );

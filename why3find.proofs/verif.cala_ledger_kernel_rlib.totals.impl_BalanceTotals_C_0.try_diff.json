@@ -1,0 +1,81 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_currency_code_C": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.005 },
+      "vc_fit_sub": { "prover": "z3", "time": 0.006 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.006 },
+      "vc_try_diff_C": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "z3", "time": 0.015 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.022 },
+              {
+                "tactic": "split_vc",
+                "children": [
+                  { "prover": "z3", "time": 0.006 },
+                  {
+                    "tactic": "split_vc",
+                    "children": [
+                      { "prover": "cvc5", "time": 0.369 },
+                      { "prover": "z3", "time": 0.018 },
+                      { "prover": "alt-ergo", "time": 1.7 },
+                      { "prover": "z3", "time": 0.037 },
+                      { "prover": "z3", "time": 0.009 },
+                      { "prover": "alt-ergo", "time": 0.368 },
+                      { "prover": "alt-ergo", "time": 0.69 },
+                      { "prover": "z3", "time": 0.048 }
+                    ]
+                  }
+                ]
+              },
+              { "prover": "z3", "time": 0.017 },
+              { "prover": "z3", "time": 0.014 },
+              { "prover": "z3", "time": 0.019 },
+              { "prover": "alt-ergo", "time": 0.335 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "alt-ergo", "time": 0.403 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.014 },
+              { "prover": "alt-ergo", "time": 0.38 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.286 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.297 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.301 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "cvc5", "time": 0.22 }
+            ]
+          }
+        ]
+      },
+      "vc_try_new_C": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

@@ -14,16 +14,44 @@ use serde::{Deserialize, Serialize};
 
 use std::cmp::Ordering;
 
+use cala_money::SignedDecimal;
 use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
+    balance::{BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, Stamp},
     entry::EntryValues,
-    primitives::{AccountId, Currency, EntryId, JournalId},
+    primitives::{AccountId, Currency, EntryId, JournalId, Layer},
 };
 
 use crate::balance::snapshot::Snapshots;
 
+/// One layer of a [`Row`]: the oracle's own plain data, so it can change the
+/// totals and the stamp of a single layer.
+#[derive(Clone)]
+struct OracleLayer {
+    dr_balance: SignedDecimal,
+    cr_balance: SignedDecimal,
+    entry_id: EntryId,
+    modified_at: DateTime<Utc>,
+}
+
+impl OracleLayer {
+    fn of(snapshot: &BalanceSnapshot, layer: Layer) -> Self {
+        let totals = snapshot.totals();
+        let stamp = snapshot.stamp(layer);
+        Self {
+            dr_balance: totals.dr(layer).value(),
+            cr_balance: totals.cr(layer).value(),
+            entry_id: stamp.entry_id,
+            modified_at: stamp.modified_at,
+        }
+    }
+
+    fn stamp(&self) -> Stamp {
+        Stamp::new(self.entry_id, self.modified_at)
+    }
+}
+
 /// A snapshot taken apart so the oracle can restamp single layers; it is put
-/// back together through `BalanceSnapshot::try_new`.
+/// back together through `BalanceTotals::try_new` and `BalanceSnapshot::new`.
 #[derive(Clone)]
 struct Row {
     journal_id: JournalId,
@@ -33,40 +61,50 @@ struct Row {
     created_at: DateTime<Utc>,
     modified_at: DateTime<Utc>,
     entry_id: EntryId,
-    settled: BalanceAmount,
-    pending: BalanceAmount,
-    encumbrance: BalanceAmount,
+    settled: OracleLayer,
+    pending: OracleLayer,
+    encumbrance: OracleLayer,
 }
 
 impl Row {
     fn of(snapshot: &BalanceSnapshot) -> Self {
         Self {
-            journal_id: snapshot.journal_id,
-            account_id: snapshot.account_id,
-            currency: snapshot.currency,
-            version: snapshot.version,
-            created_at: snapshot.created_at,
-            modified_at: snapshot.modified_at,
-            entry_id: snapshot.entry_id,
-            settled: snapshot.settled(),
-            pending: snapshot.pending(),
-            encumbrance: snapshot.encumbrance(),
+            journal_id: snapshot.journal_id(),
+            account_id: snapshot.account_id(),
+            currency: snapshot.currency(),
+            version: snapshot.version(),
+            created_at: snapshot.created_at(),
+            modified_at: snapshot.modified_at(),
+            entry_id: snapshot.entry_id(),
+            settled: OracleLayer::of(snapshot, Layer::Settled),
+            pending: OracleLayer::of(snapshot, Layer::Pending),
+            encumbrance: OracleLayer::of(snapshot, Layer::Encumbrance),
         }
     }
 
     fn snapshot(self) -> Result<BalanceSnapshot, MoneyRejection> {
-        BalanceSnapshot::try_new(
+        let totals = BalanceTotals::try_new(
+            self.currency,
+            self.settled.dr_balance,
+            self.settled.cr_balance,
+            self.pending.dr_balance,
+            self.pending.cr_balance,
+            self.encumbrance.dr_balance,
+            self.encumbrance.cr_balance,
+        )?;
+        Ok(BalanceSnapshot::new(
             self.journal_id,
             self.account_id,
-            self.currency,
             self.version,
             self.created_at,
-            self.modified_at,
-            self.entry_id,
-            self.settled,
-            self.pending,
-            self.encumbrance,
-        )
+            Stamp::new(self.entry_id, self.modified_at),
+            totals,
+            LayerStamps {
+                settled: self.settled.stamp(),
+                pending: self.pending.stamp(),
+                encumbrance: self.encumbrance.stamp(),
+            },
+        ))
     }
 }
 
@@ -157,19 +195,18 @@ impl<'a> EffectiveBalanceData<'a> {
             .enumerate()
             .map(move |(idx, update)| {
                 let (snapshot, effective) = update.snapshot();
+                // The row is stamped with the caller's journal and this
+                // pair's account and currency, whatever the snapshot held.
+                let mut row = Row::of(&snapshot);
+                row.journal_id = journal_id;
+                row.account_id = self.account_id;
+                row.currency = self.currency;
                 EffectiveBalanceSnapshot {
-                    journal_id,
-                    account_id: self.account_id,
-                    currency: self.currency,
                     effective,
-                    version: snapshot.version,
                     all_time_version: idx as u32 + 1 + self.latest_all_time_version,
-                    created_at: snapshot.created_at,
-                    modified_at: snapshot.modified_at,
-                    entry_id: snapshot.entry_id,
-                    settled: snapshot.settled(),
-                    pending: snapshot.pending(),
-                    encumbrance: snapshot.encumbrance(),
+                    snapshot: row
+                        .snapshot()
+                        .expect("whether totals fit does not depend on their currency"),
                 }
             })
     }
@@ -234,7 +271,7 @@ impl<'a> EffectiveBalanceData<'a> {
 
         for update in self.updates.iter_mut() {
             if &last_effective != update.effective() {
-                last_balance.version = 0;
+                last_balance = last_balance.with_version(0);
             }
             match update {
                 SnapshotOrEntry::Entry {
@@ -251,10 +288,11 @@ impl<'a> EffectiveBalanceData<'a> {
                     } else {
                         let mut initial =
                             Row::of(&Self::first_snapshot(created_at, self.account_id, entry));
-                        initial.entry_id = last_balance.entry_id;
-                        initial.encumbrance.entry_id = last_balance.encumbrance().entry_id;
-                        initial.pending.entry_id = last_balance.pending().entry_id;
-                        initial.settled.entry_id = last_balance.settled().entry_id;
+                        initial.entry_id = last_balance.entry_id();
+                        initial.encumbrance.entry_id =
+                            last_balance.stamp(Layer::Encumbrance).entry_id;
+                        initial.pending.entry_id = last_balance.stamp(Layer::Pending).entry_id;
+                        initial.settled.entry_id = last_balance.stamp(Layer::Settled).entry_id;
                         Some(Snapshots::update_snapshot(
                             created_at,
                             initial.snapshot()?,
@@ -338,7 +376,7 @@ impl PartialEq for SnapshotOrEntry<'_> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Snapshot { values: v1, .. }, Self::Snapshot { values: v2, .. }) => {
-                v1.entry_id == v2.entry_id
+                v1.entry_id() == v2.entry_id()
             }
             (Self::Entry { entry: en1, .. }, Self::Entry { entry: en2, .. }) => en1.id == en2.id,
             _ => false,
@@ -368,7 +406,7 @@ impl Ord for SnapshotOrEntry<'_> {
                 (Self::Snapshot { .. }, Self::Entry { .. }) => Ordering::Less,
                 (Self::Entry { .. }, Self::Snapshot { .. }) => Ordering::Greater,
                 (Self::Snapshot { values: v1, .. }, Self::Snapshot { values: v2, .. }) => {
-                    v1.version.cmp(&v2.version)
+                    v1.version().cmp(&v2.version())
                 }
                 (
                     Self::Entry {
@@ -388,7 +426,6 @@ impl Ord for SnapshotOrEntry<'_> {
 
 #[cfg(test)]
 mod tests {
-    use cala_money::SignedDecimal;
     use cala_types::primitives::*;
 
     use super::*;
@@ -411,8 +448,8 @@ mod tests {
         }
     }
 
-    fn balance_amount(entry_id: EntryId, credit: SignedDecimal) -> BalanceAmount {
-        BalanceAmount {
+    fn balance_amount(entry_id: EntryId, credit: SignedDecimal) -> OracleLayer {
+        OracleLayer {
             dr_balance: SignedDecimal::ZERO,
             cr_balance: credit,
             entry_id,
@@ -422,35 +459,37 @@ mod tests {
 
     fn random_snapshot() -> BalanceSnapshot {
         let entry_id = EntryId::new();
-        BalanceSnapshot::try_new(
-            JournalId::new(),
-            AccountId::new(),
-            Currency::USD,
-            1,
-            Utc::now(),
-            Utc::now(),
+        Row {
+            journal_id: JournalId::new(),
+            account_id: AccountId::new(),
+            currency: Currency::USD,
+            version: 1,
+            created_at: Utc::now(),
+            modified_at: Utc::now(),
             entry_id,
-            balance_amount(entry_id, SignedDecimal::from(1)),
-            balance_amount(EntryId::new(), SignedDecimal::ZERO),
-            balance_amount(EntryId::new(), SignedDecimal::ZERO),
-        )
+            settled: balance_amount(entry_id, SignedDecimal::from(1)),
+            pending: balance_amount(EntryId::new(), SignedDecimal::ZERO),
+            encumbrance: balance_amount(EntryId::new(), SignedDecimal::ZERO),
+        }
+        .snapshot()
         .unwrap()
     }
 
     fn random_snapshot_with_pending() -> BalanceSnapshot {
         let entry_id = EntryId::new();
-        BalanceSnapshot::try_new(
-            JournalId::new(),
-            AccountId::new(),
-            Currency::USD,
-            1,
-            Utc::now(),
-            Utc::now(),
+        Row {
+            journal_id: JournalId::new(),
+            account_id: AccountId::new(),
+            currency: Currency::USD,
+            version: 1,
+            created_at: Utc::now(),
+            modified_at: Utc::now(),
             entry_id,
-            balance_amount(EntryId::new(), SignedDecimal::from(1)),
-            balance_amount(entry_id, SignedDecimal::from(1)),
-            balance_amount(EntryId::new(), SignedDecimal::ZERO),
-        )
+            settled: balance_amount(EntryId::new(), SignedDecimal::from(1)),
+            pending: balance_amount(entry_id, SignedDecimal::from(1)),
+            encumbrance: balance_amount(EntryId::new(), SignedDecimal::ZERO),
+        }
+        .snapshot()
         .unwrap()
     }
 
@@ -471,9 +510,12 @@ mod tests {
 
         let (snapshot, update_effective) = data.updates[0].snapshot();
         assert_eq!(update_effective, effective);
-        assert_eq!(snapshot.entry_id, entry.id);
-        assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(1));
+        assert_eq!(snapshot.entry_id(), entry.id);
+        assert_eq!(snapshot.version(), 1);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(1)
+        );
     }
 
     #[test]
@@ -501,9 +543,15 @@ mod tests {
         let snapshots: Vec<EffectiveBalanceSnapshot> = data.into_snapshots(journal_id).collect();
 
         assert_eq!(snapshots.len(), 2);
-        assert!(snapshots.iter().all(|s| s.journal_id == journal_id));
-        assert!(snapshots.iter().all(|s| s.account_id == account_id));
-        assert!(snapshots.iter().all(|s| s.currency == Currency::USD));
+        assert!(snapshots
+            .iter()
+            .all(|s| s.snapshot.journal_id() == journal_id));
+        assert!(snapshots
+            .iter()
+            .all(|s| s.snapshot.account_id() == account_id));
+        assert!(snapshots
+            .iter()
+            .all(|s| s.snapshot.currency() == Currency::USD));
         // all_time_version = enumerate idx + 1 + latest_all_time_version
         assert_eq!(snapshots[0].all_time_version, latest_all_time_version + 1);
         assert_eq!(snapshots[1].all_time_version, latest_all_time_version + 2);
@@ -535,9 +583,12 @@ mod tests {
 
         let (snapshot, update_effective) = data.updates[0].snapshot();
         assert_eq!(update_effective, effective);
-        assert_eq!(snapshot.entry_id, entry.id);
-        assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(2));
+        assert_eq!(snapshot.entry_id(), entry.id);
+        assert_eq!(snapshot.version(), 1);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(2)
+        );
     }
 
     #[test]
@@ -564,9 +615,12 @@ mod tests {
 
         let (snapshot, update_effective) = data.updates[0].snapshot();
         assert_eq!(update_effective, effective);
-        assert_eq!(snapshot.entry_id, entry.id);
-        assert_eq!(snapshot.version, 2);
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(2));
+        assert_eq!(snapshot.entry_id(), entry.id);
+        assert_eq!(snapshot.version(), 2);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(2)
+        );
     }
 
     #[test]
@@ -589,17 +643,23 @@ mod tests {
 
         let (snapshot, update_effective) = data.updates[0].snapshot();
         assert_eq!(update_effective, effective);
-        assert_eq!(snapshot.entry_id, entry.id);
-        assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(1));
+        assert_eq!(snapshot.entry_id(), entry.id);
+        assert_eq!(snapshot.version(), 1);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(1)
+        );
 
         assert!(matches!(data.updates[1], SnapshotOrEntry::Snapshot { .. }));
 
         let (snapshot, update_effective) = data.updates[1].snapshot();
         assert_eq!(update_effective, effective);
-        assert_eq!(snapshot.entry_id, entry_two.id);
-        assert_eq!(snapshot.version, 2);
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(2));
+        assert_eq!(snapshot.entry_id(), entry_two.id);
+        assert_eq!(snapshot.version(), 2);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(2)
+        );
     }
 
     #[test]
@@ -631,13 +691,19 @@ mod tests {
 
         let (snapshot, update_effective) = data.updates[2].snapshot();
         assert_eq!(update_effective, future);
-        assert_eq!(snapshot.entry_id, future_balance.entry_id);
-        assert_eq!(snapshot.version, 1);
+        assert_eq!(snapshot.entry_id(), future_balance.entry_id());
+        assert_eq!(snapshot.version(), 1);
 
-        assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(3));
-        assert_eq!(snapshot.settled().entry_id, entry_two.id);
-        assert_eq!(snapshot.pending().cr_balance, SignedDecimal::from(1));
-        assert_eq!(snapshot.entry_id, snapshot.pending().entry_id);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(3)
+        );
+        assert_eq!(snapshot.stamp(Layer::Settled).entry_id, entry_two.id);
+        assert_eq!(
+            snapshot.totals().cr(Layer::Pending).value(),
+            SignedDecimal::from(1)
+        );
+        assert_eq!(snapshot.entry_id(), snapshot.stamp(Layer::Pending).entry_id);
     }
 
     /// A pair's pre-existing later history and the batch's new entries must
@@ -652,8 +718,7 @@ mod tests {
 
         let mut old_versions = Vec::new();
         for v in 1..=3u32 {
-            let mut snap = random_snapshot();
-            snap.version = v;
+            let snap = random_snapshot().with_version(v);
             old_versions.push(SnapshotOrEntry::Snapshot {
                 effective: next_day,
                 values: snap,
@@ -679,24 +744,27 @@ mod tests {
             let (snapshot, effective) = data.updates[idx + 1].snapshot();
             assert_eq!(effective, next_day);
             assert_eq!(
-                snapshot.version, expected_version,
+                snapshot.version(),
+                expected_version,
                 "pre-existing rows keep their relative order"
             );
         }
         let (last, effective_last) = data.updates[4].snapshot();
         assert_eq!(effective_last, next_day);
         assert_eq!(
-            last.entry_id, entry_on_next_day.id,
+            last.entry_id(),
+            entry_on_next_day.id,
             "the new entry lands after every pre-existing row on its date"
         );
         assert_eq!(
-            last.settled().cr_balance,
+            last.totals().cr(Layer::Settled).value(),
             SignedDecimal::from(3),
             "cumulative must chain off the last rewritten row's shifted \
              total (1 orig + 1 diff = 2), plus this entry's own delta (+1)"
         );
         assert_eq!(
-            last.version, 4,
+            last.version(),
+            4,
             "must continue counting from the highest pre-existing version on \
              this date (3), not from whatever the entry chain last held",
         );
@@ -733,7 +801,7 @@ mod tests {
         let ids: Vec<_> = data
             .updates
             .iter()
-            .map(|u| u.snapshot().0.entry_id)
+            .map(|u| u.snapshot().0.entry_id())
             .collect();
         assert_eq!(
             ids,
@@ -743,19 +811,20 @@ mod tests {
     }
 
     fn to_balance_snapshot(s: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
-        BalanceSnapshot::try_new(
-            s.journal_id,
-            s.account_id,
-            s.currency,
-            s.version,
-            s.created_at,
-            s.modified_at,
-            s.entry_id,
-            s.settled.clone(),
-            s.pending.clone(),
-            s.encumbrance.clone(),
+        s.snapshot.clone()
+    }
+
+    /// What the old per-layer value held: the layer's two totals and its stamp.
+    fn layer_of(
+        s: &EffectiveBalanceSnapshot,
+        layer: Layer,
+    ) -> (SignedDecimal, SignedDecimal, Stamp) {
+        let totals = s.snapshot.totals();
+        (
+            totals.dr(layer).value(),
+            totals.cr(layer).value(),
+            s.snapshot.stamp(layer),
         )
-        .unwrap()
     }
 
     /// The fold's single-pass replay must produce the same per-pair result
@@ -777,19 +846,13 @@ mod tests {
         let future = NaiveDate::from_ymd_opt(2023, 10, 4).unwrap();
 
         let seed = random_snapshot_with_pending();
+        let mut seed_row = Row::of(&seed);
+        seed_row.account_id = account_id;
+        seed_row.currency = Currency::USD;
         let pre_existing = EffectiveBalanceSnapshot {
-            journal_id: seed.journal_id,
-            account_id,
-            currency: Currency::USD,
             effective: future,
-            version: seed.version,
             all_time_version: 1,
-            created_at: seed.created_at,
-            modified_at: seed.modified_at,
-            entry_id: seed.entry_id,
-            settled: seed.settled(),
-            pending: seed.pending(),
-            encumbrance: seed.encumbrance(),
+            snapshot: seed_row.snapshot().unwrap(),
         };
 
         // Landing order: D1 arrives first, then a backdated D0 (which must
@@ -871,22 +934,26 @@ mod tests {
         for (folded, sequential) in folded_snapshots.iter().zip(table.iter()) {
             assert_eq!(folded.effective, sequential.effective);
             assert_eq!(
-                folded.version, sequential.version,
+                folded.snapshot.version(),
+                sequential.snapshot.version(),
                 "at {}",
                 folded.effective
             );
             assert_eq!(
-                folded.settled, sequential.settled,
+                layer_of(folded, Layer::Settled),
+                layer_of(sequential, Layer::Settled),
                 "settled at {}",
                 folded.effective
             );
             assert_eq!(
-                folded.pending, sequential.pending,
+                layer_of(folded, Layer::Pending),
+                layer_of(sequential, Layer::Pending),
                 "pending at {}",
                 folded.effective
             );
             assert_eq!(
-                folded.encumbrance, sequential.encumbrance,
+                layer_of(folded, Layer::Encumbrance),
+                layer_of(sequential, Layer::Encumbrance),
                 "encumbrance at {}",
                 folded.effective
             );

@@ -255,8 +255,8 @@ impl VelocityBalanceRepo {
             velocity_control_ids.push(*velocity_control_id);
             velocity_limit_ids.push(*velocity_limit_id);
             partition_windows.push(window.inner().clone());
-            latest_entry_ids.push(snapshot.entry_id);
-            versions.push(snapshot.version as i32);
+            latest_entry_ids.push(snapshot.entry_id());
+            versions.push(snapshot.version() as i32);
             values.push(
                 serde_json::to_value(snapshot).classify::<crate::error::CouldNotSerialize>()?,
             );

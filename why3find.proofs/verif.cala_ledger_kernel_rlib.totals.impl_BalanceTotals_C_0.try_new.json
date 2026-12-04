@@ -3,7 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_totals_fit": { "prover": "alt-ergo", "time": 0.004 },
-      "vc_try_new": { "prover": "cvc4", "time": 0.04 }
+      "vc_try_new_C": { "prover": "cvc5", "time": 0.036 }
     }
   }
 }
