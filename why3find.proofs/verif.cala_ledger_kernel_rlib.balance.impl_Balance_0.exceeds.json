@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_available": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_exceeds": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_gt_SignedDecimal": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}
