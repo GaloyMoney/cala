@@ -776,7 +776,7 @@ impl SignedDecimal {
     }
 
     /// `self + other`, at the finer of the two exponents. `Overflow` exactly
-    /// when [`add_overflows`](SignedDecimal::add_overflows) holds.
+    /// when `add_overflows`, the specification predicate, holds.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == self.value38() + other.value38()
             && r.exponent_log() == self.magnitude_log().max_exponent(other.magnitude_log())
