@@ -400,10 +400,12 @@ mod __fuzz {
         };
 
         // The account must be registered before we ask for its entry context
-        // (context_for_entry expects it, panicking otherwise).
+        // (context_for_entry returns a fault otherwise).
         let account_id = account.id;
         let mut eval = EvalContext::new(Clock::handle().clone(), &tx, std::iter::once(&account));
-        let ctx = eval.context_for_entry(account_id, &entry);
+        let Ok(ctx) = eval.context_for_entry(account_id, &entry) else {
+            return;
+        };
 
         let _ = control.needs_enforcement(&ctx);
         for limit in &control.velocity_limits {

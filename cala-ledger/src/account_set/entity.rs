@@ -122,8 +122,13 @@ pub struct AccountSetUpdate {
     pub metadata: Option<serde_json::Value>,
 }
 
-impl From<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
-    fn from((values, fields): (AccountSetValues, Vec<String>)) -> Self {
+/// Builds the update that set `fields` (the names an
+/// `AccountSetEvent::Updated` carries) to their values in `values`. The field
+/// names come from the caller, so an unknown one is a rejection.
+impl TryFrom<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
+    type Error = super::error::UnknownAccountSetUpdateField;
+
+    fn try_from((values, fields): (AccountSetValues, Vec<String>)) -> Result<Self, Self::Error> {
         let mut update = AccountSetUpdate::default();
 
         for field in fields {
@@ -152,10 +157,10 @@ impl From<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
                         update.metadata = Some(metadata);
                     }
                 }
-                _ => unreachable!("Unknown field: {}", field),
+                _ => return Err(super::error::UnknownAccountSetUpdateField),
             }
         }
-        update
+        Ok(update)
     }
 }
 

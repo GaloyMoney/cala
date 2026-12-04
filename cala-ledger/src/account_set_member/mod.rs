@@ -96,7 +96,7 @@ impl AccountSetMembers {
             cala_types::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_created_at(id, args).await
     }
@@ -111,7 +111,7 @@ impl AccountSetMembers {
             cala_types::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_created_at_in_op(op, id, args).await
     }
@@ -125,7 +125,7 @@ impl AccountSetMembers {
             cala_types::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_external_id(id, args).await
     }
@@ -140,7 +140,7 @@ impl AccountSetMembers {
             cala_types::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_external_id_in_op(op, id, args).await
     }

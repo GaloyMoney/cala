@@ -1,4 +1,4 @@
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind};
 use sqlx::PgPool;
 
 use crate::{
@@ -213,10 +213,13 @@ impl AccountSetMemberRepo {
             Ok(_) => {}
             Err(sqlx::Error::Database(e)) if is_account_set_fk_violation(e.as_ref()) => {
                 let missing = self.missing_account_sets(&account_set_ids).await?;
-                return Err(InitialAccountSetNotFound(
-                    *missing.first().expect("missing ids are never empty"),
-                )
-                .into());
+                // A set deleted and restored between the failed insert and
+                // this read leaves nothing missing: report the original
+                // database error through the fault path.
+                let Some(&missing) = missing.first() else {
+                    return Err(sqlx::Error::Database(e).into());
+                };
+                return Err(InitialAccountSetNotFound(missing).into());
             }
             Err(e) => return Err(e.into()),
         }
@@ -311,7 +314,7 @@ impl AccountSetMemberRepo {
         args: es_entity::PaginatedQueryArgs<AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<AccountSetMember, AccountSetMemberByCreatedAtCursor>,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.list_by_created_at_in_op(&self.pool, id, args).await
     }
@@ -323,7 +326,7 @@ impl AccountSetMemberRepo {
         args: es_entity::PaginatedQueryArgs<AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<AccountSetMember, AccountSetMemberByCreatedAtCursor>,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         let es_entity::PaginatedQueryArgs { first, after } = args;
         let (member_id, created_at) = if let Some(after) = after {
@@ -388,20 +391,14 @@ impl AccountSetMemberRepo {
         let account_set_members = rows
             .into_iter()
             .take(first)
-            .map(
-                |row| match (row.member_account_id, row.member_account_set_id) {
-                    (Some(member_account_id), _) => AccountSetMember::from((
-                        AccountSetMemberId::Account(AccountId::from(member_account_id)),
-                        row.created_at.expect("created at should always be present"),
-                    )),
-                    (_, Some(member_account_set_id)) => AccountSetMember::from((
-                        AccountSetMemberId::AccountSet(AccountSetId::from(member_account_set_id)),
-                        row.created_at.expect("created at should always be present"),
-                    )),
-                    _ => unreachable!(),
-                },
-            )
-            .collect::<Vec<AccountSetMember>>();
+            .map(|row| {
+                let id = stored_member_id(row.member_account_id, row.member_account_set_id)?;
+                let Some(created_at) = row.created_at else {
+                    return Err(corrupt_member_row());
+                };
+                Ok(AccountSetMember::from((id, created_at)))
+            })
+            .collect::<Result<Vec<AccountSetMember>, _>>()?;
         // es-entity continues from `end_cursor` (`PaginatedQueryRet::into_page`),
         // so it must name the last member returned on this page, never the
         // look-ahead row that only decides `has_next_page`.
@@ -426,7 +423,7 @@ impl AccountSetMemberRepo {
             AccountSetMemberByExternalId,
             AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.list_by_external_id_in_op(&self.pool, id, args).await
     }
@@ -441,7 +438,7 @@ impl AccountSetMemberRepo {
             AccountSetMemberByExternalId,
             AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         let es_entity::PaginatedQueryArgs { first, after } = args;
         let (member_id, external_id) = if let Some(after) = after {
@@ -530,22 +527,13 @@ impl AccountSetMemberRepo {
         let account_set_members = rows
             .into_iter()
             .take(first)
-            .map(
-                |row| match (row.member_account_id, row.member_account_set_id) {
-                    (Some(member_account_id), _) => AccountSetMemberByExternalId {
-                        id: AccountSetMemberId::Account(AccountId::from(member_account_id)),
-                        external_id: row.external_id,
-                    },
-                    (_, Some(member_account_set_id)) => AccountSetMemberByExternalId {
-                        id: AccountSetMemberId::AccountSet(AccountSetId::from(
-                            member_account_set_id,
-                        )),
-                        external_id: row.external_id,
-                    },
-                    _ => unreachable!(),
-                },
-            )
-            .collect::<Vec<AccountSetMemberByExternalId>>();
+            .map(|row| {
+                Ok(AccountSetMemberByExternalId {
+                    id: stored_member_id(row.member_account_id, row.member_account_set_id)?,
+                    external_id: row.external_id,
+                })
+            })
+            .collect::<Result<Vec<AccountSetMemberByExternalId>, Fatal>>()?;
         // See `list_by_created_at_in_op`: the cursor names the last member
         // returned, not the look-ahead row.
         let end_cursor = account_set_members
@@ -573,4 +561,25 @@ impl AccountSetMemberRepo {
 fn is_account_set_fk_violation(err: &dyn sqlx::error::DatabaseError) -> bool {
     err.constraint()
         .is_some_and(|c| c.contains("member_accounts_account_set_id_fkey"))
+}
+
+/// A stored member row names an account or an account set, and has a
+/// `created_at`; one that does not is corrupt.
+fn corrupt_member_row() -> Fatal {
+    Fatal::new(FatalKind::CorruptState).with_context("account set member row is incomplete")
+}
+
+fn stored_member_id(
+    member_account_id: Option<uuid::Uuid>,
+    member_account_set_id: Option<uuid::Uuid>,
+) -> Result<AccountSetMemberId, Fatal> {
+    match (member_account_id, member_account_set_id) {
+        (Some(member_account_id), _) => Ok(AccountSetMemberId::Account(AccountId::from(
+            member_account_id,
+        ))),
+        (_, Some(member_account_set_id)) => Ok(AccountSetMemberId::AccountSet(AccountSetId::from(
+            member_account_set_id,
+        ))),
+        (None, None) => Err(corrupt_member_row()),
+    }
 }

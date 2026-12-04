@@ -218,7 +218,11 @@ impl Calculations {
                         if !covered {
                             continue;
                         }
-                        let ctx = ctx.get_or_insert_with(|| eval.context_for_entry(target, entry));
+                        // `account_values` was read for every target.
+                        let ctx = match &mut ctx {
+                            Some(ctx) => ctx,
+                            slot @ None => slot.insert(eval.context_for_entry(target, entry)?),
+                        };
                         match evaluate(calculation, ctx, transaction) {
                             Ok(Some((window, effective))) => deltas
                                 .push_keyed(

@@ -8,6 +8,13 @@ use es_entity::errlanes;
 #[lift(es_entity::ConstraintConflict<Option<String>>, field = attempted)]
 pub struct AccountSetExternalIdAlreadyExists(pub Option<Option<String>>);
 
+/// A field name, in the list given to build an `AccountSetUpdate`, that is
+/// not a field of an account set. Carries no value.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(code = "CALA_ACCOUNT_SET_UNKNOWN_UPDATE_FIELD")]
+#[error("Unknown account set update field")]
+pub struct UnknownAccountSetUpdateField;
+
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(code = "CALA_ACCOUNT_SET_JOURNAL_ID_MISMATCH")]
 #[error("Account sets must belong to the same journal")]

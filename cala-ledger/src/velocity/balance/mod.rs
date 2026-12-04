@@ -1,6 +1,6 @@
 use super::error::EnforceVelocityRejection;
 use cel_interpreter::CelConversionRejection;
-use es_entity::errlanes::{lanes, Fail, ResultExt};
+use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind, ResultExt};
 mod repo;
 
 use chrono::{DateTime, Utc};
@@ -91,9 +91,9 @@ impl VelocityBalances {
         > = HashMap::new();
         let empty = HashMap::new();
         for (transaction, entries) in postings {
-            let context = contexts
-                .get_mut(&transaction.id)
-                .expect("context built for every posting");
+            let Some(context) = contexts.get_mut(&transaction.id) else {
+                return Err(missing_context().into());
+            };
             // A leaf may belong to sets in several journals; enforce only
             // against the ones in this posting's own journal, or a limit on a
             // foreign journal's set would be checked (and its balance written)
@@ -107,7 +107,8 @@ impl VelocityBalances {
                 controls,
                 mappings,
                 &mut entries_to_enforce,
-            )?;
+            )
+            .lift()?;
         }
 
         if entries_to_enforce.is_empty() {
@@ -147,7 +148,7 @@ impl VelocityBalances {
             VelocityBalanceKey,
             Vec<(&'a AccountVelocityLimit, &'a EntryValues)>,
         >,
-    ) -> Result<(), CelConversionRejection> {
+    ) -> Result<(), Fail<CelConversionRejection, lanes!(Fatal)>> {
         let empty = Vec::new();
         for entry in entries {
             for account_id in account_set_mappings
@@ -160,7 +161,9 @@ impl VelocityBalances {
                 let Some((_, controls)) = controls.get(&account_id) else {
                     continue;
                 };
-                let ctx = context.context_for_entry(account_id, entry);
+                // `controls` and the context's account values come from the
+                // same read, so the account is present.
+                let ctx = context.context_for_entry(account_id, entry)?;
 
                 for control in controls.iter() {
                     if !control.needs_enforcement(&ctx)? {
@@ -207,9 +210,13 @@ impl VelocityBalances {
         let mut res = HashMap::new();
 
         for (key, entries) in entries_to_add.iter() {
-            let mut latest_balance = current_balances
-                .remove(key)
-                .expect("entries_to_add key missing in current_balances");
+            // `find_for_update` returns an entry, `None` or a snapshot, for
+            // every key it was asked for.
+            let Some(mut latest_balance) = current_balances.remove(key) else {
+                return Err(Fatal::new(FatalKind::Invariant)
+                    .with_context("velocity balance key missing from the read")
+                    .into());
+            };
 
             let mut new_balances = Vec::new();
 
@@ -226,10 +233,10 @@ impl VelocityBalances {
                         .map_err(Self::fold_failure)?,
                 };
 
-                let ctx = contexts
-                    .get_mut(&entry.transaction_id)
-                    .expect("context built for every posting")
-                    .context_for_entry(key.account_id, entry);
+                let Some(context) = contexts.get_mut(&entry.transaction_id) else {
+                    return Err(missing_context().into());
+                };
+                let ctx = context.context_for_entry(key.account_id, entry)?;
                 limit.enforce(&ctx, time, &new_balance)?;
 
                 new_balances.push(new_balance.clone());
@@ -240,7 +247,15 @@ impl VelocityBalances {
         }
         Ok(res)
     }
+}
 
+/// One evaluation context is built for every posting of the batch, so a
+/// posting or entry without one is an internal invariant failure.
+fn missing_context() -> Fatal {
+    Fatal::new(FatalKind::Invariant).with_context("no evaluation context for a posting")
+}
+
+impl VelocityBalances {
     fn fold_failure(
         error: crate::balance::SnapshotFoldError,
     ) -> Fail<EnforceVelocityRejection, lanes!(Fatal)> {
@@ -602,7 +617,6 @@ mod tests {
         }
 
         #[test]
-        #[should_panic(expected = "entries_to_add key missing in current_balances")]
         fn new_snapshots_fails_for_missing_key_in_current_balances() {
             let key = create_test_key();
             let limit = dummy_test_limit();
@@ -625,12 +639,16 @@ mod tests {
 
             let current_balances = HashMap::new();
 
-            let _ = VelocityBalances::new_snapshots_with_limit_enforcement(
+            let result = VelocityBalances::new_snapshots_with_limit_enforcement(
                 &mut contexts,
                 Utc::now(),
                 current_balances,
                 &entries_to_add,
             );
+            assert!(matches!(
+                result,
+                Err(Fail::Fatal(fatal)) if fatal.kind == FatalKind::Invariant
+            ));
         }
 
         #[test]

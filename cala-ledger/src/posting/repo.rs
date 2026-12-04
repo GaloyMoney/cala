@@ -66,7 +66,7 @@
 //! batches, not batching itself.
 
 use crate::error::CalaFault;
-use es_entity::errlanes::ResultExt;
+use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use std::collections::HashMap;
 
@@ -207,13 +207,27 @@ struct EventRows {
 }
 
 impl EventRows {
-    fn push_initial(&mut self, id: uuid::Uuid, types: Vec<String>, events: Vec<serde_json::Value>) {
+    /// Stages the single initial event of a new entity. Anything other than
+    /// exactly one type and one serialised event is an internal invariant
+    /// failure: the `New...` conversions emit one initial event.
+    fn push_initial(
+        &mut self,
+        id: uuid::Uuid,
+        types: Vec<String>,
+        events: Vec<serde_json::Value>,
+    ) -> Result<(), Fatal> {
+        let (Ok([event_type]), Ok([event])) = (
+            <[String; 1]>::try_from(types),
+            <[serde_json::Value; 1]>::try_from(events),
+        ) else {
+            return Err(Fatal::new(FatalKind::Invariant)
+                .with_context("a new posting entity has exactly one initial event"));
+        };
         self.ids.push(id);
         self.sequences.push(1);
-        self.event_types
-            .push(types.into_iter().next().expect("one initial event"));
-        self.events
-            .push(events.into_iter().next().expect("one initial event"));
+        self.event_types.push(event_type);
+        self.events.push(event);
+        Ok(())
     }
 }
 
@@ -255,13 +269,13 @@ impl PostingRows {
         &mut self,
         new_tx: NewTransaction,
         now: DateTime<Utc>,
-    ) -> Transaction {
+    ) -> Result<Transaction, Fault<lanes!(Fatal)>> {
         use es_entity::{EntityEventsBuilder, IntoEvents, TryFromEvents};
         let mut events = new_tx.into_events(EntityEventsBuilder::__from_caller());
         let types = events.new_event_types();
         let serialized = events.serialize_new_events();
         events.mark_new_events_persisted_at(now);
-        let transaction = Transaction::try_from_events(events).expect("transaction hydration");
+        let transaction = Transaction::try_from_events(events)?;
 
         let values = transaction.values();
         self.transactions.ids.push(values.id);
@@ -275,17 +289,21 @@ impl PostingRows {
             .push(values.correlation_id.clone());
         self.transactions.effectives.push(values.effective);
         self.tx_events
-            .push_initial(values.id.into(), types, serialized);
-        transaction
+            .push_initial(values.id.into(), types, serialized)?;
+        Ok(transaction)
     }
 
-    pub(super) fn push_entry(&mut self, new_entry: NewEntry, now: DateTime<Utc>) -> Entry {
+    pub(super) fn push_entry(
+        &mut self,
+        new_entry: NewEntry,
+        now: DateTime<Utc>,
+    ) -> Result<Entry, Fault<lanes!(Fatal)>> {
         use es_entity::{EntityEventsBuilder, IntoEvents, TryFromEvents};
         let mut events = new_entry.into_events(EntityEventsBuilder::__from_caller());
         let types = events.new_event_types();
         let serialized = events.serialize_new_events();
         events.mark_new_events_persisted_at(now);
-        let entry = Entry::try_from_events(events).expect("entry hydration");
+        let entry = Entry::try_from_events(events)?;
 
         let values = entry.values();
         self.entries.ids.push(values.id);
@@ -293,8 +311,8 @@ impl PostingRows {
         self.entries.account_ids.push(values.account_id);
         self.entries.transaction_ids.push(values.transaction_id);
         self.entry_events
-            .push_initial(values.id.into(), types, serialized);
-        entry
+            .push_initial(values.id.into(), types, serialized)?;
+        Ok(entry)
     }
 }
 
@@ -402,7 +420,11 @@ impl PostingRepo {
         .fetch_all(op.as_executor())
         .await?;
 
-        let now = rows.first().expect("anchor row always present").now;
+        // The query selects from a one-row anchor, so a missing row means
+        // the statement did not run as written.
+        let Some(now) = rows.first().map(|row| row.now) else {
+            return Err(sqlx::Error::RowNotFound);
+        };
         let mut template_versions = HashMap::new();
         for row in rows {
             if let (Some(code), Some(id), Some(version)) = (row.code, row.template_id, row.version)

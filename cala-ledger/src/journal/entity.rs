@@ -106,8 +106,13 @@ pub struct JournalUpdate {
     pub description: Option<String>,
 }
 
-impl From<(JournalValues, Vec<String>)> for JournalUpdate {
-    fn from((values, fields): (JournalValues, Vec<String>)) -> Self {
+/// Builds the update that set `fields` (the names a `JournalEvent::Updated`
+/// carries) to their values in `values`. The field names come from the
+/// caller, so an unknown one is a rejection.
+impl TryFrom<(JournalValues, Vec<String>)> for JournalUpdate {
+    type Error = super::error::UnknownJournalUpdateField;
+
+    fn try_from((values, fields): (JournalValues, Vec<String>)) -> Result<Self, Self::Error> {
         let mut update = JournalUpdate::default();
 
         for field in fields {
@@ -123,10 +128,10 @@ impl From<(JournalValues, Vec<String>)> for JournalUpdate {
                         update.description = Some(desc.clone());
                     }
                 }
-                _ => unreachable!("Unknown field: {}", field),
+                _ => return Err(super::error::UnknownJournalUpdateField),
             }
         }
-        update
+        Ok(update)
     }
 }
 
