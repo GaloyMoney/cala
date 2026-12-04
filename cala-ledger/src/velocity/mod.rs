@@ -378,22 +378,24 @@ mod __fuzz {
 
     pub fn fuzz_enforce(data: &[u8]) {
         let parts: Vec<&[u8]> = data.split(|&b| b == 0xFF).collect();
-        if parts.len() < 5 {
-            return;
-        }
-        let Ok(control) = serde_json::from_slice::<AccountVelocityControl>(parts[0]) else {
+        let [control_part, entry_part, snapshot_part, tx_part, account_part, ..] = parts.as_slice()
+        else {
             return;
         };
-        let Ok(entry) = serde_json::from_slice::<EntryValues>(parts[1]) else {
+        let Ok(control) = serde_json::from_slice::<AccountVelocityControl>(control_part) else {
             return;
         };
-        let Ok(snapshot) = serde_json::from_slice::<BalanceSnapshot>(parts[2]) else {
+        let Ok(entry) = serde_json::from_slice::<EntryValues>(entry_part) else {
             return;
         };
-        let Ok(tx) = serde_json::from_slice::<TransactionValues>(parts[3]) else {
+        let Ok(snapshot) = serde_json::from_slice::<BalanceSnapshot>(snapshot_part) else {
             return;
         };
-        let Ok(account) = serde_json::from_slice::<VelocityContextAccountValues>(parts[4]) else {
+        let Ok(tx) = serde_json::from_slice::<TransactionValues>(tx_part) else {
+            return;
+        };
+        let Ok(account) = serde_json::from_slice::<VelocityContextAccountValues>(account_part)
+        else {
             return;
         };
 

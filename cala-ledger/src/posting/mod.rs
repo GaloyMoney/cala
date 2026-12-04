@@ -229,35 +229,40 @@ impl Postings {
     ) -> Result<Transaction, Fail<PostingRejection, lanes!(Transient, Fatal)>> {
         let codes = vec![input.tx_template_code.clone()];
         let mut used = self.templates.resolve_in_op(db, &codes).await.lift()?;
-        let mut prepared = vec![self.prepare_one(
+        let mut prepared = self.prepare_one(
             &input,
             &used,
             PostingRef {
                 index: 0,
                 tx_id: input.tx_id,
             },
-        )?];
-        let (mut keys, locked) = self.lock_prepared(db, &prepared, &codes).await.lift()?;
+        )?;
+        let (mut keys, locked) = self
+            .lock_prepared(db, std::slice::from_ref(&prepared), &codes)
+            .await
+            .lift()?;
         // A stale template must be refreshed, then prepared again before reading.
         // Supplemental locks retain the original order and SQL footprint.
         if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
             used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
-            prepared = vec![self.prepare_one(
+            prepared = self.prepare_one(
                 &input,
                 &used,
                 PostingRef {
                     index: 0,
                     tx_id: input.tx_id,
                 },
-            )?];
-            keys = Self::entry_balance_keys(&prepared);
+            )?;
+            keys = Self::entry_balance_keys(std::slice::from_ref(&prepared));
             self.repo
                 .lock_balances_and_probe_templates_in_op(db, &keys, &[], db.maybe_now())
                 .await?;
         }
-        let read = self.read_prepared(db, &prepared, &keys).await?;
+        let read = self
+            .read_prepared(db, std::slice::from_ref(&prepared), &keys)
+            .await?;
         Self::validate_one(
-            &prepared[0],
+            &prepared,
             &read,
             PostingRef {
                 index: 0,
@@ -265,7 +270,7 @@ impl Postings {
             },
         )?;
         let transactions = self
-            .apply_prepared(db, prepared, read, locked.now)
+            .apply_prepared(db, vec![prepared], read, locked.now)
             .await
             .lift()?;
         Ok(transactions
@@ -520,13 +525,13 @@ impl Postings {
         prepared: &[PreparedTransaction],
         read: &PostingState,
     ) -> Result<(), ValidatePostingRejection> {
-        for (index, prepared) in prepared.iter().enumerate() {
+        for (index, (input, prepared)) in batch.iter().zip(prepared).enumerate() {
             Self::validate_one(
                 prepared,
                 read,
                 PostingRef {
                     index,
-                    tx_id: batch[index].tx_id,
+                    tx_id: input.tx_id,
                 },
             )?;
         }

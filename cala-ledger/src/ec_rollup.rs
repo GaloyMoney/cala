@@ -319,13 +319,13 @@ mod __fuzz {
 
     pub fn fuzz_batch(data: &[u8]) {
         let parts: Vec<&[u8]> = data.split(|&b| b == 0xFF).collect();
-        if parts.len() < 2 {
-            return;
-        }
-        let Ok(txs) = serde_json::from_slice::<Vec<FuzzTx>>(parts[0]) else {
+        let [txs_part, entries_part, ..] = parts.as_slice() else {
             return;
         };
-        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(parts[1]) else {
+        let Ok(txs) = serde_json::from_slice::<Vec<FuzzTx>>(txs_part) else {
+            return;
+        };
+        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(entries_part) else {
             return;
         };
 

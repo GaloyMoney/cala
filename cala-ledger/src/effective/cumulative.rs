@@ -22,6 +22,10 @@ pub struct InvalidEffectiveDates;
 #[derive(Debug, Clone)]
 pub struct EffectiveDates {
     dates: Vec<NaiveDate>,
+    /// The first and last of `dates`, captured when the non-empty set is
+    /// checked so reading them cannot fail.
+    first: NaiveDate,
+    last: NaiveDate,
 }
 
 impl EffectiveDates {
@@ -33,10 +37,13 @@ impl EffectiveDates {
         let mut dates: Vec<NaiveDate> = dates.into_iter().collect();
         dates.sort_unstable();
         dates.dedup();
-        if dates.is_empty() || dates.len() > MAX_EFFECTIVE_DATES {
+        if dates.len() > MAX_EFFECTIVE_DATES {
             return Err(InvalidEffectiveDates);
         }
-        Ok(Self { dates })
+        let (Some(&first), Some(&last)) = (dates.first(), dates.last()) else {
+            return Err(InvalidEffectiveDates);
+        };
+        Ok(Self { dates, first, last })
     }
 
     /// The distinct dates, ascending.
@@ -54,11 +61,11 @@ impl EffectiveDates {
     }
 
     pub fn first(&self) -> NaiveDate {
-        self.dates[0]
+        self.first
     }
 
     pub fn last(&self) -> NaiveDate {
-        self.dates[self.dates.len() - 1]
+        self.last
     }
 }
 
@@ -83,7 +90,7 @@ impl CumulativeBalances {
         self.entries
             .binary_search_by_key(&date, |entry| entry.date)
             .ok()
-            .map(|index| &self.entries[index])
+            .and_then(|index| self.entries.get(index))
     }
 
     /// Cumulative balance as of `date`. `None` only when `date` was not

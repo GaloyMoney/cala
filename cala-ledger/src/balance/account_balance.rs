@@ -27,8 +27,7 @@ impl AccountBalance {
         currency: Currency,
         balance_type: DebitOrCredit,
     ) -> Self {
-        use chrono::{TimeZone, Utc};
-        let zero_time = Utc.timestamp_opt(0, 0).single().expect("0 timestamp");
+        let zero_time = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
         let zero_entry = EntryId::from(super::snapshot::UNASSIGNED_ENTRY_ID);
         Self {
             balance_type,

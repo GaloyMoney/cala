@@ -251,7 +251,11 @@ impl Calculations {
         }
         let deltas = deltas.into_deltas();
         stats.deltas += deltas.len();
-        let modified_at = modified_at.expect("a non-empty group has a created_at");
+        // `None` means the group had no transactions, so there are no deltas:
+        // the same early return as `deltas.is_empty()` above.
+        let Some(modified_at) = modified_at else {
+            return Ok(());
+        };
         self.effective
             .apply_deltas_in_op(op, journal_id, &deltas, modified_at)
             .await

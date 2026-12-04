@@ -1,7 +1,7 @@
 use cala_ledger_kernel::{DebitOrCredit, Layer};
 use cala_money::{CurrencyCode, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
-use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use std::{collections::HashMap, sync::Arc};
@@ -130,12 +130,8 @@ impl CelValue {
             CelValue::Null => Value::Null,
             CelValue::Decimal(d) => Value::Opaque(Arc::new(CelDecimal(d))),
             CelValue::Date(d) => {
-                let dt = d.and_hms_opt(0, 0, 0).expect("midnight is valid");
-                Value::Timestamp(
-                    FixedOffset::east_opt(0)
-                        .expect("UTC offset is valid")
-                        .from_utc_datetime(&dt),
-                )
+                let dt = d.and_time(NaiveTime::MIN);
+                Value::Timestamp(Utc.from_utc_datetime(&dt).fixed_offset())
             }
             CelValue::Timestamp(ts) => Value::Timestamp(ts.fixed_offset()),
             CelValue::Uuid(id) => Value::Opaque(Arc::new(CelUuid(id))),
@@ -292,10 +288,11 @@ impl From<serde_json::Value> for CelValue {
                     CelValue::UInt(u)
                 } else if let Some(i) = n.as_i64() {
                     CelValue::Int(i)
-                } else if let Some(f) = n.as_f64() {
-                    CelValue::Double(f)
                 } else {
-                    unimplemented!()
+                    // (default) `serde_json` as built today cannot produce a
+                    // number that is none of u64, i64 and f64; `Null` is then
+                    // refused by the type coercion that follows.
+                    n.as_f64().map(CelValue::Double).unwrap_or(CelValue::Null)
                 }
             }
             String(s) => CelValue::String(Arc::from(s)),
