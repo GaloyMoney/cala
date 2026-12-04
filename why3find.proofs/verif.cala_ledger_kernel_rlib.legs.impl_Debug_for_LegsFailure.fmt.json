@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_debug_struct_field3_finish": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      },
+      "vc_elim_Unbalanced": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_fmt_LegsFailure": { "prover": "z3", "time": 0.011 },
+      "vc_write_str": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}
