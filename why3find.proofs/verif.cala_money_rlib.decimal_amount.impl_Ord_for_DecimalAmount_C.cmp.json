@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_cmp_Decimal": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_cmp_DecimalAmount_C": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_cmp_Decimal": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_cmp_DecimalAmount_C": { "prover": "alt-ergo", "time": 0.004 }
     }
   }
 }

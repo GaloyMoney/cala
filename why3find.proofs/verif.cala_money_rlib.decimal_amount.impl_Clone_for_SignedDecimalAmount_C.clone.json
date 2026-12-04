@@ -4,7 +4,7 @@
     "Coma": {
       "vc_clone_SignedDecimalAmount_C": {
         "prover": "alt-ergo",
-        "time": 0.006
+        "time": 0.005
       }
     }
   }

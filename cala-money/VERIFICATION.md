@@ -72,10 +72,11 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | A4 | `mul_ratio` and its split conservation (`law_mul_ratio_split`) | proved |
 | A5 | `SignedAmount` operations | proved |
 | A6 | `DecimalAmount::try_new`, `to_exact`, `round_to` (and the signed versions) | proved |
-| A7 | `AnyAmount` operations, including "mismatch exactly when currencies differ" | proved |
-| A8 | Conversions between the three levels preserve `value38` | proved |
+| A7 | `DecimalAmount<C>` and `SignedDecimalAmount<C>` arithmetic for every `Currency`, static or runtime (`AnyAmount`), including "mismatch exactly when currencies differ" | proved |
+| A8 | Conversions between the three levels, and between a static and a runtime currency, preserve `value38` | proved |
+| A9 | Both `Currency` implementations (`CurrencyCode` and every `StaticCurrency`) meet the trait's contracts | proved |
 
-Totals: 1273 certificate files. A clean run (certificates, `verif/`,
+Totals: 1265 certificate files. A clean run (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
 
@@ -131,9 +132,9 @@ failure is attributable), and X9 alone.
 | X4 | `strip_zeros` stops one iteration early (`while e > 1`) | `strip_zeros` | `strip_zeros` |
 | X5 | the widen macro uses `$to - $from + 1` | every `WidenInto` impl | all 91 `WidenInto` impls for `Amount` and all 91 for `SignedAmount` |
 | X6 | `to_exact` ignores the remainder (rounds toward zero instead) | `to_exact` | `DecimalAmount::to_exact` |
-| X7 | `AnyAmount::checked_add` skips the currency check | `AnyAmount::checked_add` | `AnyAmount::checked_add` |
+| X7 | `DecimalAmount::checked_add` skips the currency check (re-run on the generic type) | `DecimalAmount::checked_add` | `DecimalAmount::checked_add` |
 | X8 | `SignedDecimal::checked_add` drops the sign of the second operand | `SignedDecimal::checked_add` | `SignedDecimal::checked_add` |
-| X9 | `ensures(false)` on `raw::pow10`, `Decimal::normalize` and `AnyAmount::checked_sub` | all three | all three |
+| X9 | `ensures(false)` on `raw::pow10`, `Decimal::normalize` and `AnyAmount::checked_sub` (now `DecimalAmount::checked_sub`) | all three | all three |
 
 In the X9 run one generated `WidenInto` impl also timed out; the machine's load
 average was above 100 at the time, and an `ensures(false)` on a callee can only

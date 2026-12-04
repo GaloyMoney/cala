@@ -5,9 +5,9 @@
       "vc_from_SignedDecimal": { "prover": "alt-ergo", "time": 0.005 },
       "vc_from_SignedDecimalAmount_C": {
         "prover": "alt-ergo",
-        "time": 0.007
+        "time": 0.009
       },
-      "vc_from_value_C": { "prover": "alt-ergo", "time": 0.005 }
+      "vc_new_C": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }
