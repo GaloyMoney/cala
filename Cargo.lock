@@ -345,6 +345,7 @@ dependencies = [
  "cached",
  "cala-cel-interpreter",
  "cala-ledger-core-types",
+ "cala-ledger-kernel",
  "cala-money",
  "chrono",
  "es-entity",

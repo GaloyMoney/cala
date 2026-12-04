@@ -6,6 +6,7 @@ mod repo;
 
 pub mod error;
 
+use cala_ledger_kernel::{check_balanced, Leg, LegsFailure};
 use cala_money::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
@@ -288,7 +289,7 @@ impl TxTemplates {
     ) -> Result<Vec<NewEntry>, PreparePostingRejection> {
         let transaction_id = posting.tx_id;
         let mut new_entries = Vec::with_capacity(tmpl.entries.len());
-        let mut totals = HashMap::new();
+        let mut legs = Vec::with_capacity(tmpl.entries.len());
         let mut sequence = 0u32;
         for entry in tmpl.entries.iter() {
             if let Some(condition) = entry.condition.as_ref() {
@@ -352,14 +353,12 @@ impl TxTemplates {
                 }
             })?;
 
-            let total = totals
-                .entry((currency, layer))
-                .or_insert(SignedDecimal::ZERO);
-            *total = match direction {
-                DebitOrCredit::Debit => total.checked_sub(units),
-                DebitOrCredit::Credit => total.checked_add(units),
-            }
-            .expect("balance overflow");
+            legs.push(Leg {
+                currency,
+                layer,
+                direction,
+                units,
+            });
             let description: Option<String> = match entry.description.as_ref() {
                 Some(description) => Some(description.try_evaluate(ctx).map_err(|source| {
                     PreparePostingRejection::Cel {
@@ -398,9 +397,22 @@ impl TxTemplates {
             );
         }
 
-        for ((c, l), v) in totals {
-            if !v.is_zero() {
-                return Err(PreparePostingRejection::unbalanced(c, l, v, posting));
+        match check_balanced(&legs) {
+            Ok(()) => {}
+            Err(LegsFailure::Unbalanced {
+                currency,
+                layer,
+                difference,
+            }) => {
+                return Err(PreparePostingRejection::unbalanced(
+                    currency, layer, difference, posting,
+                ));
+            }
+            Err(LegsFailure::Overflow) => {
+                return Err(PreparePostingRejection::AmountOutOfRange {
+                    posting,
+                    source: cala_money::MoneyRejection::Overflow,
+                });
             }
         }
 

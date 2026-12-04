@@ -99,6 +99,14 @@ pub enum PreparePostingRejection {
         #[source]
         source: Box<ParamValueRejection>,
     },
+    /// A per-currency, per-layer total of the template's entries does not fit.
+    #[rejection(code = "CALA_POSTING_TOTAL_OUT_OF_RANGE")]
+    #[error("Posting total out of range")]
+    AmountOutOfRange {
+        posting: PostingRef,
+        #[source]
+        source: cala_money::MoneyRejection,
+    },
     #[error("{0}")]
     #[rejection(delegate, from)]
     TemplateNotFound(crate::tx_template::error::TxTemplateNotFound),
@@ -274,6 +282,7 @@ mod contract_tests {
     fn preparation_context(error: PreparePostingRejection) -> Option<PostingRef> {
         match error {
             PreparePostingRejection::UnbalancedTransaction { posting, .. }
+            | PreparePostingRejection::AmountOutOfRange { posting, .. }
             | PreparePostingRejection::Cel { posting, .. }
             | PreparePostingRejection::Default { posting, .. }
             | PreparePostingRejection::Param { posting, .. } => Some(posting),
@@ -306,6 +315,7 @@ mod contract_tests {
                 BatchPreparePostingRejection::DuplicateTransactionIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::DuplicateExternalIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::UnbalancedTransaction { posting, .. }
+                | BatchPreparePostingRejection::AmountOutOfRange { posting, .. }
                 | BatchPreparePostingRejection::Cel { posting, .. }
                 | BatchPreparePostingRejection::Default { posting, .. }
                 | BatchPreparePostingRejection::Param { posting, .. } => Some(posting),
