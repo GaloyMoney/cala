@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_into_decimal_C": { "prover": "alt-ergo", "time": 0.006 } }
-  }
-}

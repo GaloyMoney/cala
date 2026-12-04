@@ -1,13 +1,18 @@
-//! `DecimalAmount<C>` and `SignedDecimalAmount<C>`: amounts whose currency is
-//! in the type and whose precision is known only at runtime. A balance read
-//! produces one: the currency is known, the stored precision is not.
+//! `DecimalAmount<C>` and `SignedDecimalAmount<C>`: amounts whose precision is
+//! known only at runtime, in a currency `C`.
+//!
+//! `C` is any [`Currency`]. With a static currency (`DecimalAmount<Usd>`) the
+//! currency is in the type and mixing two currencies does not compile. With
+//! [`AnyCurrency`] ([`AnyAmount`], [`AnySignedAmount`]) the currency is a
+//! stored value, and an operation on two currencies is rejected with
+//! `CurrencyMismatch`. A balance read produces one: the precision stored is
+//! not known in advance.
 
 use core::cmp::Ordering;
-use core::marker::PhantomData;
 
 use crate::{
-    Amount, CurrencyCode, Decimal, MoneyRejection, Rounding, SignedAmount, SignedDecimal,
-    StaticCurrency,
+    Amount, AnyCurrency, Currency, CurrencyCode, Decimal, MoneyRejection, Rounding, SignedAmount,
+    SignedDecimal, StaticCurrency,
 };
 
 #[cfg(creusot)]
@@ -22,28 +27,46 @@ use creusot_std::{
     model::DeepModel,
 };
 
-/// An amount of currency `C` at a runtime precision.
+/// An amount of currency `C` at a runtime precision. Never negative.
 #[derive(Debug)]
-pub struct DecimalAmount<C: StaticCurrency> {
+pub struct DecimalAmount<C: Currency> {
     value: Decimal,
-    _currency: PhantomData<C>,
+    currency: C,
 }
 
-impl<C: StaticCurrency> Clone for DecimalAmount<C> {
+/// An amount in a runtime currency, at a runtime precision. Never negative.
+///
+/// There is no `Ord`: amounts in different currencies have no order. Use
+/// [`DecimalAmount::partial_cmp_same_currency`].
+pub type AnyAmount = DecimalAmount<AnyCurrency>;
+
+impl<C: Currency> Clone for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result == *self))]
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<C: StaticCurrency> Copy for DecimalAmount<C> {}
+impl<C: Currency> Copy for DecimalAmount<C> {}
 
 #[cfg(creusot)]
-impl<C: StaticCurrency> DecimalAmount<C> {
+impl<C: Currency> DecimalAmount<C> {
     /// The value, as a [`Decimal`].
     #[logic]
     pub fn value_log(self) -> Decimal {
         self.value
+    }
+
+    /// The currency.
+    #[logic]
+    pub fn currency_log(self) -> C {
+        self.currency
+    }
+
+    /// The code of the currency.
+    #[logic(open)]
+    pub fn code_log(self) -> CurrencyCode {
+        self.currency_log().code_log()
     }
 
     /// The value multiplied by `10^38`.
@@ -53,6 +76,8 @@ impl<C: StaticCurrency> DecimalAmount<C> {
     }
 }
 
+/// In a static currency the model is the value alone: the currency is in the
+/// type.
 #[cfg(creusot)]
 impl<C: StaticCurrency> DeepModel for DecimalAmount<C> {
     type DeepModelTy = Int;
@@ -60,6 +85,109 @@ impl<C: StaticCurrency> DeepModel for DecimalAmount<C> {
     #[logic(open)]
     fn deep_model(self) -> Int {
         self.value38()
+    }
+}
+
+/// In a runtime currency the model is the value and the currency.
+#[cfg(creusot)]
+impl DeepModel for DecimalAmount<AnyCurrency> {
+    type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
+
+    #[logic(open)]
+    fn deep_model(self) -> Self::DeepModelTy {
+        (self.value38(), self.currency_log().deep_model())
+    }
+}
+
+impl<C: Currency> DecimalAmount<C> {
+    /// An amount of `value` in `currency`.
+    #[cfg_attr(creusot, ensures(result.value_log() == value && result.currency_log() == currency))]
+    pub fn new(value: Decimal, currency: C) -> Self {
+        Self { value, currency }
+    }
+
+    /// The value.
+    #[cfg_attr(creusot, ensures(result == self.value_log()))]
+    pub fn value(self) -> Decimal {
+        self.value
+    }
+
+    /// The code of the currency.
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
+    pub fn currency(self) -> CurrencyCode {
+        self.currency.currency_code()
+    }
+
+    /// `self + other`. `CurrencyMismatch` exactly when the currencies differ
+    /// (never for a static currency), otherwise as [`Decimal::checked_add`].
+    /// The result keeps the currency.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.value38() == self.value38() + other.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(MoneyRejection::Overflow) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && self.value_log().aligned_units(other.value_log())
+                + other.value_log().aligned_units(self.value_log()) > u128::MAX@,
+        Err(_) => false,
+    }))]
+    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(MoneyRejection::CurrencyMismatch);
+        }
+        match self.value.checked_add(other.value) {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self - other`. `CurrencyMismatch` exactly when the currencies differ
+    /// (never for a static currency), otherwise as [`Decimal::checked_sub`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.value38() == self.value38() - other.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(MoneyRejection::Negative) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && other.value38() > self.value38(),
+        Err(MoneyRejection::Overflow) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && other.value38() <= self.value38()
+            && self.value_log().aligned_units(other.value_log()) > u128::MAX@,
+        Err(_) => false,
+    }))]
+    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(MoneyRejection::CurrencyMismatch);
+        }
+        match self.value.checked_sub(other.value) {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The order of the values when the currencies are equal; `None` when they
+    /// differ.
+    #[cfg_attr(creusot, ensures(match result {
+        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+            && o == self.value38().cmp_log(other.value38()),
+        None => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return None;
+        }
+        Some(self.value.cmp(&other.value))
     }
 }
 
@@ -76,27 +204,7 @@ impl<C: StaticCurrency> DecimalAmount<C> {
         if currency != C::CODE {
             return Err(MoneyRejection::CurrencyMismatch);
         }
-        Ok(Self::from_value(value))
-    }
-
-    /// An amount of `C` with this value.
-    #[cfg_attr(creusot, ensures(result.value_log() == value))]
-    pub(crate) fn from_value(value: Decimal) -> Self {
-        Self {
-            value,
-            _currency: PhantomData,
-        }
-    }
-
-    /// The value.
-    #[cfg_attr(creusot, ensures(result == self.value_log()))]
-    pub fn into_decimal(self) -> Decimal {
-        self.value
-    }
-
-    /// The currency, `C::CODE`.
-    pub fn currency(self) -> CurrencyCode {
-        C::CODE
+        Ok(Self::new(value, C::INSTANCE))
     }
 
     /// The same value as an `Amount<C, SUB>`. A stored precision coarser than
@@ -153,41 +261,46 @@ impl<C: StaticCurrency> DecimalAmount<C> {
             Err(e) => Err(e),
         }
     }
+}
 
-    /// `self + other`, as [`Decimal::checked_add`].
+impl DecimalAmount<AnyCurrency> {
+    /// This amount as an amount of the static currency `C`. `CurrencyMismatch`
+    /// exactly when the currency is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.value38() == self.value38() + other.value38(),
-        Err(MoneyRejection::Overflow) => self.value_log().aligned_units(other.value_log())
-            + other.value_log().aligned_units(self.value_log()) > u128::MAX@,
+        Ok(a) => a.value38() == self.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.currency_log().deep_model() != C::CODE.deep_model(),
         Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
-        match self.value.checked_add(other.value) {
-            Ok(value) => Ok(Self::from_value(value)),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// `self - other`, as [`Decimal::checked_sub`].
-    #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.value38() == self.value38() - other.value38(),
-        Err(MoneyRejection::Negative) => other.value38() > self.value38(),
-        Err(MoneyRejection::Overflow) => other.value38() <= self.value38()
-            && self.value_log().aligned_units(other.value_log()) > u128::MAX@,
-        Err(_) => false,
-    }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
-        match self.value.checked_sub(other.value) {
-            Ok(value) => Ok(Self::from_value(value)),
-            Err(e) => Err(e),
-        }
+    pub fn try_into_static<C: StaticCurrency>(self) -> Result<DecimalAmount<C>, MoneyRejection> {
+        DecimalAmount::try_new(self.currency, self.value)
     }
 }
 
 impl<C: StaticCurrency, const SUB: u8> From<Amount<C, SUB>> for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result.value38() == value.value38()))]
     fn from(value: Amount<C, SUB>) -> Self {
-        Self::from_value(value.to_decimal())
+        Self::new(value.to_decimal(), C::INSTANCE)
+    }
+}
+
+impl<C: StaticCurrency> From<DecimalAmount<C>> for DecimalAmount<AnyCurrency> {
+    #[cfg_attr(creusot, ensures(
+        result.value38() == value.value38()
+            && result.currency_log().deep_model() == C::CODE.deep_model()
+    ))]
+    fn from(value: DecimalAmount<C>) -> Self {
+        Self::new(value.value, C::CODE)
+    }
+}
+
+impl<C: StaticCurrency, const SUB: u8> From<Amount<C, SUB>> for DecimalAmount<AnyCurrency> {
+    #[cfg_attr(creusot, ensures(
+        result.value38() == value.value38()
+            && result.currency_log().deep_model() == C::CODE.deep_model()
+    ))]
+    fn from(value: Amount<C, SUB>) -> Self {
+        Self::new(value.to_decimal(), C::CODE)
     }
 }
 
@@ -199,6 +312,16 @@ impl<C: StaticCurrency> PartialEq for DecimalAmount<C> {
 }
 
 impl<C: StaticCurrency> Eq for DecimalAmount<C> {}
+
+/// Equal when the currencies are equal and the values are equal by value.
+impl PartialEq for DecimalAmount<AnyCurrency> {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        self.currency == other.currency && self.value == other.value
+    }
+}
+
+impl Eq for DecimalAmount<AnyCurrency> {}
 
 impl<C: StaticCurrency> PartialOrd for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(
@@ -220,26 +343,41 @@ impl<C: StaticCurrency> Ord for DecimalAmount<C> {
 
 /// A signed amount of currency `C` at a runtime precision.
 #[derive(Debug)]
-pub struct SignedDecimalAmount<C: StaticCurrency> {
+pub struct SignedDecimalAmount<C: Currency> {
     value: SignedDecimal,
-    _currency: PhantomData<C>,
+    currency: C,
 }
 
-impl<C: StaticCurrency> Clone for SignedDecimalAmount<C> {
+/// A signed amount in a runtime currency, at a runtime precision.
+pub type AnySignedAmount = SignedDecimalAmount<AnyCurrency>;
+
+impl<C: Currency> Clone for SignedDecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result == *self))]
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<C: StaticCurrency> Copy for SignedDecimalAmount<C> {}
+impl<C: Currency> Copy for SignedDecimalAmount<C> {}
 
 #[cfg(creusot)]
-impl<C: StaticCurrency> SignedDecimalAmount<C> {
+impl<C: Currency> SignedDecimalAmount<C> {
     /// The value, as a [`SignedDecimal`].
     #[logic]
     pub fn value_log(self) -> SignedDecimal {
         self.value
+    }
+
+    /// The currency.
+    #[logic]
+    pub fn currency_log(self) -> C {
+        self.currency
+    }
+
+    /// The code of the currency.
+    #[logic(open)]
+    pub fn code_log(self) -> CurrencyCode {
+        self.currency_log().code_log()
     }
 
     /// The value multiplied by `10^38`.
@@ -259,6 +397,110 @@ impl<C: StaticCurrency> DeepModel for SignedDecimalAmount<C> {
     }
 }
 
+#[cfg(creusot)]
+impl DeepModel for SignedDecimalAmount<AnyCurrency> {
+    type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
+
+    #[logic(open)]
+    fn deep_model(self) -> Self::DeepModelTy {
+        (self.value38(), self.currency_log().deep_model())
+    }
+}
+
+impl<C: Currency> SignedDecimalAmount<C> {
+    /// An amount of `value` in `currency`.
+    #[cfg_attr(creusot, ensures(result.value_log() == value && result.currency_log() == currency))]
+    pub fn new(value: SignedDecimal, currency: C) -> Self {
+        Self { value, currency }
+    }
+
+    /// The value.
+    #[cfg_attr(creusot, ensures(result == self.value_log()))]
+    pub fn value(self) -> SignedDecimal {
+        self.value
+    }
+
+    /// The code of the currency.
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
+    pub fn currency(self) -> CurrencyCode {
+        self.currency.currency_code()
+    }
+
+    /// `self + other`. `CurrencyMismatch` exactly when the currencies differ
+    /// (never for a static currency), otherwise as
+    /// [`SignedDecimal::checked_add`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.value38() == self.value38() + other.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(MoneyRejection::Overflow) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && SignedDecimal::add_overflows(
+                self.value_log().negative_log(), self.value_log().magnitude_log(),
+                other.value_log().negative_log(), other.value_log().magnitude_log()),
+        Err(_) => false,
+    }))]
+    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(MoneyRejection::CurrencyMismatch);
+        }
+        match self.value.checked_add(other.value) {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self - other`. `CurrencyMismatch` exactly when the currencies differ
+    /// (never for a static currency), otherwise as
+    /// [`SignedDecimal::checked_sub`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.value38() == self.value38() - other.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(MoneyRejection::Overflow) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && SignedDecimal::add_overflows(
+                self.value_log().negative_log(), self.value_log().magnitude_log(),
+                !other.value_log().negative_log()
+                    && other.value_log().magnitude_log().units_log() != 0,
+                other.value_log().magnitude_log()),
+        Err(_) => false,
+    }))]
+    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(MoneyRejection::CurrencyMismatch);
+        }
+        match self.value.checked_sub(other.value) {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The order of the values when the currencies are equal; `None` when they
+    /// differ.
+    #[cfg_attr(creusot, ensures(match result {
+        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+            && o == self.value38().cmp_log(other.value38()),
+        None => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return None;
+        }
+        Some(self.value.cmp(&other.value))
+    }
+}
+
 impl<C: StaticCurrency> SignedDecimalAmount<C> {
     /// A signed amount of `C` from a runtime currency and value.
     /// `CurrencyMismatch` exactly when `currency` is not `C::CODE`.
@@ -272,27 +514,7 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
         if currency != C::CODE {
             return Err(MoneyRejection::CurrencyMismatch);
         }
-        Ok(Self::from_value(value))
-    }
-
-    /// A signed amount of `C` with this value.
-    #[cfg_attr(creusot, ensures(result.value_log() == value))]
-    pub(crate) fn from_value(value: SignedDecimal) -> Self {
-        Self {
-            value,
-            _currency: PhantomData,
-        }
-    }
-
-    /// The value.
-    #[cfg_attr(creusot, ensures(result == self.value_log()))]
-    pub fn into_decimal(self) -> SignedDecimal {
-        self.value
-    }
-
-    /// The currency, `C::CODE`.
-    pub fn currency(self) -> CurrencyCode {
-        C::CODE
+        Ok(Self::new(value, C::INSTANCE))
     }
 
     /// The same value as a `SignedAmount<C, SUB>`; as
@@ -359,51 +581,59 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
             Err(e) => Err(e),
         }
     }
+}
 
-    /// `self + other`, as [`SignedDecimal::checked_add`].
+impl SignedDecimalAmount<AnyCurrency> {
+    /// This amount as a signed amount of the static currency `C`.
+    /// `CurrencyMismatch` exactly when the currency is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.value38() == self.value38() + other.value38(),
-        Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
-            self.value_log().negative_log(), self.value_log().magnitude_log(),
-            other.value_log().negative_log(), other.value_log().magnitude_log()),
+        Ok(a) => a.value38() == self.value38(),
+        Err(MoneyRejection::CurrencyMismatch) =>
+            self.currency_log().deep_model() != C::CODE.deep_model(),
         Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
-        match self.value.checked_add(other.value) {
-            Ok(value) => Ok(Self::from_value(value)),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// `self - other`, as [`SignedDecimal::checked_sub`].
-    #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.value38() == self.value38() - other.value38(),
-        Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
-            self.value_log().negative_log(), self.value_log().magnitude_log(),
-            !other.value_log().negative_log()
-                && other.value_log().magnitude_log().units_log() != 0,
-            other.value_log().magnitude_log()),
-        Err(_) => false,
-    }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
-        match self.value.checked_sub(other.value) {
-            Ok(value) => Ok(Self::from_value(value)),
-            Err(e) => Err(e),
-        }
+    pub fn try_into_static<C: StaticCurrency>(
+        self,
+    ) -> Result<SignedDecimalAmount<C>, MoneyRejection> {
+        SignedDecimalAmount::try_new(self.currency, self.value)
     }
 }
 
 impl<C: StaticCurrency, const SUB: u8> From<SignedAmount<C, SUB>> for SignedDecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result.value38() == value.value38()))]
     fn from(value: SignedAmount<C, SUB>) -> Self {
-        Self::from_value(value.to_decimal())
+        Self::new(value.to_decimal(), C::INSTANCE)
     }
 }
 
-impl<C: StaticCurrency> From<DecimalAmount<C>> for SignedDecimalAmount<C> {
-    #[cfg_attr(creusot, ensures(result.value38() == value.value38()))]
+impl<C: Currency> From<DecimalAmount<C>> for SignedDecimalAmount<C> {
+    #[cfg_attr(creusot, ensures(
+        result.value38() == value.value38() && result.currency_log() == value.currency_log()
+    ))]
     fn from(value: DecimalAmount<C>) -> Self {
-        Self::from_value(SignedDecimal::from(value.value))
+        Self::new(SignedDecimal::from(value.value), value.currency)
+    }
+}
+
+impl<C: StaticCurrency> From<SignedDecimalAmount<C>> for SignedDecimalAmount<AnyCurrency> {
+    #[cfg_attr(creusot, ensures(
+        result.value38() == value.value38()
+            && result.currency_log().deep_model() == C::CODE.deep_model()
+    ))]
+    fn from(value: SignedDecimalAmount<C>) -> Self {
+        Self::new(value.value, C::CODE)
+    }
+}
+
+impl<C: StaticCurrency, const SUB: u8> From<SignedAmount<C, SUB>>
+    for SignedDecimalAmount<AnyCurrency>
+{
+    #[cfg_attr(creusot, ensures(
+        result.value38() == value.value38()
+            && result.currency_log().deep_model() == C::CODE.deep_model()
+    ))]
+    fn from(value: SignedAmount<C, SUB>) -> Self {
+        Self::new(value.to_decimal(), C::CODE)
     }
 }
 
@@ -415,6 +645,16 @@ impl<C: StaticCurrency> PartialEq for SignedDecimalAmount<C> {
 }
 
 impl<C: StaticCurrency> Eq for SignedDecimalAmount<C> {}
+
+/// Equal when the currencies are equal and the values are equal by value.
+impl PartialEq for SignedDecimalAmount<AnyCurrency> {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        self.currency == other.currency && self.value == other.value
+    }
+}
+
+impl Eq for SignedDecimalAmount<AnyCurrency> {}
 
 impl<C: StaticCurrency> PartialOrd for SignedDecimalAmount<C> {
     #[cfg_attr(creusot, ensures(
@@ -439,6 +679,14 @@ mod tests {
 
     fn s(units: u128, exponent: u8) -> Decimal {
         Decimal::new(units, exponent).unwrap()
+    }
+
+    fn usd(units: u128, exponent: u8) -> AnyAmount {
+        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::USD)
+    }
+
+    fn btc(units: u128, exponent: u8) -> AnyAmount {
+        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::BTC)
     }
 
     #[test]
@@ -504,21 +752,97 @@ mod tests {
     fn arithmetic_and_conversions() {
         let a = DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(15, 1)).unwrap();
         let b = DecimalAmount::<Usd>::from(Amount::<Usd>::from_units(25));
-        assert_eq!(a.checked_add(b).unwrap().into_decimal(), s(175, 2));
-        assert_eq!(a.checked_sub(b).unwrap().into_decimal(), s(125, 2));
+        assert_eq!(a.checked_add(b).unwrap().value(), s(175, 2));
+        assert_eq!(a.checked_sub(b).unwrap().value(), s(125, 2));
         assert!(matches!(b.checked_sub(a), Err(MoneyRejection::Negative)));
         assert!(b < a);
         let signed = SignedDecimalAmount::from(b);
-        assert_eq!(
-            signed.into_decimal(),
-            SignedDecimal::new(false, 25, 2).unwrap()
-        );
+        assert_eq!(signed.value(), SignedDecimal::new(false, 25, 2).unwrap());
         let neg = SignedDecimalAmount::from(SignedAmount::<Usd>::new(true, 25));
         assert!(neg < signed);
-        assert!(neg.checked_add(signed).unwrap().into_decimal().is_zero());
+        assert!(neg.checked_add(signed).unwrap().value().is_zero());
         assert_eq!(
-            neg.checked_sub(signed).unwrap().into_decimal(),
+            neg.checked_sub(signed).unwrap().value(),
             SignedDecimal::new(true, 50, 2).unwrap()
         );
+    }
+
+    #[test]
+    fn same_currency_arithmetic() {
+        let sum = usd(15, 1).checked_add(usd(1, 3)).unwrap();
+        assert_eq!(sum, usd(1501, 3));
+        assert_eq!(sum.currency(), CurrencyCode::USD);
+        assert_eq!(usd(15, 1).checked_sub(usd(5, 1)).unwrap(), usd(1, 0));
+        assert!(matches!(
+            usd(1, 1).checked_sub(usd(5, 1)),
+            Err(MoneyRejection::Negative)
+        ));
+        assert!(matches!(
+            usd(u128::MAX, 0).checked_add(usd(1, 0)),
+            Err(MoneyRejection::Overflow)
+        ));
+    }
+
+    #[test]
+    fn mismatch_exactly_when_currencies_differ() {
+        assert!(matches!(
+            usd(1, 0).checked_add(btc(1, 0)),
+            Err(MoneyRejection::CurrencyMismatch)
+        ));
+        assert!(matches!(
+            usd(1, 0).checked_sub(btc(1, 0)),
+            Err(MoneyRejection::CurrencyMismatch)
+        ));
+        assert_eq!(usd(1, 0).partial_cmp_same_currency(&btc(1, 0)), None);
+        assert_eq!(
+            usd(2, 0).partial_cmp_same_currency(&usd(15, 1)),
+            Some(Ordering::Greater)
+        );
+        assert_ne!(usd(1, 0), btc(1, 0));
+        assert_eq!(usd(10, 1), usd(1, 0));
+    }
+
+    #[test]
+    fn static_conversions() {
+        assert!(usd(1, 0).try_into_static::<Usd>().is_ok());
+        assert!(matches!(
+            usd(1, 0).try_into_static::<Btc>(),
+            Err(MoneyRejection::CurrencyMismatch)
+        ));
+        let from_amount = AnyAmount::from(Amount::<Usd>::from_units(150));
+        assert_eq!(from_amount, usd(150, 2));
+        let from_decimal =
+            AnyAmount::from(DecimalAmount::<Btc>::from(Amount::<Btc, 3>::from_units(7)));
+        assert_eq!(from_decimal, btc(7, 11));
+        let signed = AnySignedAmount::from(SignedAmount::<Usd>::new(true, 150));
+        assert_eq!(signed.currency(), CurrencyCode::USD);
+        assert!(signed.value().is_negative());
+        let total = signed
+            .checked_add(AnySignedAmount::from(usd(2, 0)))
+            .unwrap();
+        assert_eq!(total.value(), SignedDecimal::new(false, 50, 2).unwrap());
+        assert!(matches!(
+            signed.checked_sub(AnySignedAmount::from(btc(1, 0))),
+            Err(MoneyRejection::CurrencyMismatch)
+        ));
+        assert!(signed.try_into_static::<Usd>().is_ok());
+        assert_eq!(
+            signed.partial_cmp_same_currency(&AnySignedAmount::from(usd(0, 0))),
+            Some(Ordering::Less)
+        );
+    }
+
+    #[test]
+    fn one_type_serves_both_currency_forms() {
+        // The same generic function works on a static and a runtime currency.
+        fn double<C: Currency>(a: DecimalAmount<C>) -> DecimalAmount<C> {
+            a.checked_add(a).unwrap()
+        }
+        let typed = DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(15, 1)).unwrap();
+        assert_eq!(double(typed).value(), s(30, 1));
+        assert_eq!(double(usd(15, 1)), usd(30, 1));
+        // A static amount round-trips through the runtime form.
+        let any = AnyAmount::from(typed);
+        assert_eq!(any.try_into_static::<Usd>().unwrap(), typed);
     }
 }

@@ -218,29 +218,31 @@ impl<'de, C: StaticCurrency, const SUB: u8> Deserialize<'de> for SignedAmount<C,
 
 impl<C: StaticCurrency> Serialize for DecimalAmount<C> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.into_decimal().serialize(serializer)
+        self.value().serialize(serializer)
     }
 }
 
 impl<'de, C: StaticCurrency> Deserialize<'de> for DecimalAmount<C> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(DecimalAmount::from_value(Decimal::deserialize(
-            deserializer,
-        )?))
+        Ok(DecimalAmount::new(
+            Decimal::deserialize(deserializer)?,
+            C::INSTANCE,
+        ))
     }
 }
 
 impl<C: StaticCurrency> Serialize for SignedDecimalAmount<C> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.into_decimal().serialize(serializer)
+        self.value().serialize(serializer)
     }
 }
 
 impl<'de, C: StaticCurrency> Deserialize<'de> for SignedDecimalAmount<C> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(SignedDecimalAmount::from_value(SignedDecimal::deserialize(
-            deserializer,
-        )?))
+        Ok(SignedDecimalAmount::new(
+            SignedDecimal::deserialize(deserializer)?,
+            C::INSTANCE,
+        ))
     }
 }
 
@@ -358,6 +360,6 @@ mod tests {
             json!({"units": "-1.50", "currency": "USD"})
         );
         let back: SignedDecimalAmount<Usd> = serde_json::from_value(json!("-1.50")).unwrap();
-        assert_eq!(back.into_decimal().to_string(), "-1.50");
+        assert_eq!(back.value().to_string(), "-1.50");
     }
 }
