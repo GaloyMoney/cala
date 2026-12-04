@@ -308,8 +308,10 @@ struct SnapshotColumns {
     values: Vec<serde_json::Value>,
 }
 
-impl From<&[BalanceSnapshot]> for SnapshotColumns {
-    fn from(snapshots: &[BalanceSnapshot]) -> Self {
+impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
+    type Error = crate::error::CouldNotSerialize;
+
+    fn try_from(snapshots: &[BalanceSnapshot]) -> Result<Self, Self::Error> {
         let mut out = Self::default();
         for balance in snapshots {
             out.journal_ids.push(balance.journal_id);
@@ -317,10 +319,9 @@ impl From<&[BalanceSnapshot]> for SnapshotColumns {
             out.currencies.push(balance.currency.code().to_owned());
             out.versions.push(balance.version as i32);
             out.entry_ids.push(balance.entry_id);
-            out.values
-                .push(serde_json::to_value(balance).expect("Failed to serialize balance snapshot"));
+            out.values.push(serde_json::to_value(balance)?);
         }
-        out
+        Ok(out)
     }
 }
 
@@ -591,15 +592,17 @@ impl PostingRepo {
         ),
         err(level = "warn")
     )]
+    // `PostWrite` carries `ApplyPostingRejection`; see `Postings::apply_prepared`.
+    #[allow(clippy::result_large_err)]
     pub(super) async fn insert_postings_and_balances_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         now: DateTime<Utc>,
         rows: &PostingRows,
         snapshots: &[BalanceSnapshot],
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), super::error::PostWrite> {
         let (head, rest) = snapshots.split_at(snapshots.len().min(INSERT_SNAPSHOT_BATCH_SIZE));
-        let balances = SnapshotColumns::from(head);
+        let balances = SnapshotColumns::try_from(head)?;
 
         sqlx::query!(
             r#"
@@ -730,12 +733,13 @@ impl PostingRepo {
     }
 
     /// Overflow flush for [`Self::insert_postings_and_balances_in_op`]'s snapshot sub-batching.
+    #[allow(clippy::result_large_err)] // see `insert_postings_and_balances_in_op`
     async fn insert_snapshots_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         snapshots: &[BalanceSnapshot],
-    ) -> Result<(), sqlx::Error> {
-        let balances = SnapshotColumns::from(snapshots);
+    ) -> Result<(), super::error::PostWrite> {
+        let balances = SnapshotColumns::try_from(snapshots)?;
         sqlx::query!(
             r#"
             WITH new_snapshots AS (

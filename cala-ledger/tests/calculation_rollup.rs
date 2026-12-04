@@ -475,17 +475,29 @@ async fn global_no_condition_equals_base_effective_series() -> anyhow::Result<()
             let c = calc
                 .find_cumulative(&id(&f, calculation, target, json!({})), date)
                 .await?;
-            assert_eq!(b.details.settled.dr_balance, c.details.settled.dr_balance);
-            assert_eq!(b.details.settled.cr_balance, c.details.settled.cr_balance);
-            assert_eq!(b.details.pending.dr_balance, c.details.pending.dr_balance);
-            assert_eq!(b.details.pending.cr_balance, c.details.pending.cr_balance);
             assert_eq!(
-                b.details.encumbrance.dr_balance,
-                c.details.encumbrance.dr_balance
+                b.details.settled().dr_balance,
+                c.details.settled().dr_balance
             );
             assert_eq!(
-                b.details.encumbrance.cr_balance,
-                c.details.encumbrance.cr_balance
+                b.details.settled().cr_balance,
+                c.details.settled().cr_balance
+            );
+            assert_eq!(
+                b.details.pending().dr_balance,
+                c.details.pending().dr_balance
+            );
+            assert_eq!(
+                b.details.pending().cr_balance,
+                c.details.pending().cr_balance
+            );
+            assert_eq!(
+                b.details.encumbrance().dr_balance,
+                c.details.encumbrance().dr_balance
+            );
+            assert_eq!(
+                b.details.encumbrance().cr_balance,
+                c.details.encumbrance().cr_balance
             );
             assert_eq!(b.details.version, c.details.version);
         }
@@ -1137,8 +1149,8 @@ async fn cumulative_at_matches_base_and_own_reads() -> anyhow::Result<()> {
         }
         for (from, until) in ranges {
             let what = format!("{} {from}..{until}", id.account_id);
-            let range = cumulative.range(from, until).expect("requested bounds");
-            assert_range_amounts_eq(&range, &base.range(from, until).unwrap(), &what);
+            let range = cumulative.range(from, until)?.expect("requested bounds");
+            assert_range_amounts_eq(&range, &base.range(from, until)?.unwrap(), &what);
             let own = calc.find_in_range(id, from, Some(until)).await?;
             assert_range_amounts_eq(&range, &own, &what);
         }
@@ -1193,7 +1205,7 @@ async fn calculation_periods_equals_cumulative_projection() -> anyhow::Result<()
         assert_eq!(series.periods.len(), periods.len());
         for (period, (start, end)) in series.periods.iter().zip(periods.bounds()) {
             assert_eq!((period.start, period.end), (start, end));
-            let projected = cumulative.range(start, end).expect("period bounds");
+            let projected = cumulative.range(start, end)?.expect("period bounds");
             assert_eq!(period.range.open.details, projected.open.details);
             assert_eq!(period.range.period.details, projected.period.details);
             assert_eq!(period.range.close.details, projected.close.details);

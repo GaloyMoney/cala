@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use es_entity::errlanes;
+use es_entity::errlanes::{self, lanes, Fault, ResultExt};
 use std::collections::HashMap;
 
 use cala_types::primitives::BalanceId;
@@ -106,18 +106,32 @@ impl CumulativeBalances {
     /// a present id, including the zero `open` when the pair had no row
     /// before `from`. `None` only when `from - 1` or `until` was not
     /// requested (or `from` has no predecessor).
-    pub fn range(&self, from: NaiveDate, until: NaiveDate) -> Option<BalanceRange> {
-        let open = self.entry(from.pred_opt()?)?;
-        let close = self.entry(until)?;
+    ///
+    /// The period is computed on request from the two stored balances, so it
+    /// fails, as a fatal fault, when their difference does not fit.
+    pub fn range(
+        &self,
+        from: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<Option<BalanceRange>, Fault<lanes!(Fatal)>> {
+        let Some((open, close)) = from
+            .pred_opt()
+            .and_then(|before| self.entry(before))
+            .zip(self.entry(until))
+        else {
+            return Ok(None);
+        };
         let close_version = close.all_time_version.unwrap_or(0);
-        Some(match open.all_time_version {
-            Some(open_version) => BalanceRange::new(
+        let range = match open.all_time_version {
+            Some(open_version) => BalanceRange::try_new(
                 Some(open.balance.clone()),
                 close.balance.clone(),
                 close_version.saturating_sub(open_version),
             ),
-            None => BalanceRange::new(None, close.balance.clone(), close_version),
-        })
+            None => BalanceRange::try_new(None, close.balance.clone(), close_version),
+        }
+        .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+        Ok(Some(range))
     }
 }
 
@@ -201,18 +215,19 @@ mod tests {
         (
             AccountBalance::new(
                 DebitOrCredit::Credit,
-                BalanceSnapshot {
-                    journal_id: id.0,
-                    account_id: id.1,
-                    currency: id.2,
+                BalanceSnapshot::try_new(
+                    id.0,
+                    id.1,
+                    id.2,
                     version,
-                    created_at: Utc::now(),
-                    modified_at: Utc::now(),
+                    Utc::now(),
+                    Utc::now(),
                     entry_id,
-                    settled: amount(cumulative),
-                    pending: amount(0),
-                    encumbrance: amount(0),
-                },
+                    amount(cumulative),
+                    amount(0),
+                    amount(0),
+                )
+                .unwrap(),
             ),
             version,
         )
@@ -334,26 +349,36 @@ mod tests {
 
         let real_open = cumulative
             .range(date(2024, 1, 18), date(2024, 2, 29))
+            .unwrap()
             .unwrap();
         assert_range_eq(
             &real_open,
-            &BalanceRange::new(Some(open.clone()), close.clone(), 3),
+            &BalanceRange::try_new(Some(open.clone()), close.clone(), 3).unwrap(),
         );
         assert_eq!(real_open.period.settled(), SignedDecimal::from(50));
         assert_eq!(real_open.period.details.version, 3);
 
         let zero_open = cumulative
             .range(date(2024, 1, 1), date(2024, 2, 29))
+            .unwrap()
             .unwrap();
-        assert_range_eq(&zero_open, &BalanceRange::new(None, close.clone(), 5));
+        assert_range_eq(
+            &zero_open,
+            &BalanceRange::try_new(None, close.clone(), 5).unwrap(),
+        );
 
         let carried = cumulative
             .range(date(2024, 3, 1), date(2024, 3, 31))
+            .unwrap()
             .unwrap();
-        assert_range_eq(&carried, &BalanceRange::new(Some(close.clone()), close, 0));
+        assert_range_eq(
+            &carried,
+            &BalanceRange::try_new(Some(close.clone()), close, 0).unwrap(),
+        );
 
         let all_zero = cumulative
             .range(date(2024, 1, 1), date(2023, 12, 31))
+            .unwrap()
             .unwrap();
         for balance in [&all_zero.open, &all_zero.period, &all_zero.close] {
             assert_eq!(balance.settled(), SignedDecimal::ZERO);
@@ -362,12 +387,15 @@ mod tests {
 
         assert!(cumulative
             .range(date(2024, 1, 2), date(2024, 2, 29))
+            .unwrap()
             .is_none());
         assert!(cumulative
             .range(date(2024, 1, 1), date(2024, 2, 28))
+            .unwrap()
             .is_none());
         assert!(cumulative
             .range(NaiveDate::MIN, date(2024, 2, 29))
+            .unwrap()
             .is_none());
     }
 }

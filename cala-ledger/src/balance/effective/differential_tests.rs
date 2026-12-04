@@ -47,18 +47,19 @@ fn units(units: u128, exponent: u8) -> SignedDecimal {
 }
 
 fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
-    BalanceSnapshot {
-        journal_id: row.journal_id,
-        account_id: row.account_id,
-        currency: row.currency,
-        version: row.version,
-        created_at: row.created_at,
-        modified_at: row.modified_at,
-        entry_id: row.entry_id,
-        settled: row.settled.clone(),
-        pending: row.pending.clone(),
-        encumbrance: row.encumbrance.clone(),
-    }
+    BalanceSnapshot::try_new(
+        row.journal_id,
+        row.account_id,
+        row.currency,
+        row.version,
+        row.created_at,
+        row.modified_at,
+        row.entry_id,
+        row.settled.clone(),
+        row.pending.clone(),
+        row.encumbrance.clone(),
+    )
+    .expect("test totals fit")
 }
 
 /// Entry units are `1..=100` units at an exponent drawn from `exponents`.
@@ -186,7 +187,8 @@ fn apply_batch_with_oracle(
         for (tx_index, effective, created_at, entry) in entries {
             data.push(effective, tx_index, created_at, entry);
         }
-        data.re_calculate_snapshots(rewritten_at);
+        data.re_calculate_snapshots(rewritten_at)
+            .expect("test totals fit");
         let mut rebuilt = kept;
         rebuilt.extend(data.into_snapshots(journal_id));
         *rows = rebuilt;
@@ -203,7 +205,7 @@ async fn apply_batch_with_sql(
     for (tx_index, tx) in batch.iter().enumerate() {
         for (targets, entry) in &tx.entries {
             for &account_id in targets {
-                deltas.push(account_id, tx.effective, tx_index, entry);
+                deltas.push(account_id, tx.effective, tx_index, entry)?;
             }
         }
     }

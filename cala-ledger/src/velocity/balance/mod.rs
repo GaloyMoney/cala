@@ -213,12 +213,12 @@ impl VelocityBalances {
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry)?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
-                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry),
+                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)?,
                 };
 
                 let ctx = contexts
@@ -301,35 +301,45 @@ mod tests {
             currency: Currency,
             version: u32,
         ) -> BalanceSnapshot {
+            create_test_balance_snapshot_with_settled(
+                account_id,
+                journal_id,
+                currency,
+                version,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+        }
+
+        fn create_test_balance_snapshot_with_settled(
+            account_id: AccountId,
+            journal_id: JournalId,
+            currency: Currency,
+            version: u32,
+            settled_dr: SignedDecimal,
+            settled_cr: SignedDecimal,
+        ) -> BalanceSnapshot {
             let time = Utc::now();
             let entry_id = EntryId::new();
-            BalanceSnapshot {
+            let amount = |dr_balance, cr_balance| BalanceAmount {
+                dr_balance,
+                cr_balance,
+                entry_id,
+                modified_at: time,
+            };
+            BalanceSnapshot::try_new(
                 journal_id,
                 account_id,
-                entry_id,
                 currency,
-                settled: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
                 version,
-                modified_at: time,
-                created_at: time,
-            }
+                time,
+                time,
+                entry_id,
+                amount(settled_dr, settled_cr),
+                amount(SignedDecimal::ZERO, SignedDecimal::ZERO),
+                amount(SignedDecimal::ZERO, SignedDecimal::ZERO),
+            )
+            .unwrap()
         }
 
         fn create_test_key() -> VelocityBalanceKey {
@@ -480,10 +490,14 @@ mod tests {
             let initial_debit = SignedDecimal::from(100);
             let initial_credit = SignedDecimal::from(25);
             let version = 3;
-            let mut current_balance =
-                create_test_balance_snapshot(key.account_id, key.journal_id, key.currency, version);
-            current_balance.settled.dr_balance = initial_debit;
-            current_balance.settled.cr_balance = initial_credit;
+            let current_balance = create_test_balance_snapshot_with_settled(
+                key.account_id,
+                key.journal_id,
+                key.currency,
+                version,
+                initial_debit,
+                initial_credit,
+            );
 
             let mut current_balances = HashMap::new();
             current_balances.insert(key.clone(), Some(current_balance));
@@ -519,13 +533,13 @@ mod tests {
 
             assert_eq!(snapshots[0].version, version + 1);
             assert_eq!(
-                snapshots[0].settled.dr_balance,
+                snapshots[0].settled().dr_balance,
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
             assert_eq!(snapshots[1].version, version + 2);
             assert_eq!(
-                snapshots[1].settled.cr_balance,
+                snapshots[1].settled().cr_balance,
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }

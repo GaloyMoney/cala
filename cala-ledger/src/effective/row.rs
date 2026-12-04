@@ -108,7 +108,7 @@ impl EffectiveRow {
             encumbrance,
             ..
         } = self.into_snapshot()?;
-        Ok(BalanceSnapshot {
+        Ok(BalanceSnapshot::try_new(
             journal_id,
             account_id,
             currency,
@@ -119,7 +119,8 @@ impl EffectiveRow {
             settled,
             pending,
             encumbrance,
-        })
+        )
+        .classify::<crate::error::CouldNotDeriveStoredBalance>()?)
     }
 }
 

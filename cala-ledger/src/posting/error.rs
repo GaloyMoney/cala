@@ -168,6 +168,14 @@ pub enum ApplyPostingRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     AncestorAccountLocked(crate::balance::error::BalanceAccountLocked),
+    /// A balance total, or a value derived from it, would not fit once the
+    /// batch's entries are added.
+    #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE")]
+    #[error("Posting amount out of range")]
+    AmountOutOfRange {
+        #[source]
+        source: cala_money::MoneyRejection,
+    },
 }
 
 /// Batch preparation reuses single-posting preparation and adds cross-input checks.
@@ -254,6 +262,14 @@ pub(crate) enum PostWrite {
     Domain(ApplyPostingRejection),
     #[classify(delegate)]
     Sqlx(sqlx::Error),
+    /// A balance snapshot built by this write could not be serialised.
+    #[classify(delegate)]
+    Serialize(crate::error::CouldNotSerialize),
+}
+impl From<crate::error::CouldNotSerialize> for PostWrite {
+    fn from(error: crate::error::CouldNotSerialize) -> Self {
+        Self::Serialize(error)
+    }
 }
 impl From<sqlx::Error> for PostWrite {
     fn from(error: sqlx::Error) -> Self {

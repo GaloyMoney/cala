@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
 use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, Fault};
+use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -717,7 +717,7 @@ impl EffectiveBalanceRepo {
 
         let ranges = Self::collect_range_ends(rows)?;
         let has_next_page = ranges.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ranges);
+        let mut entities = Self::balance_ranges_from_snapshots(ranges)?;
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceByCurrencyCursor::from);
 
@@ -830,7 +830,7 @@ impl EffectiveBalanceRepo {
 
         let ret = Self::collect_range_ends(rows)?;
         let has_next_page = ret.len() > first;
-        let mut entities = Self::balance_ranges_from_snapshots(ret);
+        let mut entities = Self::balance_ranges_from_snapshots(ret)?;
         entities.truncate(first);
         let end_cursor = entities.last().map(AccountBalanceCursor::from);
 
@@ -842,15 +842,20 @@ impl EffectiveBalanceRepo {
         ))
     }
 
-    fn balance_ranges_from_snapshots(ranges: BalanceRangeResult) -> Vec<BalanceRange> {
-        let mut ranges = ranges
-            .into_iter()
-            .filter_map(|(_, (start, start_version, end, end_version))| {
-                end.map(|end| BalanceRange::new(start, end, end_version - start_version))
-            })
-            .collect::<Vec<_>>();
+    fn balance_ranges_from_snapshots(
+        ranges: BalanceRangeResult,
+    ) -> Result<Vec<BalanceRange>, Fault<lanes!(Fatal)>> {
+        let mut ret = Vec::with_capacity(ranges.len());
+        for (_, (start, start_version, end, end_version)) in ranges {
+            if let Some(range) =
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)
+                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?
+            {
+                ret.push(range);
+            }
+        }
 
-        ranges.sort_by_key(|range| {
+        ret.sort_by_key(|range| {
             (
                 range.close.details.journal_id,
                 range.close.details.account_id,
@@ -858,7 +863,7 @@ impl EffectiveBalanceRepo {
             )
         });
 
-        ranges
+        Ok(ret)
     }
 
     /// Applies a batch's per-`(pair, date)` deltas to the stored cumulative

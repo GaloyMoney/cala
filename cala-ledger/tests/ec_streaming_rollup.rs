@@ -1298,9 +1298,9 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         // `modified_at` legitimately differs between the two paths (each
         // stamps its own write time); everything else must agree.
         for (layer, ec_layer, inline_layer) in [
-            ("settled", &ec.settled, &inline.settled),
-            ("pending", &ec.pending, &inline.pending),
-            ("encumbrance", &ec.encumbrance, &inline.encumbrance),
+            ("settled", &ec.settled(), &inline.settled()),
+            ("pending", &ec.pending(), &inline.pending()),
+            ("encumbrance", &ec.encumbrance(), &inline.encumbrance()),
         ] {
             assert_eq!(
                 (ec_layer.dr_balance, ec_layer.cr_balance),

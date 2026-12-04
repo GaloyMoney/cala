@@ -1,5 +1,5 @@
 use chrono::{Datelike, Months, NaiveDate};
-use es_entity::errlanes;
+use es_entity::errlanes::{self, lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use crate::balance::{AccountBalance, BalanceRange};
 
@@ -146,21 +146,16 @@ pub struct PeriodBalance {
 #[derive(Debug, Clone)]
 pub struct EffectiveBalanceSeries {
     pub periods: Vec<PeriodBalance>,
+    /// `last.close - first.open`, computed once by [`project_series`].
+    total: Option<AccountBalance>,
 }
 
 impl EffectiveBalanceSeries {
     /// Twisp `accumulate: false` top-level balance: activity over the whole run,
     /// i.e. `last.close - first.open`. Also what callers use for an "overall" column.
+    /// `None` when the series has no periods.
     pub fn total_activity(&self) -> Option<AccountBalance> {
-        let first = self.periods.first()?;
-        let last = self.periods.last()?;
-        let mut total = last.range.close.clone().derive_diff(&first.range.open);
-        total.details.version = self
-            .periods
-            .iter()
-            .map(|period| period.range.period.details.version)
-            .sum();
-        Some(total)
+        self.total.clone()
     }
 
     /// Cumulative balance at the start of the first period.
@@ -175,23 +170,40 @@ impl EffectiveBalanceSeries {
 }
 
 /// Projects cumulative balances read at `periods.dates()` onto the periods:
-/// each period is `cumulative.range(start, end)`.
+/// each period is `cumulative.range(start, end)`, and the total activity is
+/// computed once. Fails, as a fatal fault, when a period's activity or the
+/// total does not fit: both are differences of stored balances.
 pub(crate) fn project_series(
     periods: &EffectivePeriods,
     cumulative: &CumulativeBalances,
-) -> EffectiveBalanceSeries {
-    EffectiveBalanceSeries {
-        periods: periods
-            .bounds()
-            .map(|(start, end)| PeriodBalance {
-                start,
-                end,
-                range: cumulative
-                    .range(start, end)
-                    .expect("period bounds come from the periods' dates"),
-            })
-            .collect(),
-    }
+) -> Result<EffectiveBalanceSeries, Fault<lanes!(Fatal)>> {
+    let periods = periods
+        .bounds()
+        .map(|(start, end)| {
+            let range = cumulative.range(start, end)?.ok_or_else(|| {
+                Fatal::new(FatalKind::Invariant)
+                    .with_context("period bounds come from the periods' dates")
+            })?;
+            Ok(PeriodBalance { start, end, range })
+        })
+        .collect::<Result<Vec<_>, Fault<lanes!(Fatal)>>>()?;
+    let total = match (periods.first(), periods.last()) {
+        (Some(first), Some(last)) => {
+            let mut total = last
+                .range
+                .close
+                .clone()
+                .derive_diff(&first.range.open)
+                .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+            total.details.version = periods
+                .iter()
+                .map(|period| period.range.period.details.version)
+                .sum();
+            Some(total)
+        }
+        _ => None,
+    };
+    Ok(EffectiveBalanceSeries { periods, total })
 }
 
 #[cfg(test)]
@@ -215,7 +227,7 @@ mod tests {
         checkpoints: &Checkpoints,
     ) -> Option<EffectiveBalanceSeries> {
         fold_cumulative(id, periods.dates(), checkpoints)
-            .map(|cumulative| project_series(periods, &cumulative))
+            .map(|cumulative| project_series(periods, &cumulative).unwrap())
     }
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -311,18 +323,19 @@ mod tests {
         (
             AccountBalance::new(
                 DebitOrCredit::Credit,
-                BalanceSnapshot {
-                    journal_id: id.0,
-                    account_id: id.1,
-                    currency: id.2,
+                BalanceSnapshot::try_new(
+                    id.0,
+                    id.1,
+                    id.2,
                     version,
-                    created_at: Utc::now(),
-                    modified_at: Utc::now(),
+                    Utc::now(),
+                    Utc::now(),
                     entry_id,
-                    settled: amount(cumulative),
-                    pending: amount(0),
-                    encumbrance: amount(0),
-                },
+                    amount(cumulative),
+                    amount(0),
+                    amount(0),
+                )
+                .unwrap(),
             ),
             version,
         )

@@ -1223,9 +1223,9 @@ async fn list_modified_since_basic() -> anyhow::Result<()> {
                 day_after,
             )
             .await?;
-        assert_eq!(fresh.details.settled, snapshot.settled);
-        assert_eq!(fresh.details.pending, snapshot.pending);
-        assert_eq!(fresh.details.encumbrance, snapshot.encumbrance);
+        assert_eq!(fresh.details.settled(), snapshot.settled);
+        assert_eq!(fresh.details.pending(), snapshot.pending);
+        assert_eq!(fresh.details.encumbrance(), snapshot.encumbrance);
     }
 
     Ok(())
@@ -1312,8 +1312,16 @@ async fn list_modified_since_backdating_fanout() -> anyhow::Result<()> {
             .find_cumulative(journal.id(), recipient_account.id(), Currency::BTC, date)
             .await?;
         let snapshot = &recipient_btc[&date];
-        assert_eq!(fresh.details.settled, snapshot.settled, "settled at {date}");
-        assert_eq!(fresh.details.pending, snapshot.pending, "pending at {date}");
+        assert_eq!(
+            fresh.details.settled(),
+            snapshot.settled,
+            "settled at {date}"
+        );
+        assert_eq!(
+            fresh.details.pending(),
+            snapshot.pending,
+            "pending at {date}"
+        );
     }
 
     Ok(())
@@ -1387,7 +1395,7 @@ async fn list_modified_since_latest_wins() -> anyhow::Result<()> {
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::BTC, date)
         .await?;
-    assert_eq!(fresh.details.settled, recipient_btc_rows[0].settled);
+    assert_eq!(fresh.details.settled(), recipient_btc_rows[0].settled);
 
     Ok(())
 }
@@ -1768,7 +1776,11 @@ async fn batch_with_two_new_dates_for_one_pair() -> anyhow::Result<()> {
             .effective()
             .find_cumulative(f.journal_id, sender, btc_ccy, date)
             .await?;
-        assert_eq!(balance.details.settled.dr_balance, btc(expected), "{date}");
+        assert_eq!(
+            balance.details.settled().dr_balance,
+            btc(expected),
+            "{date}"
+        );
     }
     let range = f
         .cala
@@ -1819,12 +1831,12 @@ async fn backdate_before_the_first_row() -> anyhow::Result<()> {
     let first = effective
         .find_cumulative(f.journal_id, sender, Currency::BTC, day(2))
         .await?;
-    assert_eq!(first.details.settled.dr_balance, btc(1));
+    assert_eq!(first.details.settled().dr_balance, btc(1));
     assert_eq!(first.details.version, 1);
     let last = effective
         .find_cumulative(f.journal_id, sender, Currency::BTC, day(9))
         .await?;
-    assert_eq!(last.details.settled.dr_balance, btc(3));
+    assert_eq!(last.details.settled().dr_balance, btc(3));
     Ok(())
 }
 
@@ -1878,7 +1890,7 @@ async fn backdate_onto_an_existing_date() -> anyhow::Result<()> {
         .await?
         .details
         .clone();
-    assert_eq!(on_3rd.settled.dr_balance, btc(1));
+    assert_eq!(on_3rd.settled().dr_balance, btc(1));
     assert_eq!(on_3rd.version, 1);
     Ok(())
 }

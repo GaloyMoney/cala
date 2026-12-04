@@ -1,9 +1,12 @@
-use cala_money::SignedDecimal;
+use cala_money::{MoneyRejection, SignedDecimal};
 
 use crate::primitives::*;
 use cala_types::balance::*;
 
 /// Representation of account's balance tracked in 3 distinct layers.
+///
+/// Every accessor is computed by the snapshot's kernel balance, whose
+/// invariant guarantees it fits, so none can fail.
 #[derive(Debug, Clone)]
 pub struct AccountBalance {
     pub balance_type: DebitOrCredit,
@@ -27,168 +30,69 @@ impl AccountBalance {
         use chrono::{TimeZone, Utc};
         let zero_time = Utc.timestamp_opt(0, 0).single().expect("0 timestamp");
         let zero_entry = EntryId::from(super::snapshot::UNASSIGNED_ENTRY_ID);
-        let zero_amount = BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::ZERO,
-            entry_id: zero_entry,
-            modified_at: zero_time,
-        };
         Self {
             balance_type,
-            details: BalanceSnapshot {
-                journal_id,
-                account_id,
-                currency,
-                version: 0,
-                created_at: zero_time,
-                modified_at: zero_time,
-                entry_id: zero_entry,
-                settled: zero_amount.clone(),
-                pending: zero_amount.clone(),
-                encumbrance: zero_amount,
-            },
+            details: BalanceSnapshot::zero(journal_id, account_id, currency, zero_entry, zero_time),
         }
     }
 
-    pub(crate) fn derive_diff(mut self, since: &Self) -> Self {
-        self.details.settled = BalanceAmount {
-            dr_balance: sub(
-                self.details.settled.dr_balance,
-                since.details.settled.dr_balance,
-            ),
-            cr_balance: sub(
-                self.details.settled.cr_balance,
-                since.details.settled.cr_balance,
-            ),
-            ..self.details.settled
-        };
-        self.details.pending = BalanceAmount {
-            dr_balance: sub(
-                self.details.pending.dr_balance,
-                since.details.pending.dr_balance,
-            ),
-            cr_balance: sub(
-                self.details.pending.cr_balance,
-                since.details.pending.cr_balance,
-            ),
-            ..self.details.pending
-        };
-        self.details.encumbrance = BalanceAmount {
-            dr_balance: sub(
-                self.details.encumbrance.dr_balance,
-                since.details.encumbrance.dr_balance,
-            ),
-            cr_balance: sub(
-                self.details.encumbrance.cr_balance,
-                since.details.encumbrance.cr_balance,
-            ),
-            ..self.details.encumbrance
-        };
-        self
+    /// The change from `since` to `self`, keeping `self`'s ids and stamps.
+    pub(crate) fn derive_diff(self, since: &Self) -> Result<Self, MoneyRejection> {
+        Ok(Self {
+            balance_type: self.balance_type,
+            details: self.details.try_diff(&since.details)?,
+        })
     }
 
     pub fn pending(&self) -> SignedDecimal {
-        BalanceWithDirection {
-            direction: self.balance_type,
-            details: &self.details,
-        }
-        .pending()
+        self.details.net(Layer::Pending, self.balance_type)
     }
 
     pub fn settled(&self) -> SignedDecimal {
-        BalanceWithDirection {
-            direction: self.balance_type,
-            details: &self.details,
-        }
-        .settled()
+        self.details.net(Layer::Settled, self.balance_type)
     }
 
     pub fn encumbrance(&self) -> SignedDecimal {
-        BalanceWithDirection {
-            direction: self.balance_type,
-            details: &self.details,
-        }
-        .encumbrance()
+        self.details.net(Layer::Encumbrance, self.balance_type)
     }
 
     pub fn available(&self, layer: Layer) -> SignedDecimal {
-        BalanceWithDirection {
-            direction: self.balance_type,
-            details: &self.details,
-        }
-        .available(layer)
+        self.details.net_available(layer, self.balance_type)
     }
 }
 
-pub(crate) struct BalanceWithDirection<'a> {
-    direction: DebitOrCredit,
-    details: &'a BalanceSnapshot,
-}
-
-impl<'a> BalanceWithDirection<'a> {
-    pub fn new(direction: DebitOrCredit, details: &'a BalanceSnapshot) -> Self {
-        Self { direction, details }
+/// Fuzz entry point: builds an account balance from arbitrary totals and reads
+/// every derived value. Building may reject; reading must never panic.
+#[cfg(feature = "fuzz")]
+#[doc(hidden)]
+pub fn fuzz_account_balance(
+    balance_type: DebitOrCredit,
+    settled: BalanceAmount,
+    pending: BalanceAmount,
+    encumbrance: BalanceAmount,
+) {
+    let Ok(details) = BalanceSnapshot::try_new(
+        JournalId::new(),
+        AccountId::new(),
+        Currency::USD,
+        0,
+        settled.modified_at,
+        settled.modified_at,
+        settled.entry_id,
+        settled,
+        pending,
+        encumbrance,
+    ) else {
+        return;
+    };
+    let balance = AccountBalance::new(balance_type, details);
+    let _ = balance.settled();
+    let _ = balance.pending();
+    let _ = balance.encumbrance();
+    for layer in [Layer::Settled, Layer::Pending, Layer::Encumbrance] {
+        let _ = balance.available(layer);
+        let _ = balance.details.available(layer);
     }
-
-    pub fn pending(&self) -> SignedDecimal {
-        if self.direction == DebitOrCredit::Credit {
-            sub(
-                self.details.pending.cr_balance,
-                self.details.pending.dr_balance,
-            )
-        } else {
-            sub(
-                self.details.pending.dr_balance,
-                self.details.pending.cr_balance,
-            )
-        }
-    }
-
-    pub fn settled(&self) -> SignedDecimal {
-        if self.direction == DebitOrCredit::Credit {
-            sub(
-                self.details.settled.cr_balance,
-                self.details.settled.dr_balance,
-            )
-        } else {
-            sub(
-                self.details.settled.dr_balance,
-                self.details.settled.cr_balance,
-            )
-        }
-    }
-
-    pub fn encumbrance(&self) -> SignedDecimal {
-        if self.direction == DebitOrCredit::Credit {
-            sub(
-                self.details.encumbrance.cr_balance,
-                self.details.encumbrance.dr_balance,
-            )
-        } else {
-            sub(
-                self.details.encumbrance.dr_balance,
-                self.details.encumbrance.cr_balance,
-            )
-        }
-    }
-
-    pub fn available(&self, layer: Layer) -> SignedDecimal {
-        match layer {
-            Layer::Settled => self.settled(),
-            Layer::Pending => add(self.pending(), self.settled()),
-            Layer::Encumbrance => add(self.encumbrance(), add(self.pending(), self.settled())),
-        }
-    }
-}
-
-// Overflow panics, as `rust_decimal`'s operators did. Making these checked is
-// left to the proof work that follows.
-fn add(a: SignedDecimal, b: SignedDecimal) -> SignedDecimal {
-    a.checked_add(b).expect("balance overflow")
-}
-
-fn sub(a: SignedDecimal, b: SignedDecimal) -> SignedDecimal {
-    a.checked_sub(b).expect("balance overflow")
 }
 
 #[cfg(test)]
@@ -197,44 +101,78 @@ mod tests {
 
     use super::*;
 
-    fn account_balance() -> AccountBalance {
+    fn snapshot(
+        settled: (&str, &str),
+        pending: (&str, &str),
+    ) -> Result<BalanceSnapshot, MoneyRejection> {
         let entry_id = EntryId::new();
         let time = Utc::now();
-        let amount = BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::ZERO,
+        let amount = |(dr, cr): (&str, &str)| BalanceAmount {
+            dr_balance: dr.parse().unwrap(),
+            cr_balance: cr.parse().unwrap(),
             entry_id,
             modified_at: time,
         };
+        BalanceSnapshot::try_new(
+            JournalId::new(),
+            AccountId::new(),
+            Currency::USD,
+            0,
+            time,
+            time,
+            entry_id,
+            amount(settled),
+            amount(pending),
+            amount(("0", "0")),
+        )
+    }
+
+    fn account_balance() -> AccountBalance {
         AccountBalance::new(
             DebitOrCredit::Credit,
-            BalanceSnapshot {
-                journal_id: JournalId::new(),
-                account_id: AccountId::new(),
-                entry_id,
-                currency: Currency::USD,
-                settled: amount.clone(),
-                pending: amount.clone(),
-                encumbrance: amount,
-                version: 0,
-                modified_at: time,
-                created_at: time,
-            },
+            snapshot(("0", "0"), ("0", "0")).expect("zero balances derive"),
         )
     }
 
     #[test]
     fn from_bounds_sets_period_version_to_the_diff() {
         let range =
-            BalanceRange::from_bounds(Some(account_balance()), 3, Some(account_balance()), 10)
+            BalanceRange::try_from_bounds(Some(account_balance()), 3, Some(account_balance()), 10)
+                .expect("the balances derive")
                 .expect("a close balance yields a range");
         assert_eq!(range.period.details.version, 7);
     }
 
     #[test]
     fn from_bounds_without_close_is_none() {
-        assert!(BalanceRange::from_bounds(Some(account_balance()), 3, None, 10).is_none());
-        assert!(BalanceRange::from_bounds(None, 0, None, 0).is_none());
+        assert!(
+            BalanceRange::try_from_bounds(Some(account_balance()), 3, None, 10)
+                .expect("the balances derive")
+                .is_none()
+        );
+        assert!(BalanceRange::try_from_bounds(None, 0, None, 0)
+            .expect("the balances derive")
+            .is_none());
+    }
+
+    #[test]
+    fn hydration_rejects_an_underivable_snapshot() {
+        let max = "340282366920938463463374607431768211455";
+        let min = "-340282366920938463463374607431768211455";
+        assert!(matches!(
+            snapshot((min, max), ("0", "0")),
+            Err(MoneyRejection::Overflow)
+        ));
+    }
+
+    #[test]
+    fn accessors_return_the_derived_values() {
+        let details = snapshot(("0.25", "10.5"), ("0", "1")).unwrap();
+        let credit = AccountBalance::new(DebitOrCredit::Credit, details.clone());
+        assert_eq!(credit.settled(), "10.25".parse().unwrap());
+        assert_eq!(credit.available(Layer::Pending), "11.25".parse().unwrap());
+        let debit = AccountBalance::new(DebitOrCredit::Debit, details);
+        assert_eq!(debit.settled(), "-10.25".parse().unwrap());
     }
 }
 
@@ -246,11 +184,17 @@ pub struct BalanceRange {
 }
 
 impl BalanceRange {
-    pub fn new(start: Option<AccountBalance>, end: AccountBalance, version_diff: u32) -> Self {
-        match start {
+    /// Fails when the period, the difference of the two stored balances, does
+    /// not fit.
+    pub fn try_new(
+        start: Option<AccountBalance>,
+        end: AccountBalance,
+        version_diff: u32,
+    ) -> Result<Self, MoneyRejection> {
+        Ok(match start {
             Some(start) => {
                 let close = end.clone();
-                let mut period = end.derive_diff(&start);
+                let mut period = end.derive_diff(&start)?;
                 period.details.version = version_diff;
                 Self {
                     close,
@@ -273,18 +217,19 @@ impl BalanceRange {
                     open,
                 }
             }
-        }
+        })
     }
 
     /// Build a range from its `(open, close)` bounds. Returns `None` when
     /// there is no closing balance — i.e. the account had no activity in
     /// the window, so there is no range to report.
-    pub fn from_bounds(
+    pub fn try_from_bounds(
         start: Option<AccountBalance>,
         start_version: u32,
         end: Option<AccountBalance>,
         end_version: u32,
-    ) -> Option<Self> {
-        end.map(|end| Self::new(start, end, end_version - start_version))
+    ) -> Result<Option<Self>, MoneyRejection> {
+        end.map(|end| Self::try_new(start, end, end_version - start_version))
+            .transpose()
     }
 }

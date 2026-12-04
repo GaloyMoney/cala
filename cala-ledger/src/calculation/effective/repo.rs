@@ -926,7 +926,7 @@ mod tests {
         ) -> anyhow::Result<()> {
             let mut deltas = DeltaAccumulator::<Key>::new();
             for (key, date, tx_index, entry) in batch {
-                deltas.push_keyed(key.clone(), self.account_id, *date, *tx_index, entry);
+                deltas.push_keyed(key.clone(), self.account_id, *date, *tx_index, entry)?;
             }
             let mut op = self.cala.begin_operation().await?;
             self.repo
@@ -1042,12 +1042,12 @@ mod tests {
         let usd = f.id(json!({}), "USD");
 
         let on = reads.find_cumulative(&usd, day(10)).await?;
-        assert_eq!(on.details.settled.cr_balance, d(20));
-        assert_eq!(on.details.settled.dr_balance, d(4));
+        assert_eq!(on.details.settled().cr_balance, d(20));
+        assert_eq!(on.details.settled().dr_balance, d(4));
         assert_eq!(on.details.version, 3);
         let between = reads.find_cumulative(&usd, day(6)).await?;
-        assert_eq!(between.details.settled.dr_balance, d(4));
-        assert_eq!(between.details.settled.cr_balance, d(0));
+        assert_eq!(between.details.settled().dr_balance, d(4));
+        assert_eq!(between.details.settled().cr_balance, d(0));
         assert!(matches!(
             reads.find_cumulative(&usd, day(4)).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(
@@ -1056,12 +1056,12 @@ mod tests {
         ));
 
         let range = reads.find_in_range(&usd, day(6), Some(day(15))).await?;
-        assert_eq!(range.open.details.settled.dr_balance, d(4));
-        assert_eq!(range.open.details.settled.cr_balance, d(0));
-        assert_eq!(range.period.details.settled.dr_balance, d(0));
-        assert_eq!(range.period.details.settled.cr_balance, d(20));
+        assert_eq!(range.open.details.settled().dr_balance, d(4));
+        assert_eq!(range.open.details.settled().cr_balance, d(0));
+        assert_eq!(range.period.details.settled().dr_balance, d(0));
+        assert_eq!(range.period.details.settled().cr_balance, d(20));
         assert_eq!(range.period.details.version, 4);
-        assert_eq!(range.close.details.settled.cr_balance, d(20));
+        assert_eq!(range.close.details.settled().cr_balance, d(20));
         assert!(matches!(
             reads.find_in_range(&usd, day(1), Some(day(4))).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(_)))
@@ -1076,12 +1076,12 @@ mod tests {
         let ids = [usd.clone(), dim_a.clone(), wrong_dims.clone(), absent];
         let all = reads.find_all_cumulative(&ids, day(31)).await?;
         assert_eq!(all.len(), 2);
-        assert_eq!(all[&usd].details.settled.cr_balance, d(21));
-        assert_eq!(all[&dim_a].details.settled.cr_balance, d(7));
+        assert_eq!(all[&usd].details.settled().cr_balance, d(21));
+        assert_eq!(all[&dim_a].details.settled().cr_balance, d(7));
 
         let ranges = reads.find_all_in_range(&ids, day(1), Some(day(31))).await?;
         assert_eq!(ranges.len(), 2);
-        assert_eq!(ranges[&usd].period.details.settled.cr_balance, d(21));
+        assert_eq!(ranges[&usd].period.details.settled().cr_balance, d(21));
         assert_eq!(ranges[&usd].period.details.version, 6);
 
         let first = reads
@@ -1118,7 +1118,7 @@ mod tests {
                 (
                     balance.details.currency.code().to_string(),
                     window.inner().clone(),
-                    balance.details.settled.cr_balance,
+                    balance.details.settled().cr_balance,
                 )
             })
             .collect();

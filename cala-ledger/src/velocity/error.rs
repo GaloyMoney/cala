@@ -1,7 +1,7 @@
 use super::{control::VelocityControlConstraintViolation, limit::VelocityLimitConstraintViolation};
 use crate::param::ParamDefaultRejection;
 use crate::primitives::*;
-use cala_money::SignedDecimal;
+use cala_money::{MoneyRejection, SignedDecimal};
 use cel_interpreter::*;
 use es_entity::errlanes;
 
@@ -27,6 +27,22 @@ pub enum EnforceVelocityRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     LimitExceeded(LimitExceededError),
+    /// A velocity balance total, or the available amount derived from it,
+    /// would not fit once the posting's entries are added.
+    #[rejection(code = "CALA_VELOCITY_AMOUNT_OUT_OF_RANGE")]
+    #[error("Velocity amount out of range")]
+    AmountOutOfRange {
+        #[source]
+        source: MoneyRejection,
+    },
+}
+
+// `MoneyRejection` implements the traits of the errlanes copy `cala-money`
+// pins, so it is carried as a source rather than delegated.
+impl From<MoneyRejection> for EnforceVelocityRejection {
+    fn from(source: MoneyRejection) -> Self {
+        Self::AmountOutOfRange { source }
+    }
 }
 
 #[derive(Debug, errlanes::Rejection, errlanes::Lift)]

@@ -176,6 +176,72 @@ async fn entry_condition_one_sided_is_rejected_as_unbalanced() -> anyhow::Result
     Ok(())
 }
 
+/// Each posting fits on its own; together they push the sender's debit total
+/// past 128 bits. The second is rejected before anything is written.
+#[tokio::test]
+async fn postings_whose_sum_does_not_fit_are_rejected() -> anyhow::Result<()> {
+    use cala_ledger::errlanes::Rejection;
+    use cala_ledger::posting::{ApplyPostingRejection, PostingRejection};
+
+    let pool = helpers::init_pool().await?;
+    let mut jobs = helpers::init_jobs(pool.clone()).await?;
+    let cala_config = CalaLedgerConfig::builder()
+        .pool(pool)
+        .exec_migrations(false)
+        .build()?;
+    let cala = CalaLedger::init(cala_config, &mut jobs).await?;
+    let journal = cala.journals().create(helpers::test_journal()).await?;
+    let (sender, receiver) = helpers::test_accounts();
+    let sender = cala.accounts().create(sender).await?;
+    let receiver = cala.accounts().create(receiver).await?;
+    let code = Alphanumeric.sample_string(&mut rand::rng(), 32);
+    cala.tx_templates()
+        .create(helpers::simple_template_with_date_default(&code))
+        .await?;
+
+    let max = helpers::dec(&u128::MAX.to_string());
+    let params = || {
+        let mut params = Params::new();
+        params.insert("journal_id", journal.id().to_string());
+        params.insert("sender", sender.id());
+        params.insert("recipient", receiver.id());
+        params.insert("amount", max);
+        params
+    };
+
+    cala.post_transaction(TransactionId::new(), &code, params())
+        .await?;
+
+    let rejected_id = TransactionId::new();
+    let res = cala.post_transaction(rejected_id, &code, params()).await;
+    let rejection = match res {
+        Err(cala_ledger::errlanes::Fail::Rejected(rejection)) => rejection,
+        Err(other) => panic!("expected a rejection, got {other:?}"),
+        Ok(_) => panic!("expected a rejection, the posting was accepted"),
+    };
+    assert_eq!(
+        <&str>::from(rejection.code()),
+        "CALA_POSTING_AMOUNT_OUT_OF_RANGE"
+    );
+    assert!(matches!(
+        rejection,
+        PostingRejection::Apply(ApplyPostingRejection::AmountOutOfRange { .. })
+    ));
+
+    assert!(cala.transactions().find_by_id(rejected_id).await.is_err());
+    let usd = "USD".parse().unwrap();
+    let sender_balance = cala.balances().find(journal.id(), sender.id(), usd).await?;
+    assert_eq!(sender_balance.details.version, 1);
+    assert_eq!(sender_balance.details.settled().dr_balance, max);
+    let receiver_balance = cala
+        .balances()
+        .find(journal.id(), receiver.id(), usd)
+        .await?;
+    assert_eq!(receiver_balance.details.version, 1);
+    assert_eq!(receiver_balance.details.settled().cr_balance, max);
+    Ok(())
+}
+
 #[tokio::test]
 async fn entry_condition_non_bool_is_rejected_as_cel_conversion() -> anyhow::Result<()> {
     use cala_ledger::posting::{PostingRejection, PreparePostingRejection};

@@ -1,11 +1,7 @@
-use cala_money::SignedDecimal;
+use cala_money::MoneyRejection;
 use chrono::{DateTime, Utc};
 
-use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot},
-    entry::*,
-    primitives::{DebitOrCredit, Layer},
-};
+use cala_types::{balance::BalanceSnapshot, entry::*};
 
 use tracing::instrument;
 
@@ -21,62 +17,27 @@ impl Snapshots {
         time: DateTime<Utc>,
         account_id: AccountId,
         entry: &EntryValues,
-    ) -> BalanceSnapshot {
+    ) -> Result<BalanceSnapshot, MoneyRejection> {
         let entry_id = EntryId::from(UNASSIGNED_ENTRY_ID);
-        Self::update_snapshot(
-            time,
-            BalanceSnapshot {
-                journal_id: entry.journal_id,
-                account_id,
-                entry_id,
-                currency: entry.currency,
-                settled: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                version: 0,
-                modified_at: time,
-                created_at: time,
-            },
-            entry,
-        )
+        let snapshot =
+            BalanceSnapshot::zero(entry.journal_id, account_id, entry.currency, entry_id, time);
+        Self::update_snapshot(time, snapshot, entry)
     }
 
+    /// Folds `entry` into `snapshot`. Fails when a total, or a value derived
+    /// from the totals, does not fit: the write path never produces a
+    /// snapshot the read path rejects.
     pub(crate) fn update_snapshot(
         time: DateTime<Utc>,
-        mut snapshot: BalanceSnapshot,
+        snapshot: BalanceSnapshot,
         entry: &EntryValues,
-    ) -> BalanceSnapshot {
+    ) -> Result<BalanceSnapshot, MoneyRejection> {
+        let mut snapshot =
+            snapshot.try_apply(time, entry.id, entry.layer, entry.direction, entry.units)?;
         snapshot.version += 1;
         snapshot.modified_at = time;
         snapshot.entry_id = entry.id;
-        let amount = match entry.layer {
-            Layer::Settled => &mut snapshot.settled,
-            Layer::Pending => &mut snapshot.pending,
-            Layer::Encumbrance => &mut snapshot.encumbrance,
-        };
-        amount.entry_id = entry.id;
-        amount.modified_at = time;
-        let total = match entry.direction {
-            DebitOrCredit::Debit => &mut amount.dr_balance,
-            DebitOrCredit::Credit => &mut amount.cr_balance,
-        };
-        *total = total.checked_add(entry.units).expect("balance overflow");
-        snapshot
+        Ok(snapshot)
     }
 
     /// Build a chain of balance snapshots from a batch of entries.
@@ -94,7 +55,7 @@ impl Snapshots {
         current_balances: HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
         entries: &[EntryValues],
         account_set_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
-    ) -> Vec<BalanceSnapshot> {
+    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries.iter() {
             for set in account_set_mappings
@@ -103,12 +64,12 @@ impl Snapshots {
                 .flatten()
                 .map(AccountId::from)
             {
-                fold.apply(set, entry);
+                fold.apply(set, entry)?;
             }
             // Leaf account balance is maintained on this inline path.
-            fold.apply(entry.account_id, entry);
+            fold.apply(entry.account_id, entry)?;
         }
-        fold.into_snapshots()
+        Ok(fold.into_snapshots())
     }
 
     /// Streaming-rollup counterpart of [`Self::from_entries`]: fans each entry
@@ -127,7 +88,7 @@ impl Snapshots {
         entries: impl IntoIterator<Item = &'a EntryValues>,
         ec_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         ec_leaves: &HashSet<AccountId>,
-    ) -> Vec<BalanceSnapshot> {
+    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries {
             for set in ec_mappings
@@ -136,13 +97,13 @@ impl Snapshots {
                 .flatten()
                 .map(AccountId::from)
             {
-                fold.apply(set, entry);
+                fold.apply(set, entry)?;
             }
             if ec_leaves.contains(&entry.account_id) {
-                fold.apply(entry.account_id, entry);
+                fold.apply(entry.account_id, entry)?;
             }
         }
-        fold.into_snapshots()
+        Ok(fold.into_snapshots())
     }
 }
 
@@ -171,7 +132,11 @@ impl<'a> SnapshotFold<'a> {
 
     /// Fold one entry's delta into `account_id`, chaining onto any prior
     /// snapshot already written for that `(account, currency)` this batch.
-    fn apply(&mut self, account_id: AccountId, entry: &'a EntryValues) {
+    fn apply(
+        &mut self,
+        account_id: AccountId,
+        entry: &'a EntryValues,
+    ) -> Result<(), MoneyRejection> {
         let base = if let Some(prev) = self.latest.remove(&(account_id, &entry.currency)) {
             // Already touched this batch: persist the intermediate, chain on.
             self.completed.push(prev.clone());
@@ -181,15 +146,16 @@ impl<'a> SnapshotFold<'a> {
             // was never loaded is not involved — skip it.
             match self.current.remove(&(account_id, entry.currency)) {
                 Some(loaded) => loaded,
-                None => return,
+                None => return Ok(()),
             }
         };
 
         let next = match base {
-            Some(balance) => Snapshots::update_snapshot(self.time, balance, entry),
-            None => Snapshots::new_snapshot(self.time, account_id, entry),
+            Some(balance) => Snapshots::update_snapshot(self.time, balance, entry)?,
+            None => Snapshots::new_snapshot(self.time, account_id, entry)?,
         };
         self.latest.insert((account_id, &entry.currency), next);
+        Ok(())
     }
 
     fn into_snapshots(mut self) -> Vec<BalanceSnapshot> {
@@ -202,6 +168,65 @@ impl<'a> SnapshotFold<'a> {
 mod tests {
     use super::*;
 
+    use cala_money::SignedDecimal;
+    use cala_types::balance::BalanceAmount;
+
+    use crate::primitives::JournalId;
+
+    fn zero_snapshot(
+        account_id: AccountId,
+        journal_id: JournalId,
+        currency: Currency,
+        version: u32,
+    ) -> BalanceSnapshot {
+        let time = Utc::now();
+        let entry_id = EntryId::new();
+        let zero = BalanceAmount {
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::ZERO,
+            entry_id,
+            modified_at: time,
+        };
+        BalanceSnapshot::try_new(
+            journal_id,
+            account_id,
+            currency,
+            version,
+            time,
+            time,
+            entry_id,
+            zero.clone(),
+            zero.clone(),
+            zero,
+        )
+        .unwrap()
+    }
+
+    /// `snapshot` with its settled totals replaced.
+    fn with_settled(
+        snapshot: BalanceSnapshot,
+        dr_balance: SignedDecimal,
+        cr_balance: SignedDecimal,
+    ) -> BalanceSnapshot {
+        BalanceSnapshot::try_new(
+            snapshot.journal_id,
+            snapshot.account_id,
+            snapshot.currency,
+            snapshot.version,
+            snapshot.created_at,
+            snapshot.modified_at,
+            snapshot.entry_id,
+            BalanceAmount {
+                dr_balance,
+                cr_balance,
+                ..snapshot.settled()
+            },
+            snapshot.pending(),
+            snapshot.encumbrance(),
+        )
+        .unwrap()
+    }
+
     mod new_snapshots {
         use super::*;
 
@@ -210,7 +235,6 @@ mod tests {
         use std::collections::HashMap;
 
         use cala_types::{
-            balance::BalanceAmount,
             entry::EntryValues,
             primitives::{DebitOrCredit, Layer},
         };
@@ -247,35 +271,7 @@ mod tests {
             currency: Currency,
             version: u32,
         ) -> BalanceSnapshot {
-            let time = Utc::now();
-            let entry_id = EntryId::new();
-            BalanceSnapshot {
-                journal_id,
-                account_id,
-                entry_id,
-                currency,
-                settled: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                version,
-                modified_at: time,
-                created_at: time,
-            }
+            super::zero_snapshot(account_id, journal_id, currency, version)
         }
 
         #[test]
@@ -297,7 +293,8 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
+                    .unwrap();
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
@@ -311,10 +308,11 @@ mod tests {
 
             let mut current_balances = HashMap::new();
             let version = 5;
-            let mut current_balance =
-                create_test_balance_snapshot(account_id, JournalId::new(), currency, version);
-            current_balance.settled.dr_balance = SignedDecimal::from(200);
-            current_balance.settled.cr_balance = SignedDecimal::from(50);
+            let current_balance = super::with_settled(
+                create_test_balance_snapshot(account_id, JournalId::new(), currency, version),
+                SignedDecimal::from(200),
+                SignedDecimal::from(50),
+            );
             current_balances.insert((account_id, currency), Some(current_balance));
 
             let entry = create_test_entry(
@@ -327,7 +325,8 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
+                    .unwrap();
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
@@ -344,10 +343,11 @@ mod tests {
             let initial_credit = SignedDecimal::from(25);
             let mut current_balances = HashMap::new();
             let version = 3;
-            let mut current_balance =
-                create_test_balance_snapshot(account_id, journal_id, currency, version);
-            current_balance.settled.dr_balance = initial_debit;
-            current_balance.settled.cr_balance = initial_credit;
+            let current_balance = super::with_settled(
+                create_test_balance_snapshot(account_id, journal_id, currency, version),
+                initial_debit,
+                initial_credit,
+            );
             current_balances.insert((account_id, currency), Some(current_balance));
 
             // First entry will create a latest balance
@@ -371,19 +371,20 @@ mod tests {
             let entries = vec![entry1, entry2];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
+                    .unwrap();
 
             assert_eq!(result.len(), 2);
 
             assert_eq!(result[0].version, version + 1);
             assert_eq!(
-                result[0].settled.dr_balance,
+                result[0].settled().dr_balance,
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
             assert_eq!(result[1].version, version + 2);
             assert_eq!(
-                result[1].settled.cr_balance,
+                result[1].settled().cr_balance,
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
@@ -402,7 +403,8 @@ mod tests {
             let entries = vec![entry];
 
             let result =
-                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new());
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &HashMap::new())
+                    .unwrap();
 
             assert!(result.is_empty());
         }
@@ -430,7 +432,8 @@ mod tests {
 
             let entries = vec![entry];
 
-            let result = Snapshots::from_entries(Utc::now(), current_balances, &entries, &mappings);
+            let result =
+                Snapshots::from_entries(Utc::now(), current_balances, &entries, &mappings).unwrap();
 
             assert_eq!(result.len(), 2);
         }
@@ -478,35 +481,7 @@ mod tests {
             currency: Currency,
             version: u32,
         ) -> BalanceSnapshot {
-            let time = Utc::now();
-            let entry_id = EntryId::new();
-            BalanceSnapshot {
-                journal_id,
-                account_id,
-                entry_id,
-                currency,
-                settled: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                version,
-                modified_at: time,
-                created_at: time,
-            }
+            super::zero_snapshot(account_id, journal_id, currency, version)
         }
 
         #[test]
@@ -537,13 +512,17 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            );
+            )
+            .unwrap();
 
             // Only the EC set is written — never the leaf accounts.
             assert!(snapshots.iter().all(|s| s.account_id == set_account));
             // The final (highest-version) snapshot reflects both credits.
             let final_snapshot = snapshots.iter().max_by_key(|s| s.version).unwrap();
-            assert_eq!(final_snapshot.settled.cr_balance, SignedDecimal::from(150));
+            assert_eq!(
+                final_snapshot.settled().cr_balance,
+                SignedDecimal::from(150)
+            );
             assert_eq!(final_snapshot.version, 2);
         }
 
@@ -562,9 +541,11 @@ mod tests {
             let mut current: HashMap<(AccountId, Currency), Option<BalanceSnapshot>> =
                 HashMap::new();
             let version = 3;
-            let mut prior = balance_snapshot(set_account, JournalId::new(), usd, version);
-            prior.settled.dr_balance = SignedDecimal::from(200);
-            prior.settled.cr_balance = SignedDecimal::from(50);
+            let prior = super::with_settled(
+                balance_snapshot(set_account, JournalId::new(), usd, version),
+                SignedDecimal::from(200),
+                SignedDecimal::from(50),
+            );
             current.insert((set_account, usd), Some(prior));
 
             let snapshots = Snapshots::from_ec_entries(
@@ -573,14 +554,15 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            );
+            )
+            .unwrap();
 
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
             assert_eq!(snapshot.account_id, set_account);
             assert_eq!(snapshot.version, version + 1);
-            assert_eq!(snapshot.settled.dr_balance, SignedDecimal::from(200));
-            assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(125));
+            assert_eq!(snapshot.settled().dr_balance, SignedDecimal::from(200));
+            assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(125));
         }
 
         #[test]
@@ -608,13 +590,14 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            );
+            )
+            .unwrap();
 
             assert_eq!(snapshots.len(), 2);
             assert!(snapshots.iter().all(|s| s.version == 1));
             assert!(snapshots
                 .iter()
-                .all(|s| s.settled.cr_balance == SignedDecimal::from(100)));
+                .all(|s| s.settled().cr_balance == SignedDecimal::from(100)));
             assert!(snapshots.iter().any(|s| s.account_id == set_a_account));
             assert!(snapshots.iter().any(|s| s.account_id == set_b_account));
             assert!(snapshots.iter().all(|s| s.account_id != member));
@@ -632,7 +615,8 @@ mod tests {
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
-            );
+            )
+            .unwrap();
             assert!(snapshots.is_empty());
         }
 
@@ -659,7 +643,8 @@ mod tests {
             current.insert((leaf, usd), None);
 
             let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves);
+                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
+                    .unwrap();
 
             // Both the leaf and its EC ancestor are written — and only those.
             let leaf_final = snapshots
@@ -672,9 +657,9 @@ mod tests {
                 .filter(|s| s.account_id == set_account)
                 .max_by_key(|s| s.version)
                 .expect("EC ancestor balance must be folded");
-            assert_eq!(leaf_final.settled.cr_balance, SignedDecimal::from(100));
+            assert_eq!(leaf_final.settled().cr_balance, SignedDecimal::from(100));
             assert_eq!(leaf_final.version, 2);
-            assert_eq!(set_final.settled.cr_balance, SignedDecimal::from(100));
+            assert_eq!(set_final.settled().cr_balance, SignedDecimal::from(100));
             assert_eq!(set_final.version, 2);
             assert!(snapshots
                 .iter()
@@ -696,11 +681,12 @@ mod tests {
             current.insert((leaf, usd), None);
 
             let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves);
+                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
+                    .unwrap();
 
             assert_eq!(snapshots.len(), 1);
             assert_eq!(snapshots[0].account_id, leaf);
-            assert_eq!(snapshots[0].settled.cr_balance, SignedDecimal::from(25));
+            assert_eq!(snapshots[0].settled().cr_balance, SignedDecimal::from(25));
         }
     }
 }
