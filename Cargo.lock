@@ -323,6 +323,7 @@ version = "0.37.1-dev"
 dependencies = [
  "anyhow",
  "cached",
+ "cala-ledger-kernel",
  "cala-money",
  "cel",
  "chrono",
@@ -369,6 +370,7 @@ name = "cala-ledger-core-types"
 version = "0.37.1-dev"
 dependencies = [
  "cala-cel-interpreter",
+ "cala-ledger-kernel",
  "cala-money",
  "chrono",
  "es-entity",

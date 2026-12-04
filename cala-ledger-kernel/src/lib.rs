@@ -16,5 +16,8 @@ macro_rules! proof_assert {
 pub mod spec;
 
 mod fit;
+mod primitives;
+
+pub use primitives::*;
 
 pub mod gate;

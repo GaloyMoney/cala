@@ -1,3 +1,4 @@
+use cala_ledger_kernel::{DebitOrCredit, Layer};
 use cala_money::{CurrencyCode, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
@@ -506,6 +507,58 @@ impl TryFrom<CelResult<'_>> for SignedDecimal {
                 CelType::from(&val),
                 CelType::Decimal,
             )),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for DebitOrCredit {
+    type Error = ExternalTypeCoercion;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) if v.as_ref() == "DEBIT" => Ok(DebitOrCredit::Debit),
+            CelValue::String(v) if v.as_ref() == "CREDIT" => Ok(DebitOrCredit::Credit),
+            v => Err(ExternalTypeCoercion(
+                format!("{expr:?}"),
+                CelType::from(&v),
+                "DebitOrCredit",
+            )),
+        }
+    }
+}
+
+impl From<DebitOrCredit> for CelValue {
+    fn from(v: DebitOrCredit) -> Self {
+        match v {
+            DebitOrCredit::Debit => "DEBIT".into(),
+            DebitOrCredit::Credit => "CREDIT".into(),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for Layer {
+    type Error = ExternalTypeCoercion;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) if v.as_ref() == "SETTLED" => Ok(Layer::Settled),
+            CelValue::String(v) if v.as_ref() == "PENDING" => Ok(Layer::Pending),
+            CelValue::String(v) if v.as_ref() == "ENCUMBRANCE" => Ok(Layer::Encumbrance),
+            v => Err(ExternalTypeCoercion(
+                format!("{expr:?}"),
+                CelType::from(&v),
+                "Layer",
+            )),
+        }
+    }
+}
+
+impl From<Layer> for CelValue {
+    fn from(l: Layer) -> Self {
+        match l {
+            Layer::Settled => "SETTLED".into(),
+            Layer::Pending => "PENDING".into(),
+            Layer::Encumbrance => "ENCUMBRANCE".into(),
         }
     }
 }

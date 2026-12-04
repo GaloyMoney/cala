@@ -16,8 +16,8 @@ strum = ["dep:strum"]
 [dependencies]
 cala-money = { workspace = true }
 serde = { workspace = true, optional = true }
-sqlx = { workspace = true, optional = true }
-schemars = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true, features = ["derive"] }
+schemars = { workspace = true, optional = true, features = ["derive"] }
 strum = { workspace = true, optional = true }
 
 # Contracts for the Creusot verifier. Only `cargo creusot` sets `cfg(creusot)`,
