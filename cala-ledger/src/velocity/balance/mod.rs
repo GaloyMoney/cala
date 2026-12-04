@@ -299,7 +299,7 @@ mod tests {
             account_id: AccountId,
             journal_id: JournalId,
             currency: Currency,
-            version: u32,
+            version: u64,
         ) -> BalanceSnapshot {
             create_test_balance_snapshot_with_settled(
                 account_id,
@@ -315,7 +315,7 @@ mod tests {
             account_id: AccountId,
             journal_id: JournalId,
             currency: Currency,
-            version: u32,
+            version: u64,
             settled_dr: SignedDecimal,
             settled_cr: SignedDecimal,
         ) -> BalanceSnapshot {

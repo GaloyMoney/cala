@@ -52,8 +52,8 @@ async fn effective_rows(
     cala: &CalaLedger,
     journal_id: JournalId,
     account_id: AccountId,
-) -> anyhow::Result<Vec<(chrono::NaiveDate, i32, i32, String)>> {
-    Ok(sqlx::query_as::<_, (chrono::NaiveDate, i32, i32, String)>(
+) -> anyhow::Result<Vec<(chrono::NaiveDate, i64, i64, String)>> {
+    Ok(sqlx::query_as::<_, (chrono::NaiveDate, i64, i64, String)>(
         "SELECT effective, version, all_time_version, \
                 settled_dr_balance::text \
          FROM cala_cumulative_effective_balances \
@@ -70,8 +70,8 @@ async fn velocity_rows(
     cala: &CalaLedger,
     journal_id: JournalId,
     account_id: AccountId,
-) -> anyhow::Result<Vec<(i32, String)>> {
-    Ok(sqlx::query_as::<_, (i32, String)>(
+) -> anyhow::Result<Vec<(i64, String)>> {
+    Ok(sqlx::query_as::<_, (i64, String)>(
         "SELECT version, (values->'settled'->>'dr_balance') \
          FROM cala_velocity_balance_history \
          WHERE journal_id = $1 AND account_id = $2 ORDER BY version",

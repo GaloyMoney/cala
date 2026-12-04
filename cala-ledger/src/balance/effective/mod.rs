@@ -164,8 +164,7 @@ impl EffectiveBalances {
         let mut ret = HashMap::new();
         for (id, (start, start_version, end, end_version)) in ranges {
             if let Some(range) =
-                BalanceRange::try_from_bounds(start, start_version, end, end_version)
-                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)?
             {
                 ret.insert(id, range);
             }

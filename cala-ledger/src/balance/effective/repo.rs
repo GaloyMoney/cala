@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
 use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
+use es_entity::errlanes::{lanes, Fail, Fault};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -25,7 +25,7 @@ use crate::effective::{
 };
 
 type BalanceRangeResult =
-    HashMap<BalanceId, (Option<AccountBalance>, u32, Option<AccountBalance>, u32)>;
+    HashMap<BalanceId, (Option<AccountBalance>, u64, Option<AccountBalance>, u64)>;
 
 /// One side of a balance range: the `first` flag marks the row just before
 /// the range, otherwise the row at its end.
@@ -118,7 +118,7 @@ impl EffectiveBalanceRepo {
         currency: Currency,
         from: NaiveDate,
         until: Option<NaiveDate>,
-    ) -> Result<(Option<AccountBalance>, Option<AccountBalance>, u32), CalaFault> {
+    ) -> Result<(Option<AccountBalance>, Option<AccountBalance>, u64), CalaFault> {
         let rows = sqlx::query_as::<_, RangeEndRow>(concat!(
             "WITH first AS (
                 SELECT true AS first, ",
@@ -169,7 +169,7 @@ impl EffectiveBalanceRepo {
             account_row,
         } in rows
         {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = Some(account_row.into_account_balance()?);
             if is_first {
                 first = balance;
@@ -179,7 +179,8 @@ impl EffectiveBalanceRepo {
                 last_version = all_time_version;
             }
         }
-        Ok((first, last, last_version - first_version))
+        let version_diff = crate::balance::stored_version_diff(first_version, last_version)?;
+        Ok((first, last, version_diff))
     }
 
     #[es_entity::errlanes::instrument(
@@ -466,7 +467,7 @@ impl EffectiveBalanceRepo {
     fn collect_range_ends(rows: Vec<RangeEndRow>) -> Result<BalanceRangeResult, CalaFault> {
         let mut ret: BalanceRangeResult = HashMap::new();
         for RangeEndRow { first, account_row } in rows {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
             let details = &balance.details;
             let entry = ret
@@ -622,7 +623,7 @@ impl EffectiveBalanceRepo {
             account_row,
         } in rows
         {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
             let details = &balance.details;
             let id = (details.journal_id, details.account_id, details.currency);
@@ -848,8 +849,7 @@ impl EffectiveBalanceRepo {
         let mut ret = Vec::with_capacity(ranges.len());
         for (_, (start, start_version, end, end_version)) in ranges {
             if let Some(range) =
-                BalanceRange::try_from_bounds(start, start_version, end, end_version)
-                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)?
             {
                 ret.push(range);
             }

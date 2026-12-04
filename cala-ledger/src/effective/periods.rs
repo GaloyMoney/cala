@@ -312,7 +312,7 @@ mod tests {
         )
     }
 
-    fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
+    fn checkpoint(id: BalanceId, cumulative: i64, version: u64) -> Checkpoint {
         let entry_id = EntryId::new();
         let amount = |cr: i64| BalanceAmount {
             dr_balance: SignedDecimal::ZERO,

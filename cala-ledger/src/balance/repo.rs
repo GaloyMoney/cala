@@ -478,7 +478,10 @@ impl BalanceRepo {
                 account_ids.push(balance.account_id);
                 entry_ids.push(balance.entry_id);
                 currencies.push(balance.currency.code());
-                versions.push(balance.version as i32);
+                versions.push(
+                    i64::try_from(balance.version)
+                        .classify::<crate::error::IntegerOutOfColumnRange>()?,
+                );
                 values.push(
                     serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?,
                 );
@@ -494,7 +497,7 @@ impl BalanceRepo {
                 $1::uuid[],
                 $2::uuid[],
                 $3::text[],
-                $4::int4[],
+                $4::int8[],
                 $5::uuid[],
                 $6::jsonb[]
             )
@@ -523,7 +526,7 @@ impl BalanceRepo {
                 &journal_ids as &[JournalId],
                 &account_ids as &[AccountId],
                 &currencies as &[&str],
-                &versions as &[i32],
+                &versions as &[i64],
                 &entry_ids as &[EntryId],
                 &values
             )
@@ -712,5 +715,147 @@ impl BalanceRepo {
             );
         }
         Ok(ret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cala_money::SignedDecimal;
+    use cala_types::balance::{BalanceAmount, BalanceSnapshot};
+    use chrono::{NaiveDate, Utc};
+
+    use super::BalanceRepo;
+    use crate::{
+        account::NewAccount,
+        journal::NewJournal,
+        primitives::{AccountId, Currency, EntryId, JournalId},
+        CalaLedger, CalaLedgerConfig,
+    };
+
+    /// A balance version above `i32::MAX`, which the 32-bit columns could
+    /// not hold.
+    const WIDE_VERSION: u64 = i32::MAX as u64 + 7;
+
+    async fn fixture() -> anyhow::Result<(sqlx::PgPool, CalaLedger, JournalId, AccountId)> {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&std::env::var("PG_CON")?)
+            .await?;
+        sqlx::migrate!().run(&pool).await?;
+        let mut jobs =
+            job::Jobs::init(job::JobSvcConfig::builder().pool(pool.clone()).build()?).await?;
+        let cala = CalaLedger::init(
+            CalaLedgerConfig::builder()
+                .pool(pool.clone())
+                .exec_migrations(false)
+                .build()?,
+            &mut jobs,
+        )
+        .await?;
+        let journal_id = JournalId::new();
+        cala.journals()
+            .create(
+                NewJournal::builder()
+                    .id(journal_id)
+                    .name(format!("wide-{journal_id}"))
+                    .build(),
+            )
+            .await?;
+        let account_id = AccountId::new();
+        cala.accounts()
+            .create(
+                NewAccount::builder()
+                    .id(account_id)
+                    .name(format!("wide-{account_id}"))
+                    .code(format!("wide-{account_id}"))
+                    .build(),
+            )
+            .await?;
+        Ok((pool, cala, journal_id, account_id))
+    }
+
+    #[tokio::test]
+    async fn stores_and_reads_a_balance_version_above_i32_max() -> anyhow::Result<()> {
+        let (pool, cala, journal_id, account_id) = fixture().await?;
+        let currency: Currency = "USD".parse()?;
+        let entry_id = EntryId::new();
+        let time = Utc::now();
+        let amount = |cr: i64| BalanceAmount {
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::from(cr),
+            entry_id,
+            modified_at: time,
+        };
+        let snapshot = BalanceSnapshot::try_new(
+            journal_id,
+            account_id,
+            currency,
+            WIDE_VERSION,
+            time,
+            time,
+            entry_id,
+            amount(5),
+            amount(0),
+            amount(0),
+        )?;
+
+        let mut op = cala.begin_operation().await?;
+        BalanceRepo::new(&pool)
+            .insert_new_snapshots(&mut op, journal_id, vec![snapshot])
+            .await?;
+        op.commit().await?;
+
+        let read = cala
+            .balances()
+            .find(journal_id, account_id, currency)
+            .await?;
+        assert_eq!(read.details.version, WIDE_VERSION);
+        assert_eq!(read.details.settled().cr_balance, SignedDecimal::from(5));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reads_an_effective_balance_version_above_i32_max() -> anyhow::Result<()> {
+        let (pool, cala, journal_id, account_id) = fixture().await?;
+        let currency: Currency = "USD".parse()?;
+        let entry_id = EntryId::new();
+        let effective = NaiveDate::from_ymd_opt(2026, 1, 15).expect("valid date");
+        let wide = i64::try_from(WIDE_VERSION)?;
+        sqlx::query(
+            "INSERT INTO cala_cumulative_effective_balances (
+                journal_id, account_id, currency, effective, version, all_time_version,
+                latest_entry_id,
+                settled_dr_balance, settled_cr_balance, settled_entry_id, settled_modified_at,
+                pending_dr_balance, pending_cr_balance, pending_entry_id, pending_modified_at,
+                encumbrance_dr_balance, encumbrance_cr_balance, encumbrance_entry_id,
+                encumbrance_modified_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 5, $7, NOW(), 0, 0, $7, NOW(),
+                      0, 0, $7, NOW())",
+        )
+        .bind(journal_id)
+        .bind(account_id)
+        .bind(currency.code())
+        .bind(effective)
+        .bind(wide)
+        .bind(wide)
+        .bind(entry_id)
+        .execute(&pool)
+        .await?;
+
+        let read = cala
+            .balances()
+            .effective()
+            .find_cumulative(journal_id, account_id, currency, effective)
+            .await?;
+        assert_eq!(read.details.version, WIDE_VERSION);
+        assert_eq!(read.details.settled().cr_balance, SignedDecimal::from(5));
+
+        let range = cala
+            .balances()
+            .effective()
+            .find_in_range(journal_id, account_id, currency, effective, Some(effective))
+            .await?;
+        assert_eq!(range.period.details.version, WIDE_VERSION);
+        Ok(())
     }
 }

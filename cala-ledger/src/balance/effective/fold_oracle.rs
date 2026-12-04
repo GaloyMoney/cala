@@ -29,7 +29,7 @@ struct Row {
     journal_id: JournalId,
     account_id: AccountId,
     currency: Currency,
-    version: u32,
+    version: u64,
     created_at: DateTime<Utc>,
     modified_at: DateTime<Utc>,
     entry_id: EntryId,
@@ -127,7 +127,7 @@ pub(super) struct EffectiveBalanceData<'a> {
     account_id: AccountId,
     currency: Currency,
     last_snapshot: Option<(NaiveDate, BalanceSnapshot)>,
-    latest_all_time_version: u32,
+    latest_all_time_version: u64,
     updates: Vec<SnapshotOrEntry<'a>>,
 }
 
@@ -136,7 +136,7 @@ impl<'a> EffectiveBalanceData<'a> {
         account_id: AccountId,
         currency: Currency,
         last_snapshot: Option<(NaiveDate, BalanceSnapshot)>,
-        latest_all_time_version: u32,
+        latest_all_time_version: u64,
         updates: Vec<SnapshotOrEntry<'a>>,
     ) -> Self {
         Self {
@@ -163,7 +163,7 @@ impl<'a> EffectiveBalanceData<'a> {
                     currency: self.currency,
                     effective,
                     version: snapshot.version,
-                    all_time_version: idx as u32 + 1 + self.latest_all_time_version,
+                    all_time_version: idx as u64 + 1 + self.latest_all_time_version,
                     created_at: snapshot.created_at,
                     modified_at: snapshot.modified_at,
                     entry_id: snapshot.entry_id,
@@ -651,7 +651,7 @@ mod tests {
         let next_day = NaiveDate::from_ymd_opt(2023, 10, 2).unwrap();
 
         let mut old_versions = Vec::new();
-        for v in 1..=3u32 {
+        for v in 1..=3u64 {
             let mut snap = random_snapshot();
             snap.version = v;
             old_versions.push(SnapshotOrEntry::Snapshot {
@@ -675,7 +675,7 @@ mod tests {
         assert_eq!(data.updates.len(), 5);
         let (_, effective0) = data.updates[0].snapshot();
         assert_eq!(effective0, day, "the seeding entry comes first");
-        for (idx, expected_version) in (1..=3u32).enumerate() {
+        for (idx, expected_version) in (1..=3u64).enumerate() {
             let (snapshot, effective) = data.updates[idx + 1].snapshot();
             assert_eq!(effective, next_day);
             assert_eq!(

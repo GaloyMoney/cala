@@ -75,7 +75,7 @@ struct CumulativeEntry {
     balance: AccountBalance,
     /// `None` when the pair had no row at or before `date` and `balance` is
     /// the zero fill.
-    all_time_version: Option<u32>,
+    all_time_version: Option<u64>,
 }
 
 /// The cumulative balances of one balance at every requested date,
@@ -143,7 +143,7 @@ impl CumulativeBalances {
 }
 
 /// A stored cumulative balance together with its `all_time_version`.
-pub(crate) type Checkpoint = (AccountBalance, u32);
+pub(crate) type Checkpoint = (AccountBalance, u64);
 
 pub(crate) type Checkpoints = HashMap<(NaiveDate, BalanceId), Checkpoint>;
 
@@ -211,7 +211,7 @@ mod tests {
         )
     }
 
-    fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
+    fn checkpoint(id: BalanceId, cumulative: i64, version: u64) -> Checkpoint {
         let entry_id = EntryId::new();
         let amount = |cr: i64| BalanceAmount {
             dr_balance: SignedDecimal::ZERO,

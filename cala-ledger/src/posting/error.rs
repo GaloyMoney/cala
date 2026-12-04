@@ -265,6 +265,14 @@ pub(crate) enum PostWrite {
     /// A balance snapshot built by this write could not be serialised.
     #[classify(delegate)]
     Serialize(crate::error::CouldNotSerialize),
+    /// A balance version built by this write does not fit its column.
+    #[classify(delegate)]
+    VersionOutOfRange(crate::error::IntegerOutOfColumnRange),
+}
+impl From<crate::error::IntegerOutOfColumnRange> for PostWrite {
+    fn from(error: crate::error::IntegerOutOfColumnRange) -> Self {
+        Self::VersionOutOfRange(error)
+    }
 }
 impl From<crate::error::CouldNotSerialize> for PostWrite {
     fn from(error: crate::error::CouldNotSerialize) -> Self {

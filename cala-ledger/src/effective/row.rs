@@ -33,8 +33,8 @@ pub(crate) struct EffectiveRow {
     account_id: AccountId,
     currency: String,
     effective: NaiveDate,
-    version: i32,
-    all_time_version: i32,
+    version: i64,
+    all_time_version: i64,
     latest_entry_id: EntryId,
     settled_dr_balance: SignedDecimal,
     settled_cr_balance: SignedDecimal,
@@ -53,9 +53,11 @@ pub(crate) struct EffectiveRow {
 }
 
 impl EffectiveRow {
-    /// Entries folded into the series since its first row.
-    pub(crate) fn all_time_version(&self) -> u32 {
-        self.all_time_version as u32
+    /// Entries folded into the series since its first row. A negative stored
+    /// value is a decode fault.
+    pub(crate) fn all_time_version(&self) -> Result<u64, Fault<lanes!(Fatal)>> {
+        Ok(u64::try_from(self.all_time_version)
+            .classify::<crate::error::CouldNotDecodeStoredInteger>()?)
     }
 
     pub(crate) fn into_snapshot(self) -> Result<EffectiveBalanceSnapshot, Fault<lanes!(Fatal)>> {
@@ -63,13 +65,16 @@ impl EffectiveRow {
             .currency
             .parse()
             .classify::<crate::error::CouldNotDecodeCurrency>()?;
+        let version =
+            u64::try_from(self.version).classify::<crate::error::CouldNotDecodeStoredInteger>()?;
+        let all_time_version = self.all_time_version()?;
         Ok(EffectiveBalanceSnapshot {
             journal_id: self.journal_id,
             account_id: self.account_id,
             currency,
             effective: self.effective,
-            version: self.version as u32,
-            all_time_version: self.all_time_version as u32,
+            version,
+            all_time_version,
             created_at: self.created_at,
             modified_at: self.updated_at,
             entry_id: self.latest_entry_id,
@@ -134,7 +139,7 @@ pub(crate) struct AccountEffectiveRow {
 
 impl AccountEffectiveRow {
     /// Entries folded into the series since its first row.
-    pub(crate) fn all_time_version(&self) -> u32 {
+    pub(crate) fn all_time_version(&self) -> Result<u64, Fault<lanes!(Fatal)>> {
         self.row.all_time_version()
     }
 

@@ -303,13 +303,13 @@ struct SnapshotColumns {
     journal_ids: Vec<JournalId>,
     account_ids: Vec<AccountId>,
     currencies: Vec<String>,
-    versions: Vec<i32>,
+    versions: Vec<i64>,
     entry_ids: Vec<EntryId>,
     values: Vec<serde_json::Value>,
 }
 
 impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
-    type Error = crate::error::CouldNotSerialize;
+    type Error = super::error::PostWrite;
 
     fn try_from(snapshots: &[BalanceSnapshot]) -> Result<Self, Self::Error> {
         let mut out = Self::default();
@@ -317,9 +317,13 @@ impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
             out.journal_ids.push(balance.journal_id);
             out.account_ids.push(balance.account_id);
             out.currencies.push(balance.currency.code().to_owned());
-            out.versions.push(balance.version as i32);
+            out.versions.push(
+                i64::try_from(balance.version)
+                    .classify::<crate::error::IntegerOutOfColumnRange>()?,
+            );
             out.entry_ids.push(balance.entry_id);
-            out.values.push(serde_json::to_value(balance)?);
+            out.values
+                .push(serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?);
         }
         Ok(out)
     }
@@ -635,7 +639,7 @@ impl PostingRepo {
                 INSERT INTO cala_balance_history
                     (journal_id, account_id, currency, version, latest_entry_id, values)
                 SELECT * FROM UNNEST(
-                    $20::uuid[], $21::uuid[], $22::text[], $23::int4[], $24::uuid[], $25::jsonb[]
+                    $20::uuid[], $21::uuid[], $22::text[], $23::int8[], $24::uuid[], $25::jsonb[]
                 )
                 RETURNING *
             )
@@ -746,7 +750,7 @@ impl PostingRepo {
                 INSERT INTO cala_balance_history
                     (journal_id, account_id, currency, version, latest_entry_id, values)
                 SELECT * FROM UNNEST(
-                    $1::uuid[], $2::uuid[], $3::text[], $4::int4[], $5::uuid[], $6::jsonb[]
+                    $1::uuid[], $2::uuid[], $3::text[], $4::int8[], $5::uuid[], $6::jsonb[]
                 )
                 RETURNING *
             )
