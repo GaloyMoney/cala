@@ -32,6 +32,7 @@ impl From<MoneyRejection> for SnapshotFoldError {
     }
 }
 
+// @@ this does not follow errlanes convention
 impl From<Fatal> for SnapshotFoldError {
     fn from(fatal: Fatal) -> Self {
         Self::Fault(fatal)
@@ -54,6 +55,7 @@ impl Snapshots {
         time: DateTime<Utc>,
         account_id: AccountId,
         entry: &EntryValues,
+        // @@ error should probably be errlanes::Fault<MoneyRejection, lanes!(Fatal)>,
     ) -> Result<BalanceSnapshot, SnapshotFoldError> {
         let entry_id = EntryId::from(UNASSIGNED_ENTRY_ID);
         let snapshot =
