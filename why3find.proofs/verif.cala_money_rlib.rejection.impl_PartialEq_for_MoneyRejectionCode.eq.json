@@ -1,8 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_eq_MoneyRejectionCode": { "prover": "alt-ergo", "time": 0.007 }
-    }
-  }
-}

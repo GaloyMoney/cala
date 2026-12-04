@@ -4,7 +4,7 @@
 verifier (v0.15.0). They prove the money arithmetic correct for **all inputs**:
 every result is exact, or a rejection says exactly when and why it is not.
 This file is the guide to what is proved, what is trusted, and how to run it.
-It follows the conventions of `errlanes/VERIFICATION.md` in es-entity#314.
+It follows the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.2).
 
 Nothing here affects a normal build. `cfg(creusot)` is set only by
 `cargo creusot`; without it every contract attribute disappears and
@@ -75,10 +75,45 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | A7 | `DecimalAmount<C>` and `SignedDecimalAmount<C>` arithmetic for every `Currency`, static or runtime (`AnyAmount`), including "mismatch exactly when currencies differ" | proved |
 | A8 | Conversions between the three levels, and between a static and a runtime currency, preserve `value38` | proved |
 | A9 | Both `Currency` implementations (`CurrencyCode` and every `StaticCurrency`) meet the trait's contracts | proved |
+| A10 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds (see "Rejection types") | proved |
 
-Totals: 1265 certificate files. A clean run (certificates, `verif/`,
+Totals: 1426 certificate files. A clean run (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
+
+### Rejection types
+
+Each way to fail is a unit type (`Overflow`, `Negative`, `Inexact`,
+`DivisionByZero`, `PrecisionTooFine`, `CurrencyMismatch`). An operation that
+can fail in one way returns that type; one that can fail in several returns an
+enum of exactly those cases. The return type therefore states which failures
+are possible, and the contract states when each happens.
+
+| Returns | Operations |
+|---|---|
+| `Overflow` | `Decimal::checked_add`; `SignedDecimal::checked_add`, `checked_sub`; `Amount::checked_add`; `SignedAmount::checked_add`, `checked_sub`; `widen_into`; `round_to` |
+| `Negative` | `Amount::checked_sub`; unsigned from signed (`TryFrom`) |
+| `Inexact` | `narrow_exact` |
+| `PrecisionTooFine` | `Decimal::new`, `SignedDecimal::new` |
+| `CurrencyMismatch` | `Currency::from_code`, `try_new`, `try_into_static` |
+| `SubRejection` (Negative, Overflow) | `Decimal::checked_sub` |
+| `MulRejection` (PrecisionTooFine, Overflow) | `checked_mul` |
+| `RescaleRejection` (PrecisionTooFine, Overflow) | `rescale` |
+| `RescaleExactRejection` (PrecisionTooFine, Overflow, Inexact) | `rescale_exact` |
+| `ExactRejection` (Overflow, Inexact) | `to_exact` |
+| `RatioRejection` (DivisionByZero, Overflow) | `mul_ratio` |
+| `AmountRejection` (CurrencyMismatch, Overflow) | `DecimalAmount::checked_add`; `SignedDecimalAmount::checked_add`, `checked_sub` |
+| `AmountSubRejection` (CurrencyMismatch, Negative, Overflow) | `DecimalAmount::checked_sub` |
+
+Where a function calls one with a wider rejection type and a case cannot
+happen there (`SignedDecimal::checked_add` subtracts the smaller magnitude
+from the larger, so `Negative` is impossible), the arm still returns a value
+and the function's contract is proved for it: Creusot shows the arm is
+unreachable.
+
+The derives generate the `Rejection` impls, the conversions from a case into
+each enum and the lifts between enums (`#[rejection(creusot)]`); their
+contracts are proved here too.
 
 ### Notes on the proofs
 
@@ -109,7 +144,7 @@ laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s
 |---|---|
 | 1. A loop invariant, `variant`, `proof_assert!` and `snapshot!` written under `cfg(creusot)`-only dependencies | **Variant 1 worked**: the attributes as written (`#[cfg_attr(creusot, invariant(..))]`, `#[cfg_attr(creusot, variant(..))]` on the loop), with the enclosing function carrying `#[cfg_attr(creusot, ensures(..))]`. The `feature(stmt_expr_attributes, proc_macro_hygiene)` variant was not needed. `proof_assert!` is a local no-op macro in normal builds; a `let` that holds a `snapshot!` carries `#[cfg(creusot)]`. Making the invariant false, and making the `proof_assert!` false, each made the proof fail. Build, test, clippy `--all-features -D warnings` and `fmt --check` passed on stable. |
 | 2. No Creusot in a normal build | `cargo tree -p cala-money -e all --prefix none \| grep -i creusot` prints nothing (positive control: the same tree lists `errlanes`). |
-| 3. One rejection, proved | A `checked_add(u128, u128) -> Result<u128, MoneyRejection>` with a contract naming `Overflow` verified with `#[rejection(creusot)]` and no `#[trusted]` module. |
+| 3. One rejection, proved | A `checked_add(u128, u128)` returning a derived rejection, with a contract naming `Overflow`, verified with `#[rejection(creusot)]` and no `#[trusted]` module. |
 
 Gate detail: the loop's `variant` import is reported unused by rustc (the
 enclosing contract consumes the attribute by name), yet the build fails without
@@ -136,21 +171,27 @@ failure is attributable), and X9 alone.
 | X8 | `SignedDecimal::checked_add` drops the sign of the second operand | `SignedDecimal::checked_add` | `SignedDecimal::checked_add` |
 | X9 | `ensures(false)` on `raw::pow10`, `Decimal::normalize` and `AnyAmount::checked_sub` (now `DecimalAmount::checked_sub`) | all three | all three |
 
+X7 and X8 were re-run after the rejection types were split, with three
+mutations of the new return types (X8, X10 and X11 together, X7 alone):
+
+| | Mutation | Failed |
+|---|---|---|
+| X7 | `DecimalAmount::checked_add` skips the currency check | `DecimalAmount::checked_add` |
+| X8 | `SignedDecimal::checked_add` compares the first operand's sign with itself | `SignedDecimal::checked_add` |
+| X10 | `Decimal::checked_sub` returns `Overflow` where it should return `Negative` | `Decimal::checked_sub` |
+| X11 | `DecimalAmount::to_exact` reports an inexact value as `Overflow` | `DecimalAmount::to_exact` |
+
 In the X9 run one generated `WidenInto` impl also timed out; the machine's load
 average was above 100 at the time, and an `ensures(false)` on a callee can only
 make its callers easier to prove. The committed certificates replay in full.
 
-## errlanes pin
+## errlanes
 
-errlanes with Creusot support is not released. The workspace pins the head of
-es-entity#314 (`d3786856fadcffc7ac9a33efb8f85146d18da42f`). Approach A, a
-`[patch.crates-io]` section, does not work: the branch's crates are versioned
-`0.24.1-dev`, a pre-release does not satisfy the `^0.24.0` requirement `job`
-and `obix` place on `es-entity`, and cargo reports every patch as unused.
-Approach B is in use: `errlanes` is a workspace dependency from the git commit,
-used only by `cala-money`. The rest of the workspace reaches the released
-errlanes through `es-entity`, so the lockfile holds two copies; other crates
-convert a `MoneyRejection` with a hand-written `From` or carry it as a source.
+`cala-money` uses the released errlanes (0.24.2), the same copy the rest of the
+workspace reaches through `es-entity`. Its rejections therefore work directly
+with `Fail`, `Lift`, `compose` and `#[rejection(delegate)]` in other crates.
+Keep the `errlanes` and `es-entity` versions in `Cargo.toml` in step, or the
+lockfile will hold two copies again.
 
 ## Running it
 
