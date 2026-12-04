@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.003 },
+      "vc_new_C": { "prover": "z3", "time": 0.004 },
+      "vc_try_new_C": { "prover": "z3", "time": 0.012 }
+    }
+  }
+}

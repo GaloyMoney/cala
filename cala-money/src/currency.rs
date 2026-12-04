@@ -1,14 +1,18 @@
-//! Currency codes, and currencies known at compile time.
+//! Currency codes, currencies known at compile time, and the [`Currency`]
+//! trait over both.
 
 use core::fmt;
 use core::str::FromStr;
 
-use crate::ParseMoneyRejection;
+use crate::{MoneyRejection, ParseMoneyRejection};
 
 pub use crate::currency_table::CurrencyCode;
 
 #[cfg(creusot)]
-use creusot_std::macros::trusted;
+use creusot_std::{
+    macros::{ensures, logic, trusted},
+    model::DeepModel,
+};
 
 /// Generates [`CurrencyCode`] from the rows in `currency_table.rs`: one
 /// variant per row, with its code and minor exponent.
@@ -157,6 +161,85 @@ pub trait StaticCurrency: Copy + 'static {
     const CODE: CurrencyCode;
     /// The number of decimal places of the minor unit: 2 for USD, 8 for BTC.
     const MINOR_EXPONENT: u8;
+    /// The marker value.
+    const INSTANCE: Self;
+}
+
+/// The currency of an amount: fixed by the type, or carried at run time.
+///
+/// Implemented by every [`StaticCurrency`] marker (`Usd`, `Btc`, ...), where
+/// the currency is part of the type and mixing two currencies does not
+/// compile, and by [`CurrencyCode`] itself ([`AnyCurrency`]), where the
+/// currency is a stored value and a mismatch is a rejection. A type written
+/// once over `C: Currency` serves both.
+pub trait Currency: Copy + 'static {
+    /// The code this currency stands for.
+    #[cfg(creusot)]
+    #[logic]
+    fn code_log(self) -> CurrencyCode;
+
+    /// The code this currency stands for.
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
+    fn currency_code(self) -> CurrencyCode;
+
+    /// The currency for `code`. `CurrencyMismatch` when this type cannot stand
+    /// for `code`: never for [`AnyCurrency`], and for a static currency exactly
+    /// when `code` is not its own.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(currency) => currency.code_log().deep_model() == code.deep_model(),
+        Err(MoneyRejection::CurrencyMismatch) => true,
+        Err(_) => false,
+    }))]
+    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection>;
+}
+
+/// A currency carried at run time: the code itself.
+pub type AnyCurrency = CurrencyCode;
+
+impl Currency for CurrencyCode {
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn code_log(self) -> CurrencyCode {
+        self
+    }
+
+    #[cfg_attr(creusot, ensures(result == self))]
+    fn currency_code(self) -> CurrencyCode {
+        self
+    }
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(currency) => currency == code,
+        Err(_) => false,
+    }))]
+    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection> {
+        Ok(code)
+    }
+}
+
+impl<C: StaticCurrency> Currency for C {
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn code_log(self) -> CurrencyCode {
+        C::CODE
+    }
+
+    #[cfg_attr(creusot, ensures(result.deep_model() == C::CODE.deep_model()))]
+    fn currency_code(self) -> CurrencyCode {
+        C::CODE
+    }
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(_) => code.deep_model() == C::CODE.deep_model(),
+        Err(MoneyRejection::CurrencyMismatch) => code.deep_model() != C::CODE.deep_model(),
+        Err(_) => false,
+    }))]
+    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection> {
+        if code != C::CODE {
+            return Err(MoneyRejection::CurrencyMismatch);
+        }
+        Ok(C::INSTANCE)
+    }
 }
 
 /// Defines a zero-sized currency marker type implementing [`StaticCurrency`]
@@ -190,6 +273,7 @@ macro_rules! define_currency {
         impl $crate::StaticCurrency for $name {
             const CODE: $crate::CurrencyCode = $code;
             const MINOR_EXPONENT: u8 = $crate::CurrencyCode::minor_exponent($code);
+            const INSTANCE: Self = $name;
         }
 
         const _: () = assert!(
