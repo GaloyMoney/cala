@@ -3,29 +3,8 @@
   "proofs": {
     "Coma": {
       "vc_checked_add": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_total_add": {
-        "tactic": "compute_specified",
-        "children": [
-          {
-            "tactic": "split_vc",
-            "children": [
-              { "prover": "alt-ergo", "time": 0.007 },
-              { "prover": "alt-ergo", "time": 0.012 },
-              { "prover": "alt-ergo", "time": 0.007 },
-              { "prover": "alt-ergo", "time": 0.008 },
-              {
-                "tactic": "split_vc",
-                "children": [
-                  { "prover": "alt-ergo", "time": 0.007 },
-                  { "prover": "alt-ergo", "time": 0.038 }
-                ]
-              },
-              { "prover": "alt-ergo", "time": 0.008 }
-            ]
-          }
-        ]
-      },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_total_add": { "prover": "alt-ergo", "time": 0.081 },
       "vc_zero": { "prover": "alt-ergo", "time": 0.006 }
     }
   }

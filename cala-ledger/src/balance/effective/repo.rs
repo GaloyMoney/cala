@@ -237,11 +237,7 @@ impl EffectiveBalanceRepo {
         let mut ret = HashMap::new();
         for row in rows {
             let balance = row.into_account_balance()?;
-            let details = &balance.details;
-            ret.insert(
-                (details.journal_id, details.account_id, details.currency),
-                balance,
-            );
+            ret.insert(balance.id(), balance);
         }
         Ok(ret)
     }
@@ -469,10 +465,7 @@ impl EffectiveBalanceRepo {
         for RangeEndRow { first, account_row } in rows {
             let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
-            let details = &balance.details;
-            let entry = ret
-                .entry((details.journal_id, details.account_id, details.currency))
-                .or_insert((None, 0, None, 0));
+            let entry = ret.entry(balance.id()).or_insert((None, 0, None, 0));
             if first {
                 entry.0 = Some(balance);
                 entry.1 = all_time_version;
@@ -625,9 +618,7 @@ impl EffectiveBalanceRepo {
         {
             let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
-            let details = &balance.details;
-            let id = (details.journal_id, details.account_id, details.currency);
-            checkpoints.insert((cutoff, id), (balance, all_time_version));
+            checkpoints.insert((cutoff, balance.id()), (balance, all_time_version));
         }
         Ok(checkpoints)
     }
@@ -855,13 +846,7 @@ impl EffectiveBalanceRepo {
             }
         }
 
-        ret.sort_by_key(|range| {
-            (
-                range.close.details.journal_id,
-                range.close.details.account_id,
-                range.close.details.currency,
-            )
-        });
+        ret.sort_by_key(|range| range.close.id());
 
         Ok(ret)
     }
@@ -910,7 +895,7 @@ impl EffectiveBalanceRepo {
         let unassigned = EntryId::from(UNASSIGNED_ENTRY_ID);
 
         let account_ids: Vec<AccountId> = deltas.iter().map(|d| d.account_id).collect();
-        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency.code()).collect();
+        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().code()).collect();
         let effectives: Vec<NaiveDate> = deltas.iter().map(|d| d.effective).collect();
 
         sqlx::query!(
@@ -968,18 +953,22 @@ impl EffectiveBalanceRepo {
             .map(|d| i32::try_from(d.entries).classify::<crate::error::IntegerOutOfColumnRange>())
             .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
-        let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
-        let settled_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.settled.entry_id).collect();
-        let pending_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
-        let pending_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
-        let pending_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.pending.entry_id).collect();
-        let encumbrance_dr: Vec<SignedDecimal> =
-            deltas.iter().map(|d| d.encumbrance.dr_balance).collect();
-        let encumbrance_cr: Vec<SignedDecimal> =
-            deltas.iter().map(|d| d.encumbrance.cr_balance).collect();
-        let encumbrance_entry_ids: Vec<EntryId> =
-            deltas.iter().map(|d| d.encumbrance.entry_id).collect();
+        use cala_types::primitives::Layer;
+        let dr = |layer: Layer| -> Vec<SignedDecimal> {
+            deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
+        };
+        let cr = |layer: Layer| -> Vec<SignedDecimal> {
+            deltas.iter().map(|d| d.totals.cr(layer).value()).collect()
+        };
+        let layer_entry_ids = |layer: Layer| -> Vec<EntryId> {
+            deltas.iter().map(|d| d.layer_entry_id(layer)).collect()
+        };
+        let (settled_dr, settled_cr) = (dr(Layer::Settled), cr(Layer::Settled));
+        let (pending_dr, pending_cr) = (dr(Layer::Pending), cr(Layer::Pending));
+        let (encumbrance_dr, encumbrance_cr) = (dr(Layer::Encumbrance), cr(Layer::Encumbrance));
+        let settled_entry_ids = layer_entry_ids(Layer::Settled);
+        let pending_entry_ids = layer_entry_ids(Layer::Pending);
+        let encumbrance_entry_ids = layer_entry_ids(Layer::Encumbrance);
 
         // The nil UUID ($16) marks "this delta has no entry in the layer".
         sqlx::query!(

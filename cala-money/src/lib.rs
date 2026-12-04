@@ -35,7 +35,6 @@ mod raw;
 pub mod spec;
 
 mod amount;
-mod any;
 mod currency;
 mod currency_table;
 mod decimal;
@@ -51,7 +50,6 @@ mod schema;
 mod serde_impls;
 
 pub use amount::*;
-pub use any::*;
 pub use currency::*;
 pub use decimal::*;
 pub use decimal_amount::*;

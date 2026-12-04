@@ -332,14 +332,14 @@ impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
     fn try_from(snapshots: &[BalanceSnapshot]) -> Result<Self, Self::Error> {
         let mut out = Self::default();
         for balance in snapshots {
-            out.journal_ids.push(balance.journal_id);
-            out.account_ids.push(balance.account_id);
-            out.currencies.push(balance.currency.code().to_owned());
+            out.journal_ids.push(balance.journal_id());
+            out.account_ids.push(balance.account_id());
+            out.currencies.push(balance.currency().code().to_owned());
             out.versions.push(
-                i64::try_from(balance.version)
+                i64::try_from(balance.version())
                     .classify::<crate::error::IntegerOutOfColumnRange>()?,
             );
-            out.entry_ids.push(balance.entry_id);
+            out.entry_ids.push(balance.entry_id());
             out.values
                 .push(serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?);
         }
@@ -840,7 +840,7 @@ impl PostingRepo {
     ) -> HashMap<(JournalId, AccountId, Currency), BalanceSnapshot> {
         snapshots
             .into_iter()
-            .map(|s| ((s.journal_id, s.account_id, s.currency), s))
+            .map(|s| ((s.journal_id(), s.account_id(), s.currency()), s))
             .collect()
     }
 

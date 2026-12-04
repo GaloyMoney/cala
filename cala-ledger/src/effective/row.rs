@@ -3,7 +3,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fault, ResultExt};
 
 use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
+    balance::{BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, Stamp},
     primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
 };
 
@@ -60,72 +60,48 @@ impl EffectiveRow {
             .classify::<crate::error::CouldNotDecodeStoredInteger>()?)
     }
 
+    /// The row as an effective snapshot. A row whose totals fail the kernel's
+    /// invariant is a fatal fault: the write path never stores one.
     pub(crate) fn into_snapshot(self) -> Result<EffectiveBalanceSnapshot, Fault<lanes!(Fatal)>> {
-        let currency: Currency = self
-            .currency
-            .parse()
-            .classify::<crate::error::CouldNotDecodeCurrency>()?;
-        let version =
-            u64::try_from(self.version).classify::<crate::error::CouldNotDecodeStoredInteger>()?;
+        let effective = self.effective;
         let all_time_version = self.all_time_version()?;
         Ok(EffectiveBalanceSnapshot {
-            journal_id: self.journal_id,
-            account_id: self.account_id,
-            currency,
-            effective: self.effective,
-            version,
+            effective,
             all_time_version,
-            created_at: self.created_at,
-            modified_at: self.updated_at,
-            entry_id: self.latest_entry_id,
-            settled: BalanceAmount {
-                dr_balance: self.settled_dr_balance,
-                cr_balance: self.settled_cr_balance,
-                entry_id: self.settled_entry_id,
-                modified_at: self.settled_modified_at,
-            },
-            pending: BalanceAmount {
-                dr_balance: self.pending_dr_balance,
-                cr_balance: self.pending_cr_balance,
-                entry_id: self.pending_entry_id,
-                modified_at: self.pending_modified_at,
-            },
-            encumbrance: BalanceAmount {
-                dr_balance: self.encumbrance_dr_balance,
-                cr_balance: self.encumbrance_cr_balance,
-                entry_id: self.encumbrance_entry_id,
-                modified_at: self.encumbrance_modified_at,
-            },
+            snapshot: self.into_balance_snapshot()?,
         })
     }
 
     fn into_balance_snapshot(self) -> Result<BalanceSnapshot, Fault<lanes!(Fatal)>> {
-        let EffectiveBalanceSnapshot {
-            journal_id,
-            account_id,
+        let currency: Currency = self
+            .currency
+            .parse()
+            .classify::<crate::error::CouldNotDecodeCurrency>()?;
+        let totals = BalanceTotals::try_new(
             currency,
-            version,
-            created_at,
-            modified_at,
-            entry_id,
-            settled,
-            pending,
-            encumbrance,
-            ..
-        } = self.into_snapshot()?;
-        Ok(BalanceSnapshot::try_new(
-            journal_id,
-            account_id,
-            currency,
-            version,
-            created_at,
-            modified_at,
-            entry_id,
-            settled,
-            pending,
-            encumbrance,
+            self.settled_dr_balance,
+            self.settled_cr_balance,
+            self.pending_dr_balance,
+            self.pending_cr_balance,
+            self.encumbrance_dr_balance,
+            self.encumbrance_cr_balance,
         )
-        .classify::<crate::error::CouldNotDeriveStoredBalance>()?)
+        .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+        let version =
+            u64::try_from(self.version).classify::<crate::error::CouldNotDecodeStoredInteger>()?;
+        Ok(BalanceSnapshot::new(
+            self.journal_id,
+            self.account_id,
+            version,
+            self.created_at,
+            Stamp::new(self.latest_entry_id, self.updated_at),
+            totals,
+            LayerStamps {
+                settled: Stamp::new(self.settled_entry_id, self.settled_modified_at),
+                pending: Stamp::new(self.pending_entry_id, self.pending_modified_at),
+                encumbrance: Stamp::new(self.encumbrance_entry_id, self.encumbrance_modified_at),
+            },
+        ))
     }
 }
 

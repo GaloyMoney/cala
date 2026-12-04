@@ -6,14 +6,15 @@
 //! affected rows in a single set-based statement (each table's
 //! `apply_deltas_in_op`).
 
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::MoneyRejection;
 use chrono::NaiveDate;
 
 use std::{collections::HashMap, hash::Hash};
 
 use cala_types::{
+    balance::BalanceTotals,
     entry::EntryValues,
-    primitives::{AccountId, Currency, DebitOrCredit, EntryId, Layer},
+    primitives::{AccountId, Currency, EntryId, Layer},
 };
 
 use crate::balance::UNASSIGNED_ENTRY_ID;
@@ -23,36 +24,27 @@ use crate::balance::UNASSIGNED_ENTRY_ID;
 /// "last" entry.
 type EntryPosition = (usize, u32);
 
-/// Summed amounts and last entry of one layer within a [`DateDelta`].
+/// The last entry of one layer within a [`DateDelta`].
 #[derive(Debug, Clone)]
-pub(crate) struct LayerDelta {
-    pub dr_balance: SignedDecimal,
-    pub cr_balance: SignedDecimal,
-    /// Last entry of this layer; the nil UUID when no entry touched it.
-    pub entry_id: EntryId,
-    last_position: Option<EntryPosition>,
+struct LayerLast {
+    /// The nil UUID when no entry touched the layer.
+    entry_id: EntryId,
+    position: Option<EntryPosition>,
 }
 
-impl LayerDelta {
+impl LayerLast {
     fn new() -> Self {
         Self {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::ZERO,
             entry_id: EntryId::from(UNASSIGNED_ENTRY_ID),
-            last_position: None,
+            position: None,
         }
     }
 
-    fn push(&mut self, position: EntryPosition, entry: &EntryValues) -> Result<(), MoneyRejection> {
-        match entry.direction {
-            DebitOrCredit::Debit => self.dr_balance = self.dr_balance.checked_add(entry.units)?,
-            DebitOrCredit::Credit => self.cr_balance = self.cr_balance.checked_add(entry.units)?,
+    fn push(&mut self, position: EntryPosition, entry_id: EntryId) {
+        if self.position.is_none_or(|last| position >= last) {
+            self.position = Some(position);
+            self.entry_id = entry_id;
         }
-        if self.last_position.is_none_or(|last| position >= last) {
-            self.last_position = Some(position);
-            self.entry_id = entry.id;
-        }
-        Ok(())
     }
 }
 
@@ -66,16 +58,33 @@ impl LayerDelta {
 pub(crate) struct DateDelta<K = ()> {
     pub series: K,
     pub account_id: AccountId,
-    pub currency: Currency,
     pub effective: NaiveDate,
     /// Number of entries folded.
     pub entries: u32,
     /// Last entry folded, over all layers.
     pub last_entry_id: EntryId,
     last_position: EntryPosition,
-    pub settled: LayerDelta,
-    pub pending: LayerDelta,
-    pub encumbrance: LayerDelta,
+    /// The sum of the entries folded, per layer and side. Each entry is added
+    /// by the kernel's `try_apply`, so the sums satisfy its invariant.
+    pub totals: BalanceTotals,
+    settled: LayerLast,
+    pending: LayerLast,
+    encumbrance: LayerLast,
+}
+
+impl<K> DateDelta<K> {
+    pub fn currency(&self) -> Currency {
+        self.totals.currency()
+    }
+
+    /// The last entry folded into `layer`; the nil UUID when there is none.
+    pub fn layer_entry_id(&self, layer: Layer) -> EntryId {
+        match layer {
+            Layer::Settled => self.settled.entry_id,
+            Layer::Pending => self.pending.entry_id,
+            Layer::Encumbrance => self.encumbrance.entry_id,
+        }
+    }
 }
 
 /// Accumulates a batch's entries into [`DateDelta`]s, one per
@@ -130,19 +139,22 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
             .or_insert_with(|| DateDelta {
                 series,
                 account_id,
-                currency: entry.currency,
                 effective,
                 entries: 0,
                 last_entry_id: entry.id,
                 last_position: position,
-                settled: LayerDelta::new(),
-                pending: LayerDelta::new(),
-                encumbrance: LayerDelta::new(),
+                totals: BalanceTotals::zero(entry.currency),
+                settled: LayerLast::new(),
+                pending: LayerLast::new(),
+                encumbrance: LayerLast::new(),
             });
+        delta.totals = delta
+            .totals
+            .try_apply(entry.layer, entry.direction, entry.amount())?;
         match entry.layer {
-            Layer::Settled => delta.settled.push(position, entry)?,
-            Layer::Pending => delta.pending.push(position, entry)?,
-            Layer::Encumbrance => delta.encumbrance.push(position, entry)?,
+            Layer::Settled => delta.settled.push(position, entry.id),
+            Layer::Pending => delta.pending.push(position, entry.id),
+            Layer::Encumbrance => delta.encumbrance.push(position, entry.id),
         }
         delta.entries = delta
             .entries
@@ -167,6 +179,12 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cala_money::SignedDecimal;
+    use cala_types::primitives::DebitOrCredit;
+
+    fn settled_cr(delta: &DateDelta<impl Clone>) -> SignedDecimal {
+        delta.totals.cr(Layer::Settled).value()
+    }
 
     fn entry(account_id: AccountId, sequence: u32, units: i64) -> EntryValues {
         EntryValues {
@@ -206,10 +224,10 @@ mod tests {
         assert_eq!(deltas.len(), 2);
         assert_eq!(deltas[0].series, "a");
         assert_eq!(deltas[0].entries, 2);
-        assert_eq!(deltas[0].settled.cr_balance, SignedDecimal::from(17));
+        assert_eq!(settled_cr(&deltas[0]), SignedDecimal::from(17));
         assert_eq!(deltas[1].series, "b");
         assert_eq!(deltas[1].entries, 1);
-        assert_eq!(deltas[1].settled.cr_balance, SignedDecimal::from(5));
+        assert_eq!(settled_cr(&deltas[1]), SignedDecimal::from(5));
     }
 
     #[test]
@@ -225,7 +243,9 @@ mod tests {
         let deltas = deltas.into_deltas();
         assert_eq!(deltas.len(), 1);
         assert_eq!(deltas[0].entries, 2);
-        assert_eq!(deltas[0].settled.cr_balance, SignedDecimal::from(15));
+        assert_eq!(settled_cr(&deltas[0]), SignedDecimal::from(15));
         assert_eq!(deltas[0].last_entry_id, second.id);
+        assert_eq!(deltas[0].layer_entry_id(Layer::Settled), second.id);
+        assert_eq!(deltas[0].currency(), first.currency);
     }
 }

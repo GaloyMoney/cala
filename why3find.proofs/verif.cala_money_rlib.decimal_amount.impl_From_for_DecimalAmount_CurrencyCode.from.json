@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_DecimalAmount_CurrencyCode": { "prover": "z3", "time": 0.053 },
+      "vc_new_CurrencyCode": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

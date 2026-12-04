@@ -69,15 +69,14 @@ impl Snapshots {
         snapshot: BalanceSnapshot,
         entry: &EntryValues,
     ) -> Result<BalanceSnapshot, SnapshotFoldError> {
-        let mut snapshot =
-            snapshot.try_apply(time, entry.id, entry.layer, entry.direction, entry.units)?;
-        snapshot.version = snapshot.version.checked_add(1).ok_or_else(|| {
-            Fatal::new(FatalKind::CorruptState)
+        // `apply_entry` advances the version. Checked here first, so that an
+        // exhausted version is the fatal fault it is, not an amount rejection.
+        if snapshot.version() == u64::MAX {
+            return Err(Fatal::new(FatalKind::CorruptState)
                 .with_context("balance version cannot be incremented")
-        })?;
-        snapshot.modified_at = time;
-        snapshot.entry_id = entry.id;
-        Ok(snapshot)
+                .into());
+        }
+        Ok(snapshot.apply_entry(time, entry.id, entry.layer, entry.direction, entry.amount())?)
     }
 
     /// Build a chain of balance snapshots from a batch of entries.
@@ -209,7 +208,10 @@ mod tests {
     use super::*;
 
     use cala_money::SignedDecimal;
-    use cala_types::balance::BalanceAmount;
+    use cala_types::{
+        balance::{BalanceTotals, LayerStamps, Stamp},
+        primitives::Layer,
+    };
 
     use crate::primitives::JournalId;
 
@@ -221,25 +223,26 @@ mod tests {
     ) -> BalanceSnapshot {
         let time = Utc::now();
         let entry_id = EntryId::new();
-        let zero = BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::ZERO,
-            entry_id,
-            modified_at: time,
-        };
-        BalanceSnapshot::try_new(
+        let stamp = Stamp::new(entry_id, time);
+        let totals = BalanceTotals::try_new(
+            currency,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+        )
+        .unwrap();
+        BalanceSnapshot::new(
             journal_id,
             account_id,
-            currency,
             version,
             time,
-            time,
-            entry_id,
-            zero.clone(),
-            zero.clone(),
-            zero,
+            stamp,
+            totals,
+            LayerStamps::all(stamp),
         )
-        .unwrap()
     }
 
     /// `snapshot` with its settled totals replaced.
@@ -248,23 +251,18 @@ mod tests {
         dr_balance: SignedDecimal,
         cr_balance: SignedDecimal,
     ) -> BalanceSnapshot {
-        BalanceSnapshot::try_new(
-            snapshot.journal_id,
-            snapshot.account_id,
-            snapshot.currency,
-            snapshot.version,
-            snapshot.created_at,
-            snapshot.modified_at,
-            snapshot.entry_id,
-            BalanceAmount {
-                dr_balance,
-                cr_balance,
-                ..snapshot.settled()
-            },
-            snapshot.pending(),
-            snapshot.encumbrance(),
+        let totals = snapshot.totals();
+        let totals = BalanceTotals::try_new(
+            snapshot.currency(),
+            dr_balance,
+            cr_balance,
+            totals.dr(Layer::Pending).value(),
+            totals.cr(Layer::Pending).value(),
+            totals.dr(Layer::Encumbrance).value(),
+            totals.cr(Layer::Encumbrance).value(),
         )
-        .unwrap()
+        .unwrap();
+        snapshot.with_totals(totals)
     }
 
     mod new_snapshots {
@@ -338,7 +336,7 @@ mod tests {
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
-            assert_eq!(snapshot.version, 1); // New snapshot starts at version 1
+            assert_eq!(snapshot.version(), 1); // New snapshot starts at version 1
         }
 
         #[test]
@@ -370,7 +368,7 @@ mod tests {
 
             assert_eq!(result.len(), 1);
             let snapshot = &result[0];
-            assert_eq!(snapshot.version, version + 1);
+            assert_eq!(snapshot.version(), version + 1);
         }
 
         #[test]
@@ -416,15 +414,15 @@ mod tests {
 
             assert_eq!(result.len(), 2);
 
-            assert_eq!(result[0].version, version + 1);
+            assert_eq!(result[0].version(), version + 1);
             assert_eq!(
-                result[0].settled().dr_balance,
+                result[0].totals().dr(Layer::Settled).value(),
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
-            assert_eq!(result[1].version, version + 2);
+            assert_eq!(result[1].version(), version + 2);
             assert_eq!(
-                result[1].settled().cr_balance,
+                result[1].totals().cr(Layer::Settled).value(),
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
@@ -556,14 +554,14 @@ mod tests {
             .unwrap();
 
             // Only the EC set is written — never the leaf accounts.
-            assert!(snapshots.iter().all(|s| s.account_id == set_account));
+            assert!(snapshots.iter().all(|s| s.account_id() == set_account));
             // The final (highest-version) snapshot reflects both credits.
-            let final_snapshot = snapshots.iter().max_by_key(|s| s.version).unwrap();
+            let final_snapshot = snapshots.iter().max_by_key(|s| s.version()).unwrap();
             assert_eq!(
-                final_snapshot.settled().cr_balance,
+                final_snapshot.totals().cr(Layer::Settled).value(),
                 SignedDecimal::from(150)
             );
-            assert_eq!(final_snapshot.version, 2);
+            assert_eq!(final_snapshot.version(), 2);
         }
 
         #[test]
@@ -599,10 +597,16 @@ mod tests {
 
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.account_id, set_account);
-            assert_eq!(snapshot.version, version + 1);
-            assert_eq!(snapshot.settled().dr_balance, SignedDecimal::from(200));
-            assert_eq!(snapshot.settled().cr_balance, SignedDecimal::from(125));
+            assert_eq!(snapshot.account_id(), set_account);
+            assert_eq!(snapshot.version(), version + 1);
+            assert_eq!(
+                snapshot.totals().dr(Layer::Settled).value(),
+                SignedDecimal::from(200)
+            );
+            assert_eq!(
+                snapshot.totals().cr(Layer::Settled).value(),
+                SignedDecimal::from(125)
+            );
         }
 
         #[test]
@@ -634,13 +638,13 @@ mod tests {
             .unwrap();
 
             assert_eq!(snapshots.len(), 2);
-            assert!(snapshots.iter().all(|s| s.version == 1));
+            assert!(snapshots.iter().all(|s| s.version() == 1));
             assert!(snapshots
                 .iter()
-                .all(|s| s.settled().cr_balance == SignedDecimal::from(100)));
-            assert!(snapshots.iter().any(|s| s.account_id == set_a_account));
-            assert!(snapshots.iter().any(|s| s.account_id == set_b_account));
-            assert!(snapshots.iter().all(|s| s.account_id != member));
+                .all(|s| s.totals().cr(Layer::Settled).value() == SignedDecimal::from(100)));
+            assert!(snapshots.iter().any(|s| s.account_id() == set_a_account));
+            assert!(snapshots.iter().any(|s| s.account_id() == set_b_account));
+            assert!(snapshots.iter().all(|s| s.account_id() != member));
         }
 
         #[test]
@@ -689,21 +693,27 @@ mod tests {
             // Both the leaf and its EC ancestor are written — and only those.
             let leaf_final = snapshots
                 .iter()
-                .filter(|s| s.account_id == leaf)
-                .max_by_key(|s| s.version)
+                .filter(|s| s.account_id() == leaf)
+                .max_by_key(|s| s.version())
                 .expect("leaf balance must be folded");
             let set_final = snapshots
                 .iter()
-                .filter(|s| s.account_id == set_account)
-                .max_by_key(|s| s.version)
+                .filter(|s| s.account_id() == set_account)
+                .max_by_key(|s| s.version())
                 .expect("EC ancestor balance must be folded");
-            assert_eq!(leaf_final.settled().cr_balance, SignedDecimal::from(100));
-            assert_eq!(leaf_final.version, 2);
-            assert_eq!(set_final.settled().cr_balance, SignedDecimal::from(100));
-            assert_eq!(set_final.version, 2);
+            assert_eq!(
+                leaf_final.totals().cr(Layer::Settled).value(),
+                SignedDecimal::from(100)
+            );
+            assert_eq!(leaf_final.version(), 2);
+            assert_eq!(
+                set_final.totals().cr(Layer::Settled).value(),
+                SignedDecimal::from(100)
+            );
+            assert_eq!(set_final.version(), 2);
             assert!(snapshots
                 .iter()
-                .all(|s| s.account_id == leaf || s.account_id == set_account));
+                .all(|s| s.account_id() == leaf || s.account_id() == set_account));
         }
 
         #[test]
@@ -725,8 +735,11 @@ mod tests {
                     .unwrap();
 
             assert_eq!(snapshots.len(), 1);
-            assert_eq!(snapshots[0].account_id, leaf);
-            assert_eq!(snapshots[0].settled().cr_balance, SignedDecimal::from(25));
+            assert_eq!(snapshots[0].account_id(), leaf);
+            assert_eq!(
+                snapshots[0].totals().cr(Layer::Settled).value(),
+                SignedDecimal::from(25)
+            );
         }
     }
 }

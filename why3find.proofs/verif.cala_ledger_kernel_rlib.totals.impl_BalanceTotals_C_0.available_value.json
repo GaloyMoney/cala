@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_available_value_C": { "prover": "cvc5", "time": 1.2 },
+      "vc_net_value_C": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_total_add": { "prover": "alt-ergo", "time": 0.009 }
+    }
+  }
+}

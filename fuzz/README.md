@@ -13,7 +13,7 @@ core types that come from API input and the DB.
 | `cel_evaluate`     | Compile + evaluate against a production-like context (tx-template `params`, velocity `entry`/`time`, layer/direction constants), plus all `TryFrom<CelResult>` coercions (`bool`, `String`, `Decimal`, `Uuid`, dates, `serde_json::Value`, `Currency`, `Layer`, `DebitOrCredit`). Hits the `date`/`uuid`/`decimal.*`/`format` builtins. |
 | `core_types_json`  | `serde_json` round-trips of every core `*Values`/snapshot type (`AccountValues`, `AccountSetValues`, `JournalValues`, `TransactionValues`, `EntryValues`, `BalanceSnapshot`, `EffectiveBalanceSnapshot`, `VelocityControlValues`, `VelocityLimitValues`, `TxTemplateValues`, `ParamDefinition`, `OutboxEventPayload`, `Layer`) and the hand-rolled `Currency` string parser. CEL fields use `#[serde(try_from = "String")]`, so this also drives compilation through the serde path. |
 | `param_coerce`     | Builds structurally-arbitrary `CelValue`s from the fuzz input by hand (scalars, nested maps/lists, and lossy-UTF8 strings) and runs `ParamDataType::coerce_value` for all eight types — exercises the `String`→`Uuid`/`Decimal`/`Date` parsers with adversarial values. |
-| `balance_math`     | Builds `AccountBalance`s from arbitrary layer totals (incl. decimals near the 128-bit limit) and deserializes `BalanceSnapshot`, then drives `BalanceSnapshot::available`/`net`/`net_available`/`exceeds`/`try_diff` and `AccountBalance`'s `settled`/`pending`/`encumbrance`/`available` accessors. Validates that overflow is a rejection when a balance is built, never a panic when it is read. |
+| `balance_math`     | Builds `AccountBalance`s from arbitrary layer totals (incl. decimals near the 128-bit limit) and deserializes `BalanceSnapshot`, then drives the kernel's `BalanceTotals` (`cumulative_dr`/`cumulative_cr`/`try_diff`) and `NetBalances` (`net`/`settled`/`pending`/`encumbrance`/`available`/`exceeds`) through the snapshot and through `AccountBalance::balances`. Validates that overflow is a rejection when a balance is built, never a panic when it is read. |
 | `velocity_enforce` | Drives the pure velocity-enforcement logic end to end — `needs_enforcement` → `window_for_enforcement` → `enforce` — against a fuzzed control, entry, balance snapshot, transaction and account. This is where financial limits are actually compared, so it spans CEL evaluation, decimal arithmetic and time-window logic. The input is five JSON documents concatenated with a `0xFF` separator. |
 | `effective_balance` | Drives `EffectiveBalanceData::re_calculate_snapshots`/`into_snapshots` — recomputing date-partitioned balances from a fuzzed mix of entries and prior snapshots (input: four JSON docs joined by `0xFF`). Exercises the sort/comparison + decimal-rollup invariants. |
 | `ec_rollup_batch` | Drives `EcRollupBatch` (push_tx/push_entry/missing_entry_ids/into_rollup_txns) — the pure accumulator behind the streaming EC-balance rollup. Input: two JSON docs (txns, entries) joined by `0xFF`. |
@@ -112,11 +112,11 @@ cargo fuzz run -s none cel_compile -- \
    "balance overflow" when layer balances summed past the 128-bit limit of
    `cala_money::SignedDecimal` (previously `rust_decimal`'s `Add` panicked
    past `Decimal::MAX`, ~7.9e28). `BalanceSnapshot` now holds a
-   `cala-ledger-kernel` `Balance`, whose invariant, proved with Creusot,
-   says every value an accessor derives fits. Totals that break it are
-   rejected where a snapshot is built or changed (`try_new`, deserialising,
-   `try_apply`, `try_diff`) with a `MoneyRejection`, and every read is total
-   (`balance_math` covers it).
+   `cala-ledger-kernel` `BalanceTotals`, whose invariant, proved with
+   Creusot, says every value an accessor derives fits. Totals that break it
+   are rejected where totals are built or changed (`BalanceTotals::try_new`,
+   deserialising, `try_apply`, `try_add`, `try_diff`) with a
+   `MoneyRejection`, and every read is total (`balance_math` covers it).
 6. **`EffectiveBalanceData` index-out-of-bounds panic** (found + fixed).
    `re_calculate_snapshots` indexed `self.updates[0]` to seed the first
    snapshot, panicking when called with no updates and no prior snapshot.

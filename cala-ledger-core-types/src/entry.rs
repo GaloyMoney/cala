@@ -1,4 +1,4 @@
-use cala_money::SignedDecimal;
+use cala_money::{AnySignedAmount, SignedDecimal};
 use serde::{Deserialize, Serialize};
 
 use super::primitives::*;
@@ -19,6 +19,13 @@ pub struct EntryValues {
     pub direction: DebitOrCredit,
     pub description: Option<String>,
     pub metadata: Option<serde_json::Value>,
+}
+
+impl EntryValues {
+    /// The entry's units in its currency.
+    pub fn amount(&self) -> AnySignedAmount {
+        AnySignedAmount::new(self.units, self.currency)
+    }
 }
 
 mod cel {

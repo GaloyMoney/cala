@@ -129,7 +129,8 @@
 //!         .await?;
 //!
 //!     let expected_balance = SignedDecimal::from(-1); // Define the expected balance
-//!     assert_eq!(account_balance.settled(), expected_balance);
+//!     // `balances()` gives the balances seen from the account's normal side.
+//!     assert_eq!(account_balance.balances().settled().value(), expected_balance);
 //!     Ok(())
 //! }
 //! ```

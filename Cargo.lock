@@ -402,6 +402,7 @@ dependencies = [
  "creusot-std",
  "schemars 1.2.3",
  "serde",
+ "serde_json",
  "sqlx",
  "strum",
 ]

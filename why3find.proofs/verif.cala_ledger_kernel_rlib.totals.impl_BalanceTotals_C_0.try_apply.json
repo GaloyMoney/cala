@@ -1,0 +1,45 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cr_value_C": { "prover": "z3", "time": 0.006 },
+      "vc_currency_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.006 },
+      "vc_dr_value_C": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.006 },
+      "vc_fit_add": { "prover": "z3", "time": 0.006 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.006 },
+      "vc_try_apply_C": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.021 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "cvc5", "time": 0.116 },
+              { "prover": "z3", "time": 0.033 },
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.325 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.036 },
+              {
+                "tactic": "split_vc",
+                "children": [
+                  { "prover": "z3", "time": 0.007 },
+                  { "prover": "alt-ergo", "time": 3.9 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "vc_try_new_C": { "prover": "z3", "time": 0.006 },
+      "vc_value_C": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

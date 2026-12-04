@@ -161,11 +161,11 @@ pub(crate) fn fold_cumulative(
     checkpoints: &Checkpoints,
 ) -> Option<CumulativeBalances> {
     let checkpoint_at = |date: &NaiveDate| checkpoints.get(&(*date, id));
-    let balance_type = dates
+    let normal_side = dates
         .dates()
         .iter()
         .find_map(checkpoint_at)
-        .map(|(balance, _)| balance.balance_type)?;
+        .map(|(balance, _)| balance.normal_side)?;
 
     let (journal_id, account_id, currency) = id;
     let mut current: Option<&Checkpoint> = None;
@@ -182,7 +182,7 @@ pub(crate) fn fold_cumulative(
                 },
                 None => CumulativeEntry {
                     date: *date,
-                    balance: AccountBalance::zero(journal_id, account_id, currency, balance_type),
+                    balance: AccountBalance::zero(journal_id, account_id, currency, normal_side),
                     all_time_version: None,
                 },
             }
@@ -197,7 +197,7 @@ mod tests {
     use crate::balance::UNASSIGNED_ENTRY_ID;
     use cala_money::SignedDecimal;
     use cala_types::{
-        balance::{BalanceAmount, BalanceSnapshot},
+        balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
     };
     use chrono::Utc;
@@ -216,40 +216,45 @@ mod tests {
 
     fn checkpoint(id: BalanceId, cumulative: i64, version: u64) -> Checkpoint {
         let entry_id = EntryId::new();
-        let amount = |cr: i64| BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::from(cr),
-            entry_id,
-            modified_at: Utc::now(),
-        };
+        let stamp = || Stamp::new(entry_id, Utc::now());
+        let totals = BalanceTotals::try_new(
+            id.2,
+            SignedDecimal::ZERO,
+            SignedDecimal::from(cumulative),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+        )
+        .unwrap();
         (
             AccountBalance::new(
                 DebitOrCredit::Credit,
-                BalanceSnapshot::try_new(
+                BalanceSnapshot::new(
                     id.0,
                     id.1,
-                    id.2,
                     version,
                     Utc::now(),
-                    Utc::now(),
-                    entry_id,
-                    amount(cumulative),
-                    amount(0),
-                    amount(0),
-                )
-                .unwrap(),
+                    stamp(),
+                    totals,
+                    LayerStamps {
+                        settled: stamp(),
+                        pending: stamp(),
+                        encumbrance: stamp(),
+                    },
+                ),
             ),
             version,
         )
     }
 
     fn assert_range_eq(actual: &BalanceRange, expected: &BalanceRange) {
-        assert_eq!(actual.open.details, expected.open.details);
-        assert_eq!(actual.period.details, expected.period.details);
-        assert_eq!(actual.close.details, expected.close.details);
-        assert_eq!(actual.open.balance_type, expected.open.balance_type);
-        assert_eq!(actual.period.balance_type, expected.period.balance_type);
-        assert_eq!(actual.close.balance_type, expected.close.balance_type);
+        assert_eq!(actual.open.snapshot, expected.open.snapshot);
+        assert_eq!(actual.period.snapshot, expected.period.snapshot);
+        assert_eq!(actual.close.snapshot, expected.close.snapshot);
+        assert_eq!(actual.open.normal_side, expected.open.normal_side);
+        assert_eq!(actual.period.normal_side, expected.period.normal_side);
+        assert_eq!(actual.close.normal_side, expected.close.normal_side);
     }
 
     #[test]
@@ -304,26 +309,26 @@ mod tests {
         assert_eq!(entries.len(), 4);
         let (first_date, zero) = entries[0];
         assert_eq!(first_date, date(2024, 1, 31));
-        assert_eq!(zero.settled(), SignedDecimal::ZERO);
-        assert_eq!(zero.details.version, 0);
-        assert_eq!(zero.details.entry_id, EntryId::from(UNASSIGNED_ENTRY_ID));
-        assert_eq!(zero.details.modified_at.timestamp(), 0);
-        assert_eq!(zero.details.created_at.timestamp(), 0);
-        assert_eq!(zero.balance_type, DebitOrCredit::Credit);
+        assert_eq!(zero.balances().settled().value(), SignedDecimal::ZERO);
+        assert_eq!(zero.snapshot.version(), 0);
+        assert_eq!(zero.snapshot.entry_id(), EntryId::from(UNASSIGNED_ENTRY_ID));
+        assert_eq!(zero.snapshot.modified_at().timestamp(), 0);
+        assert_eq!(zero.snapshot.created_at().timestamp(), 0);
+        assert_eq!(zero.normal_side, DebitOrCredit::Credit);
         assert_eq!(
             (
-                zero.details.journal_id,
-                zero.details.account_id,
-                zero.details.currency
+                zero.snapshot.journal_id(),
+                zero.snapshot.account_id(),
+                zero.snapshot.currency()
             ),
             id,
         );
         for (carried_date, carried) in &entries[1..] {
-            assert_eq!(carried.details, stored.0.details, "{carried_date}");
+            assert_eq!(carried.snapshot, stored.0.snapshot, "{carried_date}");
         }
         assert_eq!(
-            cumulative.at(date(2024, 4, 30)).unwrap().details,
-            stored.0.details
+            cumulative.at(date(2024, 4, 30)).unwrap().snapshot,
+            stored.0.snapshot
         );
         assert!(cumulative.at(date(2024, 4, 29)).is_none());
     }
@@ -365,8 +370,11 @@ mod tests {
             &real_open,
             &BalanceRange::try_new(Some(open.clone()), close.clone(), 3).unwrap(),
         );
-        assert_eq!(real_open.period.settled(), SignedDecimal::from(50));
-        assert_eq!(real_open.period.details.version, 3);
+        assert_eq!(
+            real_open.period.balances().settled().value(),
+            SignedDecimal::from(50)
+        );
+        assert_eq!(real_open.period.snapshot.version(), 3);
 
         let zero_open = cumulative
             .range(date(2024, 1, 1), date(2024, 2, 29))
@@ -391,8 +399,8 @@ mod tests {
             .unwrap()
             .unwrap();
         for balance in [&all_zero.open, &all_zero.period, &all_zero.close] {
-            assert_eq!(balance.settled(), SignedDecimal::ZERO);
-            assert_eq!(balance.details.version, 0);
+            assert_eq!(balance.balances().settled().value(), SignedDecimal::ZERO);
+            assert_eq!(balance.snapshot.version(), 0);
         }
 
         assert!(cumulative

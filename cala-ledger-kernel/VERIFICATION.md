@@ -21,11 +21,26 @@ the legs of that currency and layer, of `+units.value38()` for a credit and
 `-units.value38()` for a debit. Currencies and layers are compared by their
 deep models (the enum discriminants), which is what `==` on them means.
 
-**Balance** (`balance.rs`). `total(layer, direction)` is the stored total
-(`Debit` is `dr`, `Credit` is `cr`). From it: `net38(layer, direction)`
-(`cr - dr` for `Credit`, `dr - cr` for `Debit`), `available38` (the net of the
-layer plus the nets below it, in the order `net(E) + (net(P) + net(S))`), and
-`cumulative_dr38` / `cumulative_cr38` (the totals from `Settled` up).
+**Totals and balances** (`totals.rs`). A *total* is a running sum of debits or
+of credits on one layer; a *balance* is one net value derived from totals.
+`BalanceTotals<C>` holds the six totals of one balance in one currency `C`, and
+`NetBalances<C>` is those totals seen from an account's normal side.
+
+`total(layer, direction)` is the stored total (`Debit` is `dr`, `Credit` is
+`cr`). From it: `net38(layer, direction)` (`cr - dr` for `Credit`, `dr - cr`
+for `Debit`), `available38` (the net of the layer plus the nets below it, in
+the order `net(E) + (net(P) + net(S))`), and `cumulative_dr38` /
+`cumulative_cr38` (the totals from `Settled` up).
+
+**Currency.** `C` is any `cala_money::Currency`: a static one
+(`BalanceTotals<Usd>`), or the default `AnyCurrency`, where the code is a
+stored value. The currency is stored once for all six totals, so they cannot
+differ. Every accessor returns a `SignedDecimalAmount<C>` in that currency.
+An operation that takes a second value (`try_apply`, `try_add`, `try_diff`)
+returns `CurrencyMismatch` exactly when the codes differ; with a static
+currency that cannot happen, and mixing two currencies does not compile. The
+arithmetic and the invariant do not depend on `C`, so each contract is proved
+once for every currency.
 
 **Representability** (`spec.rs`). `rep(v38, e)` holds when
 `|v38| <= u128::MAX * 10^(38 - e)`: the value fits in 128 bits of units at
@@ -35,9 +50,10 @@ representable at the finer exponent `max(ea, eb)`. The lemma
 `cala-money`'s `SignedDecimal::add_overflows`, so `step_ok` holds exactly when
 `checked_add` (or `checked_sub` with `-b`) succeeds.
 
-**The invariant of `Balance`** (`balance_ok`, the listed computations; the
-fallback bound of the handoff was not needed). A `Balance` exists only if every
-computation an accessor performs fits, in the order the accessors perform it:
+**The invariant of `BalanceTotals`** (`balance_ok`, the listed computations;
+the fallback bound of the handoff was not needed). A `BalanceTotals` exists
+only if every computation an accessor performs fits, in the order the
+accessors perform it:
 
 1. for each layer, `cr - dr`;
 2. `net(Pending) + net(Settled)`, then `net(Encumbrance) +` that result;
@@ -51,20 +67,24 @@ direction does; only `Credit` is listed.
 
 ### How a total accessor is proved
 
-`SignedDecimal::checked_add` promises `Err(Overflow) ==> add_overflows` but not
-`Ok ==> !add_overflows`, so an `Ok` result alone cannot establish the
-invariant. `fit_add` / `fit_sub` (`fit.rs`) therefore check each operand at the
-finer exponent with `rescale_exact`, whose `Overflow` contract is exactly
-"the widened units do not fit", and then perform the operation. Their result is
-`Ok` exactly when `step_ok` holds. `try_new` runs every computation of the
-invariant through them, so its `Err(Overflow)` is exactly the invariant
-failing; `try_apply` and `try_diff` build their result through `try_new`.
+`SignedDecimal::checked_add` and `checked_sub` state their overflow exactly:
+`Err(Overflow)` ⇒ `add_overflows`, and `Ok` ⇒ `!add_overflows`. `fit_add` /
+`fit_sub` (`fit.rs`) apply `lemma_add_overflows` to that contract, so their
+result is `Ok` exactly when `step_ok` holds; they perform no check of their
+own. `try_new` runs every computation of the invariant through them, so its
+`Err(Overflow)` is exactly the invariant failing; `try_apply`, `try_add` and
+`try_diff` build their result through `try_new`.
 
 The accessors call `total_add` / `total_sub`, private helpers whose
 precondition is `step_ok` (from the invariant). With `lemma_add_overflows`, the
 `Err` arm of their `checked_add` / `checked_sub` contradicts the callee's
 contract, which is what proves it dead. The accessors have no `requires`, no
 panic and no `#[trusted]`.
+
+`NetBalances<C>` adds no arithmetic. It pairs the totals with a normal side and
+its accessors return the same proved values with the direction filled in, so a
+caller that wants an account's balances never names a direction or handles an
+error.
 
 Outside `cala-money`'s `decimal.rs`, the logic accessors of `SignedDecimal`
 (`negative_log`, `magnitude_log`) are opaque, so the type invariant
@@ -77,15 +97,14 @@ Outside `cala-money`'s `decimal.rs`, the logic accessors of `SignedDecimal`
 every `#[trusted]` item carries none. `tests/creusot_trust.rs` enforces this in
 the normal test suite.
 
-Trusted items, all without contracts:
-
-| Item | Why |
-|---|---|
-| `Balance::ZERO` | Creusot cannot expose a constant built from private fields. Proofs use `Balance::zero()`, which has a contract. |
+The kernel has no `#[trusted]` item.
 
 Not part of the Creusot run (behind cargo features, which `cargo creusot` does
 not enable): the `serde`, `sqlx`, `strum` and `schemars` derives on
-`DebitOrCredit` and `Layer`. In a normal build both enums use the standard
+`DebitOrCredit` and `Layer`, and the `serde` implementation of
+`BalanceTotals`. Reading totals with `serde` goes through `try_new`, so stored
+totals that fail the invariant are rejected; that is tested, not proved.
+`PartialEq` on `BalanceTotals` and `NetBalances` exists only in a normal build. In a normal build both enums use the standard
 `PartialEq` derive (and `Hash` for `Layer`); under Creusot `PartialEq` is
 written by hand against a `DeepModel` and proved. Kernel code branches on them
 with `match`, so no proof depends on `PartialEq`.
@@ -95,23 +114,27 @@ with `match`, so no proof depends on `PartialEq`.
 | Function | Contract | Status |
 |---|---|---|
 | `check_balanced(legs)` | `Ok` ⇒ `net38 == 0` for every currency and layer; `Unbalanced { c, l, d }` ⇒ `d.value38() == net38(legs, c, l) != 0` (first unbalanced group in leg order); `Overflow` carries no claim | proved |
-| `Balance::zero()` | every total has `value38 == 0` and exponent 0 | proved |
-| `Balance::try_new(six totals)` | `Ok(b)` ⇒ each total of `b` is the input (same value, same exponent); `Err(Overflow)` exactly when `balance_ok` fails | proved |
-| `dr(layer)`, `cr(layer)` | the stored total, unchanged | proved |
-| `net(layer, direction)` | `value38 == net38(layer, direction)`, exponent the finer of the layer's two; total | proved |
-| `available(layer, direction)` | `value38 == available38(layer, direction)`; total | proved |
-| `cumulative_dr(layer)`, `cumulative_cr(layer)` | `value38 ==` the matching logic function; total | proved |
-| `exceeds(layer, direction, limit)` | `result == (available38 > limit.value38())` | proved |
-| `try_apply(layer, direction, units)` | `Ok(b)`: the named total is `old + units` at the exponent `checked_add` gives, the other five unchanged; `Err(Overflow)` exactly when that addition overflows or the result fails the invariant | proved |
-| `try_diff(since)` | `Ok(b)`: each total is `self - since` at the finer exponent; `Err(Overflow)` ⇒ a subtraction overflows or the result fails the invariant | proved |
+| `BalanceTotals::zero(currency)` | the currency is the one given; every total has `value38 == 0` and exponent 0 | proved |
+| `BalanceTotals::try_new(currency, six totals)` | `Ok(b)` ⇒ the currency and each total of `b` are the inputs (same value, same exponent); `Err(Overflow)` exactly when `balance_ok` fails | proved |
+| `currency()` | the code of the stored currency | proved |
+| `dr(layer)`, `cr(layer)` | the stored total, unchanged, in the totals' currency | proved |
+| `cumulative_dr(layer)`, `cumulative_cr(layer)` | `value38 ==` the matching logic function, in the totals' currency; total | proved |
+| `normalized(side)` | a `NetBalances` of these totals and that side | proved |
+| `try_apply(layer, direction, amount)` | `Ok(b)`: same currency; the named total is `old + amount` at the exponent `checked_add` gives; the other five unchanged. `CurrencyMismatch` exactly when the amount's code differs. `Err(Overflow)` exactly when the codes match and that addition overflows or the result fails the invariant | proved |
+| `try_add(other)` | `Ok(b)`: same currency; each total is `self + other` at the finer exponent. `CurrencyMismatch` exactly when the codes differ. `Err(Overflow)` ⇒ the codes match and an addition overflows or the result fails the invariant | proved |
+| `try_diff(since)` | as `try_add`, with each total `self - since` | proved |
+| `into_any()` | the same six totals; the runtime currency is the code of `C` | proved |
+| `try_into_static::<S>()` | `Ok(b)` ⇒ the same six totals; `CurrencyMismatch` exactly when the code is not `S::CODE` | proved |
+| `NetBalances::net(layer)`, `settled()`, `pending()`, `encumbrance()` | `value38 == net38(layer, side)`, exponent the finer of the layer's two, in the totals' currency; total | proved |
+| `NetBalances::available(layer)` | `value38 == available38(layer, side)`, in the totals' currency; total | proved |
+| `NetBalances::exceeds(layer, limit)` | `result == (available38(layer, side) > limit.value38())` | proved |
+| `NetBalances::totals()`, `normal_side()` | the stored values | proved |
 | `fit_add`, `fit_sub` (private) | `Ok` exactly when `step_ok` holds, with the exact result | proved |
 | `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
-| `lemma_rep_at`, `lemma_rep_aligned`, `lemma_rep_self`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
+| `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
 
-Totals: 48 certificate files for the kernel (1322 in `why3find.proofs/` with
-`cala-money`'s). A run of `make creusot-prove` for both crates with
-`verif/`, `.why3find/` and `target/creusot/` deleted (certificates kept) took
-4 min 16 s on an Apple M-series laptop under load from another Creusot run.
+Totals: 61 certificate files for the kernel (1327 in `why3find.proofs/` with
+`cala-money`'s).
 
 ## Mutation checks
 
@@ -123,11 +146,16 @@ its body, so each failure is at the mutated function or the contract it breaks.
 |---|---|---|
 | 1 | `check_balanced`: a debit adds its units instead of subtracting | `vc_group_total` (19/20): the running total no longer matches `net38` |
 | 2 | `check_balanced`: legs grouped by currency only, ignoring the layer | `vc_same_group` (15/21): the grouping helper no longer meets its contract |
-| 3 | `Balance::net`: operands swapped for `Credit` | `vc_net` (9/10) |
-| 4 | `Balance::available`: the `Encumbrance` case leaves out `Pending` | `vc_available` (11/13) |
-| 5 | `Balance::try_apply`: a `Debit` on `Settled` is written to `cr` | `vc_try_apply` (27/31) |
-| 6 | `Balance::try_new`: the `+ dr(Encumbrance)` step is not checked | `vc_totals_fit` (38/39): the check no longer decides the invariant, so `try_new` cannot establish it |
-| 6b | (added) the same step also dropped from the invariant | `vc_cumulative_dr` (7/8): the accessor that performs it can no longer prove its `Err` arm dead |
+| 3 | the net of a layer: operands swapped for `Credit` | `vc_net_value` (9/10) |
+| 4 | the available balance: the `Encumbrance` case leaves out `Pending` | `vc_available_value` (11/13) |
+| 5 | `try_apply`: a `Debit` on `Settled` is written to `cr` | `vc_try_apply` (35/39) |
+| 6 | `try_new`: the `+ dr(Encumbrance)` step is not checked | `vc_totals_fit` (38/39): the check no longer decides the invariant, so `try_new` cannot establish it |
+| 6b | (added) the same step also dropped from the invariant | `vc_cumulative_dr` (6/7): the accessor that performs it can no longer prove its `Err` arm dead |
+| 7 | `try_apply` skips the currency check | `vc_try_apply` (30/43) |
+| 8 | `try_add` skips the currency check | `vc_try_add` (44/52) |
+
+Mutations 3 to 8 were re-run on the generic `BalanceTotals<C>`; 1 and 2 are on
+`legs.rs`, which has not changed since they were run.
 
 With a type invariant, an unchecked computation in the constructor is caught
 where the invariant is established (6). The accessor's proof fails once the

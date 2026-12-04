@@ -6,7 +6,7 @@ use creusot_std::{logic::Int, macros::*};
 
 use cala_money::{
     Decimal, SignedDecimal,
-    spec::{lemma_pow10_add, lemma_pow10_pos, lemma_scale_cmp, max_int, pow10_spec},
+    spec::{lemma_pow10_pos, lemma_scale_cmp, max_int, pow10_spec},
 };
 
 /// A value, multiplied by `10^38`, is representable at exponent `e`: its
@@ -53,37 +53,6 @@ pub fn lemma_rep_aligned(x: Decimal, y: Decimal) {
             pow10_spec(38 - x.max_exponent(y)),
         )
     }
-}
-
-/// A magnitude is representable at a finer exponent `e` exactly when its units,
-/// widened to `e`, fit in 128 bits.
-#[logic]
-#[requires(x.exponent_log() <= e && e <= 38)]
-#[ensures(rep(x.value38(), e)
-    == (x.units_log() * pow10_spec(e - x.exponent_log()) <= u128::MAX@))]
-pub fn lemma_rep_at(x: Decimal, e: Int) {
-    pearlite! {
-        lemma_pow10_add(e - x.exponent_log(), 38 - e);
-        lemma_pow10_pos(e - x.exponent_log());
-        lemma_pow10_pos(38 - e);
-        proof_assert!(
-            x.value38()
-                == (x.units_log() * pow10_spec(e - x.exponent_log())) * pow10_spec(38 - e)
-        );
-        lemma_scale_cmp(
-            x.units_log() * pow10_spec(e - x.exponent_log()),
-            u128::MAX@,
-            pow10_spec(38 - e),
-        )
-    }
-}
-
-/// Every magnitude is representable at its own exponent.
-#[logic]
-#[requires(x.exponent_log() <= 38)]
-#[ensures(rep(x.value38(), x.exponent_log()))]
-pub fn lemma_rep_self(x: Decimal) {
-    lemma_rep_at(x, x.exponent_log())
 }
 
 /// `SignedDecimal::add_overflows` is exactly the failure of `step_ok`.

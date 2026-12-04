@@ -255,9 +255,9 @@ impl VelocityBalanceRepo {
             velocity_control_ids.push(*velocity_control_id);
             velocity_limit_ids.push(*velocity_limit_id);
             partition_windows.push(window.inner().clone());
-            latest_entry_ids.push(snapshot.entry_id);
+            latest_entry_ids.push(snapshot.entry_id());
             versions.push(
-                i64::try_from(snapshot.version)
+                i64::try_from(snapshot.version())
                     .classify::<crate::error::IntegerOutOfColumnRange>()?,
             );
             values.push(

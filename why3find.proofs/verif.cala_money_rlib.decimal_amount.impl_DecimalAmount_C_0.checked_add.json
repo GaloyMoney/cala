@@ -2,11 +2,12 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_checked_add": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_checked_add_C": { "prover": "z3", "time": 0.042 },
-      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_value_C": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_checked_add": { "prover": "z3", "time": 0.004 },
+      "vc_checked_add_C": { "prover": "cvc5", "time": 2.7 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Err": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.004 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.004 }
     }
   }
 }

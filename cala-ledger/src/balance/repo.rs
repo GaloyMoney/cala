@@ -161,10 +161,8 @@ impl BalanceRepo {
         for row in rows {
             let details: BalanceSnapshot = serde_json::from_value(row.values)
                 .classify::<crate::error::CouldNotDecodeStored>()?;
-            ret.insert(
-                (details.journal_id, details.account_id, details.currency),
-                AccountBalance::new(row.normal_balance_type, details),
-            );
+            let balance = AccountBalance::new(row.normal_balance_type, details);
+            ret.insert(balance.id(), balance);
         }
         Ok(ret)
     }
@@ -474,12 +472,12 @@ impl BalanceRepo {
             let mut values = Vec::with_capacity(chunk.len());
 
             for balance in chunk.iter() {
-                journal_ids.push(balance.journal_id);
-                account_ids.push(balance.account_id);
-                entry_ids.push(balance.entry_id);
-                currencies.push(balance.currency.code());
+                journal_ids.push(balance.journal_id());
+                account_ids.push(balance.account_id());
+                entry_ids.push(balance.entry_id());
+                currencies.push(balance.currency().code());
                 versions.push(
-                    i64::try_from(balance.version)
+                    i64::try_from(balance.version())
                         .classify::<crate::error::IntegerOutOfColumnRange>()?,
                 );
                 values.push(
@@ -721,14 +719,14 @@ impl BalanceRepo {
 #[cfg(test)]
 mod tests {
     use cala_money::SignedDecimal;
-    use cala_types::balance::{BalanceAmount, BalanceSnapshot};
+    use cala_types::balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp};
     use chrono::{NaiveDate, Utc};
 
     use super::BalanceRepo;
     use crate::{
         account::NewAccount,
         journal::NewJournal,
-        primitives::{AccountId, Currency, EntryId, JournalId},
+        primitives::{AccountId, Currency, EntryId, JournalId, Layer},
         CalaLedger, CalaLedgerConfig,
     };
 
@@ -780,24 +778,25 @@ mod tests {
         let currency: Currency = "USD".parse()?;
         let entry_id = EntryId::new();
         let time = Utc::now();
-        let amount = |cr: i64| BalanceAmount {
-            dr_balance: SignedDecimal::ZERO,
-            cr_balance: SignedDecimal::from(cr),
-            entry_id,
-            modified_at: time,
-        };
-        let snapshot = BalanceSnapshot::try_new(
+        let stamp = Stamp::new(entry_id, time);
+        let totals = BalanceTotals::try_new(
+            currency,
+            SignedDecimal::ZERO,
+            SignedDecimal::from(5),
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+        )?;
+        let snapshot = BalanceSnapshot::new(
             journal_id,
             account_id,
-            currency,
             WIDE_VERSION,
             time,
-            time,
-            entry_id,
-            amount(5),
-            amount(0),
-            amount(0),
-        )?;
+            stamp,
+            totals,
+            LayerStamps::all(stamp),
+        );
 
         let mut op = cala.begin_operation().await?;
         BalanceRepo::new(&pool)
@@ -809,8 +808,11 @@ mod tests {
             .balances()
             .find(journal_id, account_id, currency)
             .await?;
-        assert_eq!(read.details.version, WIDE_VERSION);
-        assert_eq!(read.details.settled().cr_balance, SignedDecimal::from(5));
+        assert_eq!(read.snapshot.version(), WIDE_VERSION);
+        assert_eq!(
+            read.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(5)
+        );
         Ok(())
     }
 
@@ -847,15 +849,18 @@ mod tests {
             .effective()
             .find_cumulative(journal_id, account_id, currency, effective)
             .await?;
-        assert_eq!(read.details.version, WIDE_VERSION);
-        assert_eq!(read.details.settled().cr_balance, SignedDecimal::from(5));
+        assert_eq!(read.snapshot.version(), WIDE_VERSION);
+        assert_eq!(
+            read.totals().cr(Layer::Settled).value(),
+            SignedDecimal::from(5)
+        );
 
         let range = cala
             .balances()
             .effective()
             .find_in_range(journal_id, account_id, currency, effective, Some(effective))
             .await?;
-        assert_eq!(range.period.details.version, WIDE_VERSION);
+        assert_eq!(range.period.snapshot.version(), WIDE_VERSION);
         Ok(())
     }
 }

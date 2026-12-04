@@ -8,7 +8,7 @@ license = "Apache-2.0"
 
 [features]
 default = []
-serde = ["dep:serde"]
+serde = ["dep:serde", "cala-money/serde"]
 sqlx = ["dep:sqlx"]
 json-schema = ["dep:schemars"]
 strum = ["dep:strum"]
@@ -19,6 +19,9 @@ serde = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true, features = ["derive"] }
 schemars = { workspace = true, optional = true, features = ["derive"] }
 strum = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
 
 # Contracts for the Creusot verifier. Only `cargo creusot` sets `cfg(creusot)`,
 # so a normal build never compiles this LGPL crate (see VERIFICATION.md).
