@@ -139,6 +139,11 @@ pub(crate) fn lemma_mul_div_pow10(u: Int, k: Int) {
 #[ensures((x * s > y * s) == (x > y))]
 pub fn lemma_scale_cmp(x: Int, y: Int, s: Int) {}
 
+/// Multiplication distributes over addition.
+#[logic]
+#[ensures((x + y) * s == x * s + y * s)]
+pub(crate) fn lemma_distrib(x: Int, y: Int, s: Int) {}
+
 /// Split conservation over math integers:
 /// `ceil(v*n/d) + floor(v*(d-n)/d) = v` for `0 <= n <= d`, `d > 0`.
 #[logic]
