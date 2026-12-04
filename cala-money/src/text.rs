@@ -22,43 +22,59 @@ use creusot_std::macros::trusted;
 /// Not trusted: Creusot checks it for panics and overflow. It carries no
 /// contract, as string content cannot be specified.
 pub(crate) fn parse_decimal(input: &[u8]) -> Result<(bool, u128, u8), ParseMoneyRejection> {
-    let len = input.len();
     let mut i: usize = 0;
     let mut negative = false;
-    if len > 0 && input[0] == b'-' {
+    if let Some(&b'-') = input.first() {
         negative = true;
         i = 1;
     }
     let mut units: u128 = 0;
     let mut seen_digit = false;
-    while i < len && input[i] != b'.' {
-        match push_digit(units, input[i]) {
+    // The integer digits, up to the point or the end.
+    loop {
+        let byte = match input.get(i) {
+            Some(&byte) if byte != b'.' => byte,
+            _ => break,
+        };
+        match push_digit(units, byte) {
             Some(u) => units = u,
             None => return Err(ParseMoneyRejection::InvalidDecimal),
         }
         seen_digit = true;
-        i += 1;
+        i = match i.checked_add(1) {
+            Some(next) => next,
+            None => return Err(ParseMoneyRejection::InvalidDecimal),
+        };
     }
     if !seen_digit {
         return Err(ParseMoneyRejection::InvalidDecimal);
     }
     let mut exponent: u8 = 0;
-    if i < len {
+    if i < input.len() {
         // `input[i]` is the point; at least one digit must follow.
-        i += 1;
-        if i == len {
+        i = match i.checked_add(1) {
+            Some(next) => next,
+            None => return Err(ParseMoneyRejection::InvalidDecimal),
+        };
+        if i == input.len() {
             return Err(ParseMoneyRejection::InvalidDecimal);
         }
-        while i < len {
+        while let Some(&byte) = input.get(i) {
             if exponent >= raw::MAX_DIGITS {
                 return Err(ParseMoneyRejection::InvalidDecimal);
             }
-            match push_digit(units, input[i]) {
+            match push_digit(units, byte) {
                 Some(u) => units = u,
                 None => return Err(ParseMoneyRejection::InvalidDecimal),
             }
-            exponent += 1;
-            i += 1;
+            exponent = match exponent.checked_add(1) {
+                Some(next) => next,
+                None => return Err(ParseMoneyRejection::InvalidDecimal),
+            };
+            i = match i.checked_add(1) {
+                Some(next) => next,
+                None => return Err(ParseMoneyRejection::InvalidDecimal),
+            };
         }
     }
     Ok((negative, units, exponent))
@@ -73,7 +89,8 @@ fn push_digit(units: u128, byte: u8) -> Option<u128> {
         return None;
     }
     match raw::widen(units, 1) {
-        Some(shifted) => raw::checked_add(shifted, (byte - b'0') as u128),
+        // `byte >= b'0'`, so `abs_diff` is the digit.
+        Some(shifted) => raw::checked_add(shifted, byte.abs_diff(b'0') as u128),
         None => None,
     }
 }

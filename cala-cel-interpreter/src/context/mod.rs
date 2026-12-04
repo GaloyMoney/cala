@@ -41,6 +41,18 @@ impl CelContext {
         Self::new_with_clock(Clock::handle().clone())
     }
 
+    // (default) The registrations keep their `expect`. Their names and
+    // functions are literals: `add_function` fails only for a name the cel
+    // environment declares as a built-in overload, which none of these is,
+    // so the outcome never depends on run-time input, and every test that
+    // evaluates an expression builds this context.
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "CEL function registrations with literal names; add_function errors only on a built-in overload name"
+        )
+    )]
     pub fn new_with_clock(clock: ClockHandle) -> Self {
         let mut inner = Context::default();
 

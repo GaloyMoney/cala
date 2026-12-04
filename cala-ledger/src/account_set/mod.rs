@@ -2,7 +2,20 @@ use crate::error::CalaFault;
 use es_entity::errlanes::{lanes, Fail, ResultExt, Transient, TransientKind};
 mod entity;
 pub mod error;
+#[cfg_attr(
+    not(test),
+    expect(clippy::expect_used, reason = "account-set graph: follow-up work")
+)]
 mod graph_cache;
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "account-set graph: follow-up work"
+    )
+)]
 mod graph_validation;
 mod repo;
 

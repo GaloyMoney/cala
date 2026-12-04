@@ -103,22 +103,29 @@ impl SnapshotOrEntry<'_> {
         }
     }
 
-    fn snapshot(&self) -> (BalanceSnapshot, NaiveDate) {
+    /// The snapshot of a `Snapshot` update; `None` for an entry.
+    fn as_snapshot(&self) -> Option<(BalanceSnapshot, NaiveDate)> {
         match self {
-            Self::Snapshot { values, effective } => (values.clone(), *effective),
-            _ => unimplemented!(),
+            Self::Snapshot { values, effective } => Some((values.clone(), *effective)),
+            Self::Entry { .. } => None,
         }
     }
 
-    fn entry(&self) -> (&EntryValues, NaiveDate, DateTime<Utc>) {
+    #[cfg(test)]
+    fn snapshot(&self) -> (BalanceSnapshot, NaiveDate) {
+        self.as_snapshot().expect("a snapshot update")
+    }
+
+    /// The entry of an `Entry` update; `None` for a snapshot.
+    fn entry(&self) -> Option<(&EntryValues, NaiveDate, DateTime<Utc>)> {
         match self {
             Self::Entry {
                 entry,
                 effective,
                 created_at,
                 ..
-            } => (entry, *effective, *created_at),
-            _ => unimplemented!(),
+            } => Some((entry, *effective, *created_at)),
+            Self::Snapshot { .. } => None,
         }
     }
 }
@@ -159,7 +166,8 @@ impl<'a> EffectiveBalanceData<'a> {
             self.latest_all_time_version,
             move |all_time_version, update| {
                 *all_time_version = all_time_version.checked_add(1)?;
-                let (snapshot, effective) = update.snapshot();
+                // After `re_calculate_snapshots` every update is a snapshot.
+                let (snapshot, effective) = update.as_snapshot()?;
                 Some(EffectiveBalanceSnapshot {
                     journal_id,
                     account_id: self.account_id,
@@ -225,7 +233,11 @@ impl<'a> EffectiveBalanceData<'a> {
                     "seeding without a prior snapshot requires the earliest \
                      update to be a batch entry, not a pre-existing row",
                 );
-                let (entry, effective, created_at) = earliest.entry();
+                let Some((entry, effective, created_at)) = earliest.entry() else {
+                    return Err(Fatal::new(FatalKind::Invariant)
+                        .with_context("effective fold seeded from a stored row")
+                        .into());
+                };
                 (
                     Self::first_snapshot(created_at, self.account_id, entry),
                     effective,

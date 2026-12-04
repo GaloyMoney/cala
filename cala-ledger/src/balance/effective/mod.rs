@@ -566,11 +566,11 @@ impl EffectiveBalances {
 
         // Every row the batch writes is stamped with the batch's newest
         // transaction time.
-        let modified_at = txns
-            .iter()
-            .map(|tx| tx.created_at)
-            .max()
-            .expect("txns is non-empty: deltas was populated from it above");
+        // `None` means there were no transactions, so there are no deltas:
+        // the same early return as `deltas.is_empty()` above.
+        let Some(modified_at) = txns.iter().map(|tx| tx.created_at).max() else {
+            return Ok(());
+        };
         self.repo
             .apply_deltas_in_op(op, journal_id, &deltas.into_deltas(), modified_at)
             .await

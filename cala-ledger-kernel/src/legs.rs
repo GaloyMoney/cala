@@ -136,7 +136,11 @@ fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, LegsFailure> {
                 Err(_) => return Err(LegsFailure::Overflow),
             };
         }
-        j += 1;
+        j = match j.checked_add(1) {
+            Some(next) => next,
+            // Proved unreachable: `j < legs.len() <= usize::MAX`.
+            None => return Err(LegsFailure::Overflow),
+        };
     }
     Ok(total)
 }
@@ -180,7 +184,11 @@ pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsFailure> {
                 difference: total,
             });
         }
-        i += 1;
+        i = match i.checked_add(1) {
+            Some(next) => next,
+            // Proved unreachable: `i < legs.len() <= usize::MAX`.
+            None => return Err(LegsFailure::Overflow),
+        };
     }
     proof_assert!({
         lemma_absent_group(legs@, legs@.len());

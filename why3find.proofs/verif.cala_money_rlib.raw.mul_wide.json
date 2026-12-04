@@ -2,6 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_add_fitting": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_mul_fitting": { "prover": "alt-ergo", "time": 0.008 },
       "vc_mul_wide": {
         "tactic": "compute_specified",
         "children": [

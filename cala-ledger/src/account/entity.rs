@@ -119,12 +119,26 @@ impl Account {
         es_entity::Idempotent::Executed(())
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_first_persisted_at()
             .expect("Entity not persisted")
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn modified_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_last_modified_at()

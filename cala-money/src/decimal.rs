@@ -113,12 +113,13 @@ impl Decimal {
 #[allow(clippy::manual_map)]
 fn align(a: Decimal, b: Decimal) -> Option<(u128, u128, u8)> {
     if a.exponent >= b.exponent {
-        match raw::widen(b.units, a.exponent - b.exponent) {
+        // `a.exponent >= b.exponent`: `abs_diff` is the difference.
+        match raw::widen(b.units, a.exponent.abs_diff(b.exponent)) {
             Some(y) => Some((a.units, y, a.exponent)),
             None => None,
         }
     } else {
-        match raw::widen(a.units, b.exponent - a.exponent) {
+        match raw::widen(a.units, b.exponent.abs_diff(a.exponent)) {
             Some(x) => Some((x, b.units, b.exponent)),
             None => None,
         }
@@ -280,7 +281,7 @@ impl Decimal {
             // it is the larger value.
             proof_assert!(self.max_exponent(other) == self.exponent_log());
             proof_assert!(self.aligned_units(other) == self.units_log());
-            match raw::widen(other.units, self.exponent - other.exponent) {
+            match raw::widen(other.units, self.exponent.abs_diff(other.exponent)) {
                 None => {
                     proof_assert!(other.aligned_units(self) > self.aligned_units(other));
                     proof_assert!(other.value38() > self.value38());
@@ -307,7 +308,7 @@ impl Decimal {
                 },
             }
         } else {
-            match raw::widen(self.units, other.exponent - self.exponent) {
+            match raw::widen(self.units, other.exponent.abs_diff(self.exponent)) {
                 None => {
                     // `self` is the coarser operand and does not fit once
                     // widened, so it is the larger value.
@@ -358,7 +359,10 @@ impl Decimal {
             true
         });
         // `ae, be <= 38`, so the sum fits in a `u8`.
-        let exponent = ae + be;
+        let exponent = match ae.checked_add(be) {
+            Some(exponent) => exponent,
+            None => return Err(MoneyRejection::PrecisionTooFine),
+        };
         if exponent > raw::MAX_DIGITS {
             return Err(MoneyRejection::PrecisionTooFine);
         }
@@ -433,7 +437,7 @@ impl Decimal {
             return Err(MoneyRejection::PrecisionTooFine);
         }
         if exponent >= self.exponent {
-            match raw::widen(self.units, exponent - self.exponent) {
+            match raw::widen(self.units, exponent.abs_diff(self.exponent)) {
                 None => Err(MoneyRejection::Overflow),
                 Some(units) => {
                     proof_assert!({
@@ -444,7 +448,7 @@ impl Decimal {
                 }
             }
         } else {
-            match raw::pow10(self.exponent - exponent) {
+            match raw::pow10(self.exponent.abs_diff(exponent)) {
                 None => Err(MoneyRejection::PrecisionTooFine),
                 Some(divisor) => match raw::mul_div(self.units, 1, divisor, rounding) {
                     None => Err(MoneyRejection::Overflow),
@@ -472,7 +476,7 @@ impl Decimal {
             return Err(MoneyRejection::PrecisionTooFine);
         }
         if exponent >= self.exponent {
-            match raw::widen(self.units, exponent - self.exponent) {
+            match raw::widen(self.units, exponent.abs_diff(self.exponent)) {
                 None => Err(MoneyRejection::Overflow),
                 Some(units) => {
                     proof_assert!({
@@ -483,7 +487,7 @@ impl Decimal {
                 }
             }
         } else {
-            match raw::narrow_exact(self.units, self.exponent - exponent) {
+            match raw::narrow_exact(self.units, self.exponent.abs_diff(exponent)) {
                 None => Err(MoneyRejection::Inexact),
                 Some(units) => {
                     proof_assert!({
@@ -980,12 +984,7 @@ impl From<i64> for SignedDecimal {
         && result.exponent_log() == 0))]
     fn from(value: i64) -> Self {
         let wide = value as i128;
-        // `-wide` cannot overflow: `wide` is within the range of an `i64`.
-        let units = if wide < 0 {
-            (-wide) as u128
-        } else {
-            wide as u128
-        };
+        let units = wide.unsigned_abs();
         Self::from_parts(wide < 0, Decimal { units, exponent: 0 })
     }
 }

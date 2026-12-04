@@ -46,7 +46,14 @@ const fn unit_exponent<C: StaticCurrency, const SUB: u8>() -> u8 {
         C::MINOR_EXPONENT
     };
     let sub = if SUB > MAX_SUB { MAX_SUB } else { SUB };
-    minor + sub
+    // Both parts are capped (26 + 12), so the sum fits.
+    match minor.checked_add(sub) {
+        Some(exponent) => exponent,
+        None => {
+            proof_assert!(false);
+            MAX_MINOR_EXPONENT
+        }
+    }
 }
 
 /// `unit_exponent` in logic.
@@ -326,6 +333,9 @@ fn split_units(units: u128, k: u8) -> (u128, u128) {
 /// overflow: the quotient is at most `u128::MAX / 10`.
 #[cfg_attr(creusot, requires(1 <= k@ && k@ <= 12))]
 #[cfg_attr(creusot, ensures(result@ == round_div(units@, pow10_spec(k@), rounding)))]
+// The `match` on `p - r` is written out: its `None` arm carries the
+// `proof_assert`, which a normal build erases.
+#[allow(clippy::manual_unwrap_or_default)]
 fn round_units(units: u128, k: u8, rounding: Rounding) -> u128 {
     let p = match raw::pow10(k) {
         Some(p) => p,
@@ -344,7 +354,7 @@ fn round_units(units: u128, k: u8, rounding: Rounding) -> u128 {
             if r == 0 {
                 q
             } else {
-                q + 1
+                successor(q)
             }
         }
         Rounding::HalfAwayFromZero => {
@@ -353,7 +363,28 @@ fn round_units(units: u128, k: u8, rounding: Rounding) -> u128 {
                 true
             });
             // `r < p`, so `p - r` cannot underflow.
-            if r >= p - r { q + 1 } else { q }
+            let rest = match p.checked_sub(r) {
+                Some(rest) => rest,
+                None => {
+                    proof_assert!(false);
+                    0
+                }
+            };
+            if r >= rest { successor(q) } else { q }
+        }
+    }
+}
+
+/// `q + 1` for a quotient below `u128::MAX` (`round_units` proves
+/// `q * 10 <= u128::MAX`). The `None` arm is proved unreachable.
+#[cfg_attr(creusot, requires(q@ < u128::MAX@))]
+#[cfg_attr(creusot, ensures(result@ == q@ + 1))]
+fn successor(q: u128) -> u128 {
+    match q.checked_add(1) {
+        Some(next) => next,
+        None => {
+            proof_assert!(false);
+            q
         }
     }
 }
@@ -742,9 +773,16 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
                 None => Err(MoneyRejection::Overflow),
             }
         } else if self.units >= other.units {
-            Ok(Self::from_parts(self.negative, self.units - other.units))
+            // `abs_diff` is the difference of the magnitudes, in either order.
+            Ok(Self::from_parts(
+                self.negative,
+                self.units.abs_diff(other.units),
+            ))
         } else {
-            Ok(Self::from_parts(other.negative, other.units - self.units))
+            Ok(Self::from_parts(
+                other.negative,
+                other.units.abs_diff(self.units),
+            ))
         }
     }
 
