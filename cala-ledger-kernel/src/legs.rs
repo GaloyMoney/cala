@@ -1,7 +1,7 @@
 //! The double-entry check: the legs of a transaction sum to zero in every
 //! currency and layer.
 
-use cala_money::{CurrencyCode, SignedDecimal};
+use cala_money::{CurrencyCode, Overflow, SignedDecimal};
 
 use crate::primitives::{DebitOrCredit, Layer};
 
@@ -22,18 +22,49 @@ pub struct Leg {
     pub units: SignedDecimal,
 }
 
-/// Why a set of legs is not balanced.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(creusot), derive(PartialEq))]
-pub enum LegsFailure {
-    /// The legs of one (currency, layer) do not sum to zero.
+/// Why a set of legs was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum LegsRejection {
+    /// The legs of one (currency, layer) do not sum to zero. `difference` is
+    /// their net: credits minus debits.
+    #[rejection(code = "LEGS_UNBALANCED")]
+    #[error("the legs of a currency and layer do not sum to zero")]
     Unbalanced {
         currency: CurrencyCode,
         layer: Layer,
         difference: SignedDecimal,
     },
     /// A running total did not fit.
-    Overflow,
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
+// Equality for tests and callers. A normal build only: no proof compares
+// rejections.
+#[cfg(not(creusot))]
+impl PartialEq for LegsRejection {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Unbalanced {
+                    currency,
+                    layer,
+                    difference,
+                },
+                Self::Unbalanced {
+                    currency: other_currency,
+                    layer: other_layer,
+                    difference: other_difference,
+                },
+            ) => {
+                currency == other_currency && layer == other_layer && difference == other_difference
+            }
+            (Self::Overflow(_), Self::Overflow(_)) => true,
+            _ => false,
+        }
+    }
 }
 
 /// What one leg adds to the net of the group with currency model `currency`
@@ -110,10 +141,11 @@ fn same_group(a: &Leg, b: &Leg) -> bool {
 #[cfg_attr(creusot, ensures(match result {
     Ok(total) => total.value38()
         == net38_prefix(legs@, legs@.len(), of.currency.deep_model(), of.layer.deep_model()),
-    Err(LegsFailure::Overflow) => true,
-    Err(LegsFailure::Unbalanced { .. }) => false,
+    Err(_) => true,
 }))]
-fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, LegsFailure> {
+// The `match` is written out instead of `?`, as in `check_balanced`.
+#[allow(clippy::question_mark)]
+fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, Overflow> {
     let mut total = SignedDecimal::zero();
     let mut j: usize = 0;
     #[cfg_attr(creusot, invariant(j@ <= legs@.len()))]
@@ -124,7 +156,7 @@ fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, LegsFailure> {
         let leg = match legs.get(j) {
             Some(leg) => leg,
             // Proved unreachable: `j < legs.len()`.
-            None => return Err(LegsFailure::Overflow),
+            None => return Err(Overflow),
         };
         if same_group(leg, of) {
             let next = match leg.direction {
@@ -133,7 +165,7 @@ fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, LegsFailure> {
             };
             total = match next {
                 Ok(next) => next,
-                Err(_) => return Err(LegsFailure::Overflow),
+                Err(overflow) => return Err(overflow),
             };
         }
         j += 1;
@@ -149,14 +181,14 @@ fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, LegsFailure> {
 /// order of the legs.
 #[cfg_attr(creusot, ensures(match result {
     Ok(()) => forall<currency: CurrencyCode, layer: Layer> net38(legs@, currency, layer) == 0,
-    Err(LegsFailure::Unbalanced { currency, layer, difference }) =>
+    Err(LegsRejection::Unbalanced { currency, layer, difference }) =>
         difference.value38() == net38(legs@, currency, layer) && difference.value38() != 0,
-    Err(LegsFailure::Overflow) => true,
+    Err(LegsRejection::Overflow(_)) => true,
 }))]
 // The `match` is written out instead of `?`, as `cala-money` does: Creusot
 // gives the `Try` desugaring no specification to reason with.
 #[allow(clippy::question_mark)]
-pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsFailure> {
+pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsRejection> {
     let mut i: usize = 0;
     #[cfg_attr(creusot, invariant(i@ <= legs@.len()))]
     #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < i@ ==>
@@ -167,14 +199,14 @@ pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsFailure> {
         let leg = match legs.get(i) {
             Some(leg) => leg,
             // Proved unreachable: `i < legs.len()`.
-            None => return Err(LegsFailure::Overflow),
+            None => return Err(LegsRejection::Overflow(Overflow)),
         };
         let total = match group_total(legs, leg) {
             Ok(total) => total,
-            Err(failure) => return Err(failure),
+            Err(overflow) => return Err(LegsRejection::Overflow(overflow)),
         };
         if !total.is_zero() {
-            return Err(LegsFailure::Unbalanced {
+            return Err(LegsRejection::Unbalanced {
                 currency: leg.currency,
                 layer: leg.layer,
                 difference: total,
@@ -244,7 +276,7 @@ mod tests {
             leg(USD, Layer::Settled, Credit, ss(3, 0)),
         ];
         match check_balanced(&legs) {
-            Err(LegsFailure::Unbalanced {
+            Err(LegsRejection::Unbalanced {
                 currency,
                 layer,
                 difference,
@@ -267,7 +299,7 @@ mod tests {
         ];
         assert_eq!(
             check_balanced(&legs),
-            Err(LegsFailure::Unbalanced {
+            Err(LegsRejection::Unbalanced {
                 currency: USD,
                 layer: Layer::Settled,
                 difference: ss(-10, 0),
@@ -280,7 +312,7 @@ mod tests {
         let legs = [leg(USD, Layer::Encumbrance, Credit, ss(25, 1))];
         assert_eq!(
             check_balanced(&legs),
-            Err(LegsFailure::Unbalanced {
+            Err(LegsRejection::Unbalanced {
                 currency: USD,
                 layer: Layer::Encumbrance,
                 difference: ss(25, 1),
@@ -320,6 +352,9 @@ mod tests {
             leg(USD, Layer::Settled, Debit, max),
             leg(USD, Layer::Settled, Debit, max),
         ];
-        assert_eq!(check_balanced(&legs), Err(LegsFailure::Overflow));
+        assert_eq!(
+            check_balanced(&legs),
+            Err(LegsRejection::Overflow(Overflow))
+        );
     }
 }

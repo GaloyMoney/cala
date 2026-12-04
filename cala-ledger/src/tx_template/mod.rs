@@ -6,7 +6,7 @@ mod repo;
 
 pub mod error;
 
-use cala_ledger_kernel::{check_balanced, Leg, LegsFailure};
+use cala_ledger_kernel::{check_balanced, Leg, LegsRejection};
 use cala_money::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
@@ -399,7 +399,7 @@ impl TxTemplates {
 
         match check_balanced(&legs) {
             Ok(()) => {}
-            Err(LegsFailure::Unbalanced {
+            Err(LegsRejection::Unbalanced {
                 currency,
                 layer,
                 difference,
@@ -408,11 +408,8 @@ impl TxTemplates {
                     currency, layer, difference, posting,
                 ));
             }
-            Err(LegsFailure::Overflow) => {
-                return Err(PreparePostingRejection::AmountOutOfRange {
-                    posting,
-                    source: cala_money::MoneyRejection::Overflow,
-                });
+            Err(LegsRejection::Overflow(source)) => {
+                return Err(PreparePostingRejection::AmountOutOfRange { posting, source });
             }
         }
 

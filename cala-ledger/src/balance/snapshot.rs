@@ -1,5 +1,6 @@
-use cala_money::MoneyRejection;
+use cala_money::Overflow;
 use chrono::{DateTime, Utc};
+use es_entity::errlanes::{lanes, Fail};
 
 use cala_types::{balance::BalanceSnapshot, entry::*};
 
@@ -10,6 +11,12 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) const UNASSIGNED_ENTRY_ID: uuid::Uuid = uuid::Uuid::nil();
 
+/// Why folding entries into snapshots failed. `Overflow` is rejected: a total
+/// does not fit. A posting passes it on as its own rejection; a fold over
+/// entries already accepted narrows it to a fault. The fatal lane carries the
+/// failures no input causes (see [`BalanceSnapshot::apply_entry`]).
+pub(crate) type FoldFail = Fail<Overflow, lanes!(Fatal)>;
+
 pub(crate) struct Snapshots;
 
 impl Snapshots {
@@ -17,7 +24,7 @@ impl Snapshots {
         time: DateTime<Utc>,
         account_id: AccountId,
         entry: &EntryValues,
-    ) -> Result<BalanceSnapshot, MoneyRejection> {
+    ) -> Result<BalanceSnapshot, FoldFail> {
         let entry_id = EntryId::from(UNASSIGNED_ENTRY_ID);
         let snapshot =
             BalanceSnapshot::zero(entry.journal_id, account_id, entry.currency, entry_id, time);
@@ -31,7 +38,7 @@ impl Snapshots {
         time: DateTime<Utc>,
         snapshot: BalanceSnapshot,
         entry: &EntryValues,
-    ) -> Result<BalanceSnapshot, MoneyRejection> {
+    ) -> Result<BalanceSnapshot, FoldFail> {
         snapshot.apply_entry(time, entry.id, entry.layer, entry.direction, entry.amount())
     }
 
@@ -50,7 +57,7 @@ impl Snapshots {
         current_balances: HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
         entries: &[EntryValues],
         account_set_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries.iter() {
             for set in account_set_mappings
@@ -83,7 +90,7 @@ impl Snapshots {
         entries: impl IntoIterator<Item = &'a EntryValues>,
         ec_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         ec_leaves: &HashSet<AccountId>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries {
             for set in ec_mappings
@@ -127,11 +134,7 @@ impl<'a> SnapshotFold<'a> {
 
     /// Fold one entry's delta into `account_id`, chaining onto any prior
     /// snapshot already written for that `(account, currency)` this batch.
-    fn apply(
-        &mut self,
-        account_id: AccountId,
-        entry: &'a EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    fn apply(&mut self, account_id: AccountId, entry: &'a EntryValues) -> Result<(), FoldFail> {
         let base = if let Some(prev) = self.latest.remove(&(account_id, &entry.currency)) {
             // Already touched this batch: persist the intermediate, chain on.
             self.completed.push(prev.clone());

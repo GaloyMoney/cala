@@ -1,4 +1,4 @@
-use cala_money::MoneyRejection;
+use cala_money::AmountRejection;
 
 use crate::primitives::*;
 use cala_types::balance::*;
@@ -119,7 +119,7 @@ impl BalanceRange {
         start: Option<AccountBalance>,
         end: AccountBalance,
         version_diff: u32,
-    ) -> Result<Self, MoneyRejection> {
+    ) -> Result<Self, AmountRejection> {
         Ok(match start {
             Some(start) => {
                 let totals = end.totals().try_diff(&start.totals())?;
@@ -155,7 +155,7 @@ impl BalanceRange {
         start_version: u32,
         end: Option<AccountBalance>,
         end_version: u32,
-    ) -> Result<Option<Self>, MoneyRejection> {
+    ) -> Result<Option<Self>, AmountRejection> {
         end.map(|end| Self::try_new(start, end, end_version - start_version))
             .transpose()
     }
@@ -174,7 +174,7 @@ mod tests {
         normal_side: DebitOrCredit,
         settled: (&str, &str),
         pending: (&str, &str),
-    ) -> Result<AccountBalance, MoneyRejection> {
+    ) -> Result<AccountBalance, cala_money::Overflow> {
         let totals = BalanceTotals::try_new(
             Currency::USD,
             decimal(settled.0),
@@ -225,7 +225,7 @@ mod tests {
         let min = "-340282366920938463463374607431768211455";
         assert!(matches!(
             account_balance_with(DebitOrCredit::Credit, (min, max), ("0", "0")),
-            Err(MoneyRejection::Overflow)
+            Err(cala_money::Overflow)
         ));
     }
 

@@ -15,6 +15,7 @@ strum = ["dep:strum"]
 
 [dependencies]
 cala-money = { workspace = true }
+errlanes = { workspace = true }
 serde = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true, features = ["derive"] }
 schemars = { workspace = true, optional = true, features = ["derive"] }

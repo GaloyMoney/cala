@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_check_balanced": { "prover": "z3", "time": 1.9 },
+      "vc_check_balanced": { "prover": "alt-ergo", "time": 0.974 },
       "vc_elim_Err": { "prover": "z3", "time": 0.009 },
       "vc_elim_Ok": { "prover": "z3", "time": 0.013 },
       "vc_elim_Some": { "prover": "z3", "time": 0.01 },

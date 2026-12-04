@@ -91,6 +91,22 @@ Outside `cala-money`'s `decimal.rs`, the logic accessors of `SignedDecimal`
 (`exponent <= 38`) cannot be read from the fields. `cala-money` provides
 `SignedDecimal::lemma_invariant` for this, and the kernel calls it.
 
+### Rejection types
+
+Each function returns only the rejections it can produce (the types are
+`cala-money`'s, see its `VERIFICATION.md`):
+
+| Returns | Functions |
+|---|---|
+| `Overflow` | `BalanceTotals::try_new` |
+| `CurrencyMismatch` | `try_into_static` |
+| `AmountRejection` (CurrencyMismatch, Overflow) | `try_apply`, `try_add`, `try_diff` |
+| `LegsRejection` (Unbalanced, Overflow) | `check_balanced` |
+
+`LegsRejection` is defined here with the errlanes derive
+(`#[rejection(creusot)]`). Its `Overflow` case holds the `Overflow` the failed
+addition returned.
+
 ## Proved and assumed
 
 **No contract is assumed.** Every item that carries a contract is proved, and
@@ -104,7 +120,7 @@ not enable): the `serde`, `sqlx`, `strum` and `schemars` derives on
 `DebitOrCredit` and `Layer`, and the `serde` implementation of
 `BalanceTotals`. Reading totals with `serde` goes through `try_new`, so stored
 totals that fail the invariant are rejected; that is tested, not proved.
-`PartialEq` on `BalanceTotals` and `NetBalances` exists only in a normal build. In a normal build both enums use the standard
+`PartialEq` on `BalanceTotals`, `NetBalances` and `LegsRejection` exists only in a normal build. In a normal build both enums use the standard
 `PartialEq` derive (and `Hash` for `Layer`); under Creusot `PartialEq` is
 written by hand against a `DeepModel` and proved. Kernel code branches on them
 with `match`, so no proof depends on `PartialEq`.
@@ -133,7 +149,7 @@ with `match`, so no proof depends on `PartialEq`.
 | `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
 | `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
 
-Totals: 61 certificate files for the kernel (1327 in `why3find.proofs/` with
+Totals: 77 certificate files for the kernel (1504 in `why3find.proofs/` with
 `cala-money`'s).
 
 ## Mutation checks
@@ -154,8 +170,9 @@ its body, so each failure is at the mutated function or the contract it breaks.
 | 7 | `try_apply` skips the currency check | `vc_try_apply` (30/43) |
 | 8 | `try_add` skips the currency check | `vc_try_add` (44/52) |
 
-Mutations 3 to 8 were re-run on the generic `BalanceTotals<C>`; 1 and 2 are on
-`legs.rs`, which has not changed since they were run.
+Mutations 3 to 8 were re-run on the generic `BalanceTotals<C>`. Mutations 1,
+2, 7 and 8 were run again after the rejection types were split, and failed at
+the same goals.
 
 With a type invariant, an unchecked computation in the constructor is caught
 where the invariant is established (6). The accessor's proof fails once the

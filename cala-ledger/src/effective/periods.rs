@@ -194,7 +194,7 @@ pub(crate) fn project_series(
                 .close
                 .totals()
                 .try_diff(&first.range.open.totals())
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+                .classify::<crate::error::CouldNotDiffStoredBalances>()?;
             let version = periods
                 .iter()
                 .map(|period| period.range.period.snapshot.version())

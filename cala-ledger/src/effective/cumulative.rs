@@ -130,7 +130,7 @@ impl CumulativeBalances {
             ),
             None => BalanceRange::try_new(None, close.balance.clone(), close_version),
         }
-        .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+        .classify::<crate::error::CouldNotDiffStoredBalances>()?;
         Ok(Some(range))
     }
 }

@@ -11,8 +11,9 @@
 use core::cmp::Ordering;
 
 use crate::{
-    Amount, AnyCurrency, Currency, CurrencyCode, Decimal, MoneyRejection, Rounding, SignedAmount,
-    SignedDecimal, StaticCurrency,
+    Amount, AmountRejection, AmountSubRejection, AnyCurrency, Currency, CurrencyCode,
+    CurrencyMismatch, Decimal, ExactRejection, Overflow, RescaleExactRejection, Rounding,
+    SignedAmount, SignedDecimal, StaticCurrency, SubRejection,
 };
 
 #[cfg(creusot)]
@@ -125,24 +126,23 @@ impl<C: Currency> DecimalAmount<C> {
         Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
             && r.currency_log() == self.currency_log()
             && r.value38() == self.value38() + other.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(AmountRejection::CurrencyMismatch(_)) =>
             self.code_log().deep_model() != other.code_log().deep_model(),
-        Err(MoneyRejection::Overflow) =>
+        Err(AmountRejection::Overflow(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && self.value_log().aligned_units(other.value_log())
                 + other.value_log().aligned_units(self.value_log()) > u128::MAX@,
-        Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, AmountRejection> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         match self.value.checked_add(other.value) {
             Ok(value) => Ok(Self {
                 value,
                 currency: self.currency,
             }),
-            Err(e) => Err(e),
+            Err(e) => Err(AmountRejection::Overflow(e)),
         }
     }
 
@@ -152,27 +152,27 @@ impl<C: Currency> DecimalAmount<C> {
         Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
             && r.currency_log() == self.currency_log()
             && r.value38() == self.value38() - other.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(AmountSubRejection::CurrencyMismatch(_)) =>
             self.code_log().deep_model() != other.code_log().deep_model(),
-        Err(MoneyRejection::Negative) =>
+        Err(AmountSubRejection::Negative(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && other.value38() > self.value38(),
-        Err(MoneyRejection::Overflow) =>
+        Err(AmountSubRejection::Overflow(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && other.value38() <= self.value38()
             && self.value_log().aligned_units(other.value_log()) > u128::MAX@,
-        Err(_) => false,
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, AmountSubRejection> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(AmountSubRejection::CurrencyMismatch(CurrencyMismatch));
         }
         match self.value.checked_sub(other.value) {
             Ok(value) => Ok(Self {
                 value,
                 currency: self.currency,
             }),
-            Err(e) => Err(e),
+            Err(SubRejection::Negative(e)) => Err(AmountSubRejection::Negative(e)),
+            Err(SubRejection::Overflow(e)) => Err(AmountSubRejection::Overflow(e)),
         }
     }
 
@@ -196,13 +196,12 @@ impl<C: StaticCurrency> DecimalAmount<C> {
     /// exactly when `currency` is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value_log() == value && currency.deep_model() == C::CODE.deep_model(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(_) =>
             currency.deep_model() != C::CODE.deep_model(),
-        Err(_) => false,
     }))]
-    pub fn try_new(currency: CurrencyCode, value: Decimal) -> Result<Self, MoneyRejection> {
+    pub fn try_new(currency: CurrencyCode, value: Decimal) -> Result<Self, CurrencyMismatch> {
         if currency != C::CODE {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(CurrencyMismatch);
         }
         Ok(Self::new(value, C::INSTANCE))
     }
@@ -213,20 +212,25 @@ impl<C: StaticCurrency> DecimalAmount<C> {
     /// (`Inexact`).
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value38() == self.value38(),
-        Err(MoneyRejection::Overflow) =>
+        Err(ExactRejection::Overflow(_)) =>
             unit_exponent_log::<C, SUB>() >= self.value_log().exponent_log()
             && self.value_log().units_log() * pow10_spec(
                 unit_exponent_log::<C, SUB>() - self.value_log().exponent_log()) > u128::MAX@,
-        Err(MoneyRejection::Inexact) =>
+        Err(ExactRejection::Inexact(_)) =>
             unit_exponent_log::<C, SUB>() < self.value_log().exponent_log()
             && self.value_log().units_log() % pow10_spec(
                 self.value_log().exponent_log() - unit_exponent_log::<C, SUB>()) != 0,
-        Err(_) => false,
     }))]
-    pub fn to_exact<const SUB: u8>(self) -> Result<Amount<C, SUB>, MoneyRejection> {
+    pub fn to_exact<const SUB: u8>(self) -> Result<Amount<C, SUB>, ExactRejection> {
         match self.value.rescale_exact(Amount::<C, SUB>::exponent()) {
             Ok(decimal) => Ok(Amount::from_units(decimal.units())),
-            Err(e) => Err(e),
+            Err(RescaleExactRejection::Inexact(e)) => Err(ExactRejection::Inexact(e)),
+            Err(RescaleExactRejection::Overflow(e)) => Err(ExactRejection::Overflow(e)),
+            // The exponent of an amount is at most 38, so this arm cannot be
+            // reached: the contract is proved for it too.
+            Err(RescaleExactRejection::PrecisionTooFine(_)) => {
+                Err(ExactRejection::Overflow(Overflow))
+            }
         }
     }
 
@@ -240,7 +244,7 @@ impl<C: StaticCurrency> DecimalAmount<C> {
                     self.value_log().units_log(),
                     pow10_spec(self.value_log().exponent_log() - unit_exponent_log::<C, SUB>()),
                     rounding)),
-        Err(MoneyRejection::Overflow) =>
+        Err(_) =>
             (unit_exponent_log::<C, SUB>() >= self.value_log().exponent_log()
                 && self.value_log().units_log() * pow10_spec(
                     unit_exponent_log::<C, SUB>() - self.value_log().exponent_log())
@@ -250,15 +254,13 @@ impl<C: StaticCurrency> DecimalAmount<C> {
                     self.value_log().units_log(),
                     pow10_spec(self.value_log().exponent_log() - unit_exponent_log::<C, SUB>()),
                     rounding) > u128::MAX@),
-        Err(_) => false,
     }))]
-    pub fn round_to<const SUB: u8>(
-        self,
-        rounding: Rounding,
-    ) -> Result<Amount<C, SUB>, MoneyRejection> {
+    pub fn round_to<const SUB: u8>(self, rounding: Rounding) -> Result<Amount<C, SUB>, Overflow> {
         match self.value.rescale(Amount::<C, SUB>::exponent(), rounding) {
             Ok(decimal) => Ok(Amount::from_units(decimal.units())),
-            Err(e) => Err(e),
+            // The exponent of an amount is at most 38, so `PrecisionTooFine`
+            // cannot be returned: the contract is proved for that arm too.
+            Err(_) => Err(Overflow),
         }
     }
 }
@@ -268,11 +270,10 @@ impl DecimalAmount<AnyCurrency> {
     /// exactly when the currency is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value38() == self.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(_) =>
             self.currency_log().deep_model() != C::CODE.deep_model(),
-        Err(_) => false,
     }))]
-    pub fn try_into_static<C: StaticCurrency>(self) -> Result<DecimalAmount<C>, MoneyRejection> {
+    pub fn try_into_static<C: StaticCurrency>(self) -> Result<DecimalAmount<C>, CurrencyMismatch> {
         DecimalAmount::try_new(self.currency, self.value)
     }
 }
@@ -433,25 +434,24 @@ impl<C: Currency> SignedDecimalAmount<C> {
         Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
             && r.currency_log() == self.currency_log()
             && r.value38() == self.value38() + other.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(AmountRejection::CurrencyMismatch(_)) =>
             self.code_log().deep_model() != other.code_log().deep_model(),
-        Err(MoneyRejection::Overflow) =>
+        Err(AmountRejection::Overflow(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && SignedDecimal::add_overflows(
                 self.value_log().negative_log(), self.value_log().magnitude_log(),
                 other.value_log().negative_log(), other.value_log().magnitude_log()),
-        Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, AmountRejection> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         match self.value.checked_add(other.value) {
             Ok(value) => Ok(Self {
                 value,
                 currency: self.currency,
             }),
-            Err(e) => Err(e),
+            Err(e) => Err(AmountRejection::Overflow(e)),
         }
     }
 
@@ -462,27 +462,26 @@ impl<C: Currency> SignedDecimalAmount<C> {
         Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
             && r.currency_log() == self.currency_log()
             && r.value38() == self.value38() - other.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(AmountRejection::CurrencyMismatch(_)) =>
             self.code_log().deep_model() != other.code_log().deep_model(),
-        Err(MoneyRejection::Overflow) =>
+        Err(AmountRejection::Overflow(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && SignedDecimal::add_overflows(
                 self.value_log().negative_log(), self.value_log().magnitude_log(),
                 !other.value_log().negative_log()
                     && other.value_log().magnitude_log().units_log() != 0,
                 other.value_log().magnitude_log()),
-        Err(_) => false,
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, AmountRejection> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         match self.value.checked_sub(other.value) {
             Ok(value) => Ok(Self {
                 value,
                 currency: self.currency,
             }),
-            Err(e) => Err(e),
+            Err(e) => Err(AmountRejection::Overflow(e)),
         }
     }
 
@@ -506,13 +505,12 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
     /// `CurrencyMismatch` exactly when `currency` is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value_log() == value && currency.deep_model() == C::CODE.deep_model(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(_) =>
             currency.deep_model() != C::CODE.deep_model(),
-        Err(_) => false,
     }))]
-    pub fn try_new(currency: CurrencyCode, value: SignedDecimal) -> Result<Self, MoneyRejection> {
+    pub fn try_new(currency: CurrencyCode, value: SignedDecimal) -> Result<Self, CurrencyMismatch> {
         if currency != C::CODE {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(CurrencyMismatch);
         }
         Ok(Self::new(value, C::INSTANCE))
     }
@@ -521,17 +519,16 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
     /// [`DecimalAmount::to_exact`] on the magnitude.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value38() == self.value38(),
-        Err(MoneyRejection::Overflow) =>
+        Err(ExactRejection::Overflow(_)) =>
             unit_exponent_log::<C, SUB>() >= self.value_log().exponent_log()
             && self.value_log().magnitude_log().units_log() * pow10_spec(
                 unit_exponent_log::<C, SUB>() - self.value_log().exponent_log()) > u128::MAX@,
-        Err(MoneyRejection::Inexact) =>
+        Err(ExactRejection::Inexact(_)) =>
             unit_exponent_log::<C, SUB>() < self.value_log().exponent_log()
             && self.value_log().magnitude_log().units_log() % pow10_spec(
                 self.value_log().exponent_log() - unit_exponent_log::<C, SUB>()) != 0,
-        Err(_) => false,
     }))]
-    pub fn to_exact<const SUB: u8>(self) -> Result<SignedAmount<C, SUB>, MoneyRejection> {
+    pub fn to_exact<const SUB: u8>(self) -> Result<SignedAmount<C, SUB>, ExactRejection> {
         match self.value.rescale_exact(SignedAmount::<C, SUB>::exponent()) {
             Ok(decimal) => {
                 proof_assert!({
@@ -541,7 +538,12 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
                 proof_assert!(decimal.negative_log() == (decimal.value38() < 0));
                 Ok(SignedAmount::new(decimal.is_negative(), decimal.units()))
             }
-            Err(e) => Err(e),
+            Err(RescaleExactRejection::Inexact(e)) => Err(ExactRejection::Inexact(e)),
+            Err(RescaleExactRejection::Overflow(e)) => Err(ExactRejection::Overflow(e)),
+            // Unreachable, as in `DecimalAmount::to_exact`.
+            Err(RescaleExactRejection::PrecisionTooFine(_)) => {
+                Err(ExactRejection::Overflow(Overflow))
+            }
         }
     }
 
@@ -557,7 +559,7 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
                     rounding)
                 && a.negative_log()
                     == (self.value_log().negative_log() && a.magnitude_log() != 0)),
-        Err(MoneyRejection::Overflow) =>
+        Err(_) =>
             (unit_exponent_log::<C, SUB>() >= self.value_log().exponent_log()
                 && self.value_log().magnitude_log().units_log() * pow10_spec(
                     unit_exponent_log::<C, SUB>() - self.value_log().exponent_log())
@@ -567,18 +569,18 @@ impl<C: StaticCurrency> SignedDecimalAmount<C> {
                     self.value_log().magnitude_log().units_log(),
                     pow10_spec(self.value_log().exponent_log() - unit_exponent_log::<C, SUB>()),
                     rounding) > u128::MAX@),
-        Err(_) => false,
     }))]
     pub fn round_to<const SUB: u8>(
         self,
         rounding: Rounding,
-    ) -> Result<SignedAmount<C, SUB>, MoneyRejection> {
+    ) -> Result<SignedAmount<C, SUB>, Overflow> {
         match self
             .value
             .rescale(SignedAmount::<C, SUB>::exponent(), rounding)
         {
             Ok(decimal) => Ok(SignedAmount::new(decimal.is_negative(), decimal.units())),
-            Err(e) => Err(e),
+            // Unreachable for `PrecisionTooFine`, as in `DecimalAmount::round_to`.
+            Err(_) => Err(Overflow),
         }
     }
 }
@@ -588,13 +590,12 @@ impl SignedDecimalAmount<AnyCurrency> {
     /// `CurrencyMismatch` exactly when the currency is not `C::CODE`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.value38() == self.value38(),
-        Err(MoneyRejection::CurrencyMismatch) =>
+        Err(_) =>
             self.currency_log().deep_model() != C::CODE.deep_model(),
-        Err(_) => false,
     }))]
     pub fn try_into_static<C: StaticCurrency>(
         self,
-    ) -> Result<SignedDecimalAmount<C>, MoneyRejection> {
+    ) -> Result<SignedDecimalAmount<C>, CurrencyMismatch> {
         SignedDecimalAmount::try_new(self.currency, self.value)
     }
 }
@@ -700,11 +701,11 @@ mod tests {
         assert!(DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(150, 2)).is_ok());
         assert!(matches!(
             DecimalAmount::<Usd>::try_new(CurrencyCode::BTC, s(150, 2)),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(CurrencyMismatch)
         ));
         assert!(matches!(
             SignedDecimalAmount::<Btc>::try_new(CurrencyCode::USD, SignedDecimal::zero()),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(CurrencyMismatch)
         ));
         assert_eq!(
             DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(1, 0))
@@ -722,13 +723,16 @@ mod tests {
         assert_eq!(a.to_exact::<3>().unwrap().units(), 150_000);
         // 1.505 USD is not a whole number of cents.
         let b = DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(1505, 3)).unwrap();
-        assert!(matches!(b.to_exact::<0>(), Err(MoneyRejection::Inexact)));
+        assert!(matches!(b.to_exact::<0>(), Err(ExactRejection::Inexact(_))));
         assert_eq!(b.to_exact::<1>().unwrap().units(), 1505);
         // Trailing zeros finer than the target are fine.
         let c = DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(1500, 3)).unwrap();
         assert_eq!(c.to_exact::<0>().unwrap().units(), 150);
         let big = DecimalAmount::<Usd>::try_new(CurrencyCode::USD, s(u128::MAX, 0)).unwrap();
-        assert!(matches!(big.to_exact::<0>(), Err(MoneyRejection::Overflow)));
+        assert!(matches!(
+            big.to_exact::<0>(),
+            Err(ExactRejection::Overflow(_))
+        ));
     }
 
     #[test]
@@ -760,7 +764,10 @@ mod tests {
         let b = DecimalAmount::<Usd>::from(Amount::<Usd>::from_units(25));
         assert_eq!(a.checked_add(b).unwrap().value(), s(175, 2));
         assert_eq!(a.checked_sub(b).unwrap().value(), s(125, 2));
-        assert!(matches!(b.checked_sub(a), Err(MoneyRejection::Negative)));
+        assert!(matches!(
+            b.checked_sub(a),
+            Err(AmountSubRejection::Negative(_))
+        ));
         assert!(b < a);
         let signed = SignedDecimalAmount::from(b);
         assert_eq!(
@@ -784,11 +791,11 @@ mod tests {
         assert_eq!(usd(15, 1).checked_sub(usd(5, 1)).unwrap(), usd(1, 0));
         assert!(matches!(
             usd(1, 1).checked_sub(usd(5, 1)),
-            Err(MoneyRejection::Negative)
+            Err(AmountSubRejection::Negative(_))
         ));
         assert!(matches!(
             usd(u128::MAX, 0).checked_add(usd(1, 0)),
-            Err(MoneyRejection::Overflow)
+            Err(AmountRejection::Overflow(_))
         ));
     }
 
@@ -796,11 +803,11 @@ mod tests {
     fn mismatch_exactly_when_currencies_differ() {
         assert!(matches!(
             usd(1, 0).checked_add(btc(1, 0)),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(AmountRejection::CurrencyMismatch(_))
         ));
         assert!(matches!(
             usd(1, 0).checked_sub(btc(1, 0)),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(AmountSubRejection::CurrencyMismatch(_))
         ));
         assert_eq!(usd(1, 0).partial_cmp_same_currency(&btc(1, 0)), None);
         assert_eq!(
@@ -816,7 +823,7 @@ mod tests {
         assert!(usd(1, 0).try_into_static::<Usd>().is_ok());
         assert!(matches!(
             usd(1, 0).try_into_static::<Btc>(),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(CurrencyMismatch)
         ));
         let from_amount = AnyAmount::from(Amount::<Usd>::from_units(150));
         assert_eq!(from_amount, usd(150, 2));
@@ -832,7 +839,7 @@ mod tests {
         assert_eq!(total.value(), SignedDecimal::try_new(false, 50, 2).unwrap());
         assert!(matches!(
             signed.checked_sub(AnySignedAmount::from(btc(1, 0))),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(AmountRejection::CurrencyMismatch(_))
         ));
         assert!(signed.try_into_static::<Usd>().is_ok());
         assert_eq!(

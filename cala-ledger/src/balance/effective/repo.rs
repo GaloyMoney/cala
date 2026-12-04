@@ -840,7 +840,7 @@ impl EffectiveBalanceRepo {
         for (_, (start, start_version, end, end_version)) in ranges {
             if let Some(range) =
                 BalanceRange::try_from_bounds(start, start_version, end, end_version)
-                    .classify::<crate::error::CouldNotDeriveStoredBalance>()?
+                    .classify::<crate::error::CouldNotDiffStoredBalances>()?
             {
                 ret.push(range);
             }

@@ -84,7 +84,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use es_entity::AtomicOperation;
 
-use cala_money::MoneyRejection;
+use crate::balance::FoldFail;
 use cala_types::{balance::BalanceSnapshot, entry::EntryValues};
 
 use crate::effective::delta::DateDelta;
@@ -363,11 +363,11 @@ impl Postings {
 
         // Both folds run before the first write: a total that does not fit
         // rejects the batch.
-        let snapshots = Self::fold_balances(&hydrated, &entry_values, &read, &mappings, now)
-            .map_err(|source| ApplyPostingRejection::AmountOutOfRange { source })?;
+        let snapshots =
+            Self::fold_balances(&hydrated, &entry_values, &read, &mappings, now).lift()?;
         let effective_deltas = self
             .effective_deltas(&hydrated, &entry_values, &read, &mappings)
-            .map_err(|source| ApplyPostingRejection::AmountOutOfRange { source })?;
+            .lift()?;
 
         // Velocity for the whole batch: one lock, one read, one write — or
         // nothing at all, when no limit's window matches (the common case for
@@ -657,7 +657,7 @@ impl Postings {
         read: &PostingState,
         mappings: &AncestorMappings,
         now: DateTime<Utc>,
-    ) -> Result<Vec<BalanceSnapshot>, MoneyRejection> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut journals: Vec<JournalId> =
             Self::dedup(transactions.iter().map(|tx| tx.values().journal_id));
         journals.sort_unstable();
@@ -739,7 +739,7 @@ impl Postings {
         entry_values: &[Vec<EntryValues>],
         read: &PostingState,
         mappings: &AncestorMappings,
-    ) -> Result<Vec<(JournalId, Vec<DateDelta>)>, MoneyRejection> {
+    ) -> Result<Vec<(JournalId, Vec<DateDelta>)>, FoldFail> {
         let mut ret = Vec::new();
         let mut groups: Vec<((JournalId, chrono::NaiveDate), Vec<EntryValues>)> = Vec::new();
         for (transaction, entries) in transactions.iter().zip(entry_values) {

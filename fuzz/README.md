@@ -115,8 +115,8 @@ cargo fuzz run -s none cel_compile -- \
    `cala-ledger-kernel` `BalanceTotals`, whose invariant, proved with
    Creusot, says every value an accessor derives fits. Totals that break it
    are rejected where totals are built or changed (`BalanceTotals::try_new`,
-   deserialising, `try_apply`, `try_add`, `try_diff`) with a
-   `MoneyRejection`, and every read is total (`balance_math` covers it).
+   deserialising, `try_apply`, `try_add`, `try_diff`) with an
+   `Overflow` rejection, and every read is total (`balance_math` covers it).
 6. **`EffectiveBalanceData` index-out-of-bounds panic** (found + fixed).
    `re_calculate_snapshots` indexed `self.updates[0]` to seed the first
    snapshot, panicking when called with no updates and no prior snapshot.
