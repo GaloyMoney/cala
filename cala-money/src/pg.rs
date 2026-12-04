@@ -265,7 +265,7 @@ mod glue {
         fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
             let (negative, units, exponent) = decode_value(value)?;
             if negative {
-                return Err(Box::new(crate::MoneyRejection::Negative));
+                return Err(Box::new(crate::Negative));
             }
             Ok(Decimal::new(units, exponent).map_err(|_| NumericError::ScaleTooLarge)?)
         }

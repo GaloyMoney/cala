@@ -16,15 +16,7 @@
                 "tactic": "split_vc",
                 "children": [ { "prover": "alt-ergo", "time": 0.011 } ]
               },
-              {
-                "tactic": "split_vc",
-                "children": [
-                  {
-                    "tactic": "split_vc",
-                    "children": [ { "prover": "z3", "time": 3.2 } ]
-                  }
-                ]
-              },
+              { "prover": "z3", "time": 2.2 },
               { "prover": "z3", "time": 0.006 },
               { "prover": "z3", "time": 0.051 }
             ]

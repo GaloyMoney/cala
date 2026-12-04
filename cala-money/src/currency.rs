@@ -4,7 +4,7 @@
 use core::fmt;
 use core::str::FromStr;
 
-use crate::{MoneyRejection, ParseMoneyRejection};
+use crate::{CurrencyMismatch, ParseMoneyRejection};
 
 pub use crate::currency_table::CurrencyCode;
 
@@ -186,10 +186,9 @@ pub trait Currency: Copy + 'static {
     /// when `code` is not its own.
     #[cfg_attr(creusot, ensures(match result {
         Ok(currency) => currency.code_log().deep_model() == code.deep_model(),
-        Err(MoneyRejection::CurrencyMismatch) => true,
-        Err(_) => false,
+        Err(_) => true,
     }))]
-    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection>;
+    fn from_code(code: CurrencyCode) -> Result<Self, CurrencyMismatch>;
 }
 
 /// A currency carried at run time: the code itself.
@@ -211,7 +210,7 @@ impl Currency for CurrencyCode {
         Ok(currency) => currency == code,
         Err(_) => false,
     }))]
-    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection> {
+    fn from_code(code: CurrencyCode) -> Result<Self, CurrencyMismatch> {
         Ok(code)
     }
 }
@@ -230,12 +229,11 @@ impl<C: StaticCurrency> Currency for C {
 
     #[cfg_attr(creusot, ensures(match result {
         Ok(_) => code.deep_model() == C::CODE.deep_model(),
-        Err(MoneyRejection::CurrencyMismatch) => code.deep_model() != C::CODE.deep_model(),
-        Err(_) => false,
+        Err(_) => code.deep_model() != C::CODE.deep_model(),
     }))]
-    fn from_code(code: CurrencyCode) -> Result<Self, MoneyRejection> {
+    fn from_code(code: CurrencyCode) -> Result<Self, CurrencyMismatch> {
         if code != C::CODE {
-            return Err(MoneyRejection::CurrencyMismatch);
+            return Err(CurrencyMismatch);
         }
         Ok(C::INSTANCE)
     }

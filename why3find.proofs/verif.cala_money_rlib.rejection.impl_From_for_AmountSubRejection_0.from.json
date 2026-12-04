@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_AmountSubRejection": { "prover": "alt-ergo", "time": 0.002 }
+    }
+  }
+}

@@ -7,7 +7,10 @@
 
 use core::cmp::Ordering;
 
-use crate::{MoneyRejection, raw, raw::Rounding};
+use crate::{
+    Inexact, MulRejection, Negative, Overflow, PrecisionTooFine, RescaleExactRejection,
+    RescaleRejection, SubRejection, raw, raw::Rounding,
+};
 
 #[cfg(creusot)]
 use crate::spec::*;
@@ -154,12 +157,11 @@ impl Decimal {
     /// `units / 10^exponent`. `PrecisionTooFine` exactly when `exponent > 38`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(s) => s.units_log() == units@ && s.exponent_log() == exponent@,
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(_) => false,
+        Err(_) => exponent@ > 38,
     }))]
-    pub fn new(units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
+    pub fn new(units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
         if exponent > raw::MAX_DIGITS {
-            Err(MoneyRejection::PrecisionTooFine)
+            Err(PrecisionTooFine)
         } else {
             Ok(Self { units, exponent })
         }
@@ -206,11 +208,9 @@ impl Decimal {
         Ok(r) => r.value38() == self.value38() + other.value38()
             && r.exponent_log() == self.max_exponent(other)
             && self.aligned_units(other) + other.aligned_units(self) <= u128::MAX@,
-        Err(MoneyRejection::Overflow) =>
-            self.aligned_units(other) + other.aligned_units(self) > u128::MAX@,
-        Err(_) => false,
+        Err(_) => self.aligned_units(other) + other.aligned_units(self) > u128::MAX@,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
         proof_assert!({
             self.lemma_aligned_value(other);
             other.lemma_aligned_value(self);
@@ -225,7 +225,7 @@ impl Decimal {
                 proof_assert!(
                     self.aligned_units(other) + other.aligned_units(self) > u128::MAX@
                 );
-                Err(MoneyRejection::Overflow)
+                Err(Overflow)
             }
             Some((a, b, exponent)) => match add_aligned(a, b, exponent) {
                 Some(sum) => {
@@ -245,7 +245,7 @@ impl Decimal {
                     );
                     Ok(sum)
                 }
-                None => Err(MoneyRejection::Overflow),
+                None => Err(Overflow),
             },
         }
     }
@@ -259,12 +259,11 @@ impl Decimal {
             && r.exponent_log() == self.max_exponent(other)
             && self.aligned_units(other) <= u128::MAX@
             && other.aligned_units(self) <= u128::MAX@,
-        Err(MoneyRejection::Negative) => other.value38() > self.value38(),
-        Err(MoneyRejection::Overflow) => other.value38() <= self.value38()
+        Err(SubRejection::Negative(_)) => other.value38() > self.value38(),
+        Err(SubRejection::Overflow(_)) => other.value38() <= self.value38()
             && self.aligned_units(other) > u128::MAX@,
-        Err(_) => false,
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, SubRejection> {
         proof_assert!({
             self.lemma_aligned_value(other);
             other.lemma_aligned_value(self);
@@ -292,7 +291,7 @@ impl Decimal {
                 None => {
                     proof_assert!(other.aligned_units(self) > self.aligned_units(other));
                     proof_assert!(other.value38() > self.value38());
-                    Err(MoneyRejection::Negative)
+                    Err(SubRejection::Negative(Negative))
                 }
                 Some(b) => match raw::checked_sub(self.units, b) {
                     Some(units) => {
@@ -311,7 +310,7 @@ impl Decimal {
                         proof_assert!(other.aligned_units(self) == b@);
                         proof_assert!(other.aligned_units(self) > self.aligned_units(other));
                         proof_assert!(other.value38() > self.value38());
-                        Err(MoneyRejection::Negative)
+                        Err(SubRejection::Negative(Negative))
                     }
                 },
             }
@@ -324,7 +323,7 @@ impl Decimal {
                     proof_assert!(other.aligned_units(self) == other.units_log());
                     proof_assert!(self.aligned_units(other) > other.aligned_units(self));
                     proof_assert!(self.value38() > other.value38());
-                    Err(MoneyRejection::Overflow)
+                    Err(SubRejection::Overflow(Overflow))
                 }
                 Some(a) => match raw::checked_sub(a, other.units) {
                     Some(units) => {
@@ -345,7 +344,7 @@ impl Decimal {
                         proof_assert!(other.aligned_units(self) == other.units_log());
                         proof_assert!(other.aligned_units(self) > self.aligned_units(other));
                         proof_assert!(other.value38() > self.value38());
-                        Err(MoneyRejection::Negative)
+                        Err(SubRejection::Negative(Negative))
                     }
                 },
             }
@@ -359,7 +358,7 @@ impl Decimal {
         Ok(r) => r.value38() * pow10_spec(38) == self.value38() * other.value38(),
         Err(_) => true,
     }))]
-    pub fn checked_mul(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_mul(self, other: Self) -> Result<Self, MulRejection> {
         let (a, ae) = raw::strip_zeros(self.units, self.exponent);
         let (b, be) = raw::strip_zeros(other.units, other.exponent);
         proof_assert!({
@@ -371,7 +370,7 @@ impl Decimal {
         // `ae, be <= 38`, so the sum fits in a `u8`.
         let exponent = ae + be;
         if exponent > raw::MAX_DIGITS {
-            return Err(MoneyRejection::PrecisionTooFine);
+            return Err(MulRejection::PrecisionTooFine(PrecisionTooFine));
         }
         proof_assert!({
             lemma_pow10_add(38 - exponent@, 38);
@@ -379,7 +378,7 @@ impl Decimal {
         });
         let (high, low) = raw::mul_wide(a, b);
         if high != 0 {
-            return Err(MoneyRejection::Overflow);
+            return Err(MulRejection::Overflow(Overflow));
         }
         proof_assert!(low@ == a@ * b@);
         proof_assert!(self.value38() == a@ * pow10_spec(38 - ae@));
@@ -430,22 +429,21 @@ impl Decimal {
             && (exponent@ >= self.exponent_log() ==> r.value38() == self.value38())
             && (exponent@ < self.exponent_log() ==> r.units_log() == round_div(
                 self.units_log(), pow10_spec(self.exponent_log() - exponent@), rounding)),
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(MoneyRejection::Overflow) => exponent@ <= 38 && (
+        Err(RescaleRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(RescaleRejection::Overflow(_)) => exponent@ <= 38 && (
             (exponent@ >= self.exponent_log() && self.units_log()
                 * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@)
             || (exponent@ < self.exponent_log() && round_div(
                 self.units_log(), pow10_spec(self.exponent_log() - exponent@), rounding)
                 > u128::MAX@)),
-        Err(_) => false,
     }))]
-    pub fn rescale(self, exponent: u8, rounding: Rounding) -> Result<Self, MoneyRejection> {
+    pub fn rescale(self, exponent: u8, rounding: Rounding) -> Result<Self, RescaleRejection> {
         if exponent > raw::MAX_DIGITS {
-            return Err(MoneyRejection::PrecisionTooFine);
+            return Err(RescaleRejection::PrecisionTooFine(PrecisionTooFine));
         }
         if exponent >= self.exponent {
             match raw::widen(self.units, exponent - self.exponent) {
-                None => Err(MoneyRejection::Overflow),
+                None => Err(RescaleRejection::Overflow(Overflow)),
                 Some(units) => {
                     proof_assert!({
                         lemma_rescale_value(units@, exponent@, self.units_log(), self.exponent_log());
@@ -456,9 +454,9 @@ impl Decimal {
             }
         } else {
             match raw::pow10(self.exponent - exponent) {
-                None => Err(MoneyRejection::PrecisionTooFine),
+                None => Err(RescaleRejection::PrecisionTooFine(PrecisionTooFine)),
                 Some(divisor) => match raw::mul_div(self.units, 1, divisor, rounding) {
-                    None => Err(MoneyRejection::Overflow),
+                    None => Err(RescaleRejection::Overflow(Overflow)),
                     Some(units) => Ok(Self { units, exponent }),
                 },
             }
@@ -470,21 +468,20 @@ impl Decimal {
     /// units do not fit, `PrecisionTooFine` exactly when `exponent > 38`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.exponent_log() == exponent@ && r.value38() == self.value38(),
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(MoneyRejection::Overflow) => exponent@ <= 38
+        Err(RescaleExactRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(RescaleExactRejection::Overflow(_)) => exponent@ <= 38
             && exponent@ >= self.exponent_log()
             && self.units_log() * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@,
-        Err(MoneyRejection::Inexact) => exponent@ < self.exponent_log()
+        Err(RescaleExactRejection::Inexact(_)) => exponent@ < self.exponent_log()
             && self.units_log() % pow10_spec(self.exponent_log() - exponent@) != 0,
-        Err(_) => false,
     }))]
-    pub fn rescale_exact(self, exponent: u8) -> Result<Self, MoneyRejection> {
+    pub fn rescale_exact(self, exponent: u8) -> Result<Self, RescaleExactRejection> {
         if exponent > raw::MAX_DIGITS {
-            return Err(MoneyRejection::PrecisionTooFine);
+            return Err(RescaleExactRejection::PrecisionTooFine(PrecisionTooFine));
         }
         if exponent >= self.exponent {
             match raw::widen(self.units, exponent - self.exponent) {
-                None => Err(MoneyRejection::Overflow),
+                None => Err(RescaleExactRejection::Overflow(Overflow)),
                 Some(units) => {
                     proof_assert!({
                         lemma_rescale_value(units@, exponent@, self.units_log(), self.exponent_log());
@@ -495,7 +492,7 @@ impl Decimal {
             }
         } else {
             match raw::narrow_exact(self.units, self.exponent - exponent) {
-                None => Err(MoneyRejection::Inexact),
+                None => Err(RescaleExactRejection::Inexact(Inexact)),
                 Some(units) => {
                     proof_assert!({
                         lemma_pow10_pos(self.exponent_log() - exponent@);
@@ -677,10 +674,9 @@ impl SignedDecimal {
         Ok(s) => s.magnitude_log().units_log() == units@
             && s.exponent_log() == exponent@
             && s.negative_log() == (negative && units@ != 0),
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(_) => false,
+        Err(_) => exponent@ > 38,
     }))]
-    pub fn new(negative: bool, units: u128, exponent: u8) -> Result<Self, MoneyRejection> {
+    pub fn new(negative: bool, units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
         match Decimal::new(units, exponent) {
             Ok(magnitude) => Ok(Self::from_parts(negative, magnitude)),
             Err(e) => Err(e),
@@ -773,12 +769,11 @@ impl SignedDecimal {
             && !SignedDecimal::add_overflows(
                 self.negative_log(), self.magnitude_log(),
                 other.negative_log(), other.magnitude_log()),
-        Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
+        Err(_) => SignedDecimal::add_overflows(
             self.negative_log(), self.magnitude_log(),
             other.negative_log(), other.magnitude_log()),
-        Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
         proof_assert!({
             self.magnitude.lemma_aligned_value(other.magnitude);
             other.magnitude.lemma_aligned_value(self.magnitude);
@@ -799,14 +794,16 @@ impl SignedDecimal {
                 Err(e) => Err(e),
             }
         } else if self.magnitude >= other.magnitude {
+            // The larger magnitude is subtracted from, so `Negative` cannot
+            // be returned: the contract below is proved for that arm too.
             match self.magnitude.checked_sub(other.magnitude) {
                 Ok(magnitude) => Ok(Self::from_parts(self.negative, magnitude)),
-                Err(e) => Err(e),
+                Err(_) => Err(Overflow),
             }
         } else {
             match other.magnitude.checked_sub(self.magnitude) {
                 Ok(magnitude) => Ok(Self::from_parts(other.negative, magnitude)),
-                Err(e) => Err(e),
+                Err(_) => Err(Overflow),
             }
         }
     }
@@ -820,13 +817,12 @@ impl SignedDecimal {
                 self.negative_log(), self.magnitude_log(),
                 !other.negative_log() && other.magnitude_log().units_log() != 0,
                 other.magnitude_log()),
-        Err(MoneyRejection::Overflow) => SignedDecimal::add_overflows(
+        Err(_) => SignedDecimal::add_overflows(
             self.negative_log(), self.magnitude_log(),
             !other.negative_log() && other.magnitude_log().units_log() != 0,
             other.magnitude_log()),
-        Err(_) => false,
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, Overflow> {
         self.checked_add(other.neg())
     }
 
@@ -835,7 +831,7 @@ impl SignedDecimal {
         Ok(r) => r.value38() * pow10_spec(38) == self.value38() * other.value38(),
         Err(_) => true,
     }))]
-    pub fn checked_mul(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_mul(self, other: Self) -> Result<Self, MulRejection> {
         match self.magnitude.checked_mul(other.magnitude) {
             Ok(magnitude) => Ok(Self::from_parts(self.negative != other.negative, magnitude)),
             Err(e) => Err(e),
@@ -864,17 +860,16 @@ impl SignedDecimal {
                     rounding)
                 && r.negative_log()
                     == (self.negative_log() && r.magnitude_log().units_log() != 0)),
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(MoneyRejection::Overflow) => exponent@ <= 38 && (
+        Err(RescaleRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(RescaleRejection::Overflow(_)) => exponent@ <= 38 && (
             (exponent@ >= self.exponent_log() && self.magnitude_log().units_log()
                 * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@)
             || (exponent@ < self.exponent_log() && round_div(
                 self.magnitude_log().units_log(),
                 pow10_spec(self.exponent_log() - exponent@),
                 rounding) > u128::MAX@)),
-        Err(_) => false,
     }))]
-    pub fn rescale(self, exponent: u8, rounding: Rounding) -> Result<Self, MoneyRejection> {
+    pub fn rescale(self, exponent: u8, rounding: Rounding) -> Result<Self, RescaleRejection> {
         match self.magnitude.rescale(exponent, rounding) {
             Ok(magnitude) => Ok(Self::from_parts(self.negative, magnitude)),
             Err(e) => Err(e),
@@ -884,17 +879,16 @@ impl SignedDecimal {
     /// As [`Decimal::rescale_exact`] on the magnitude.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.exponent_log() == exponent@ && r.value38() == self.value38(),
-        Err(MoneyRejection::PrecisionTooFine) => exponent@ > 38,
-        Err(MoneyRejection::Overflow) => exponent@ <= 38
+        Err(RescaleExactRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(RescaleExactRejection::Overflow(_)) => exponent@ <= 38
             && exponent@ >= self.exponent_log()
             && self.magnitude_log().units_log()
                 * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@,
-        Err(MoneyRejection::Inexact) => exponent@ < self.exponent_log()
+        Err(RescaleExactRejection::Inexact(_)) => exponent@ < self.exponent_log()
             && self.magnitude_log().units_log()
                 % pow10_spec(self.exponent_log() - exponent@) != 0,
-        Err(_) => false,
     }))]
-    pub fn rescale_exact(self, exponent: u8) -> Result<Self, MoneyRejection> {
+    pub fn rescale_exact(self, exponent: u8) -> Result<Self, RescaleExactRejection> {
         match self.magnitude.rescale_exact(exponent) {
             Ok(magnitude) => Ok(Self::from_parts(self.negative, magnitude)),
             Err(e) => Err(e),
@@ -952,17 +946,16 @@ impl From<Decimal> for SignedDecimal {
 }
 
 impl TryFrom<SignedDecimal> for Decimal {
-    type Error = MoneyRejection;
+    type Error = Negative;
 
     /// `Negative` exactly when the value is below zero.
     #[cfg_attr(creusot, ensures(match result {
         Ok(s) => s.value38() == value.value38() && s == value.magnitude_log(),
-        Err(MoneyRejection::Negative) => value.value38() < 0,
-        Err(_) => false,
+        Err(_) => value.value38() < 0,
     }))]
     fn try_from(value: SignedDecimal) -> Result<Self, Self::Error> {
         if value.is_negative() {
-            Err(MoneyRejection::Negative)
+            Err(Negative)
         } else {
             Ok(value.magnitude)
         }
@@ -1085,6 +1078,8 @@ pub fn law_rescale_round_trip(a: Decimal, exponent: u8) -> bool {
     match a.rescale_exact(exponent) {
         Ok(w) => {
             // `w`'s units are `a`'s times `10^(exponent - a.exponent)`.
+            proof_assert!(w.exponent_log() == exponent@ && exponent@ <= 38);
+            proof_assert!(exponent@ >= a.exponent_log());
             proof_assert!({
                 lemma_pow10_add(exponent@ - a.exponent_log(), 38 - exponent@);
                 lemma_pow10_pos(38 - exponent@);
@@ -1124,7 +1119,23 @@ pub fn law_rescale_round_trip(a: Decimal, exponent: u8) -> bool {
                     proof_assert!(back.units_log() == a.units_log());
                     back.units == a.units && back.exponent == a.exponent
                 }
-                Err(_) => false,
+                // One arm per case, so each is refuted on its own.
+                Err(RescaleExactRejection::PrecisionTooFine(_)) => false,
+                Err(RescaleExactRejection::Overflow(_)) => {
+                    // Only when the exponents are equal, and then nothing is
+                    // widened.
+                    proof_assert!(exponent@ == a.exponent_log());
+                    proof_assert!(pow10_spec(0) == 1);
+                    false
+                }
+                Err(RescaleExactRejection::Inexact(_)) => {
+                    proof_assert!(
+                        (a.units_log() * pow10_spec(exponent@ - a.exponent_log()))
+                            % pow10_spec(exponent@ - a.exponent_log())
+                            == 0
+                    );
+                    false
+                }
             }
         }
         Err(_) => true,
@@ -1155,13 +1166,10 @@ mod tests {
     fn new_checks_precision() {
         assert_eq!(parts(s(15, 1)), (15, 1));
         assert_eq!(parts(s(1, 38)), (1, 38));
-        assert!(matches!(
-            Decimal::new(1, 39),
-            Err(MoneyRejection::PrecisionTooFine)
-        ));
+        assert!(matches!(Decimal::new(1, 39), Err(PrecisionTooFine)));
         assert!(matches!(
             SignedDecimal::new(true, 1, 39),
-            Err(MoneyRejection::PrecisionTooFine)
+            Err(PrecisionTooFine)
         ));
     }
 
@@ -1185,12 +1193,12 @@ mod tests {
         assert_eq!(parts(s(2, 0).checked_add(s(3, 0)).unwrap()), (5, 0));
         assert!(matches!(
             s(u128::MAX, 0).checked_add(s(1, 0)),
-            Err(MoneyRejection::Overflow)
+            Err(Overflow)
         ));
         // The coarser operand does not fit once widened.
         assert!(matches!(
             s(u128::MAX, 0).checked_add(s(0, 1)),
-            Err(MoneyRejection::Overflow)
+            Err(Overflow)
         ));
     }
 
@@ -1200,17 +1208,17 @@ mod tests {
         assert_eq!(parts(s(15, 1).checked_sub(s(15, 1)).unwrap()), (0, 1));
         assert!(matches!(
             s(1, 3).checked_sub(s(15, 1)),
-            Err(MoneyRejection::Negative)
+            Err(SubRejection::Negative(_))
         ));
         // `other` is coarser and does not fit once widened: it is larger.
         assert!(matches!(
             s(1, 38).checked_sub(s(u128::MAX, 0)),
-            Err(MoneyRejection::Negative)
+            Err(SubRejection::Negative(_))
         ));
         // `self` is coarser and larger, but does not fit at exponent 38.
         assert!(matches!(
             s(4, 0).checked_sub(s(1, 38)),
-            Err(MoneyRejection::Overflow)
+            Err(SubRejection::Overflow(_))
         ));
     }
 
@@ -1222,11 +1230,11 @@ mod tests {
         assert_eq!(parts(s(0, 5).checked_mul(s(7, 3)).unwrap()), (0, 3));
         assert!(matches!(
             s(1, 20).checked_mul(s(1, 19)),
-            Err(MoneyRejection::PrecisionTooFine)
+            Err(MulRejection::PrecisionTooFine(_))
         ));
         assert!(matches!(
             s(u128::MAX, 0).checked_mul(s(2, 0)),
-            Err(MoneyRejection::Overflow)
+            Err(MulRejection::Overflow(_))
         ));
         assert_eq!(
             parts(s(u128::MAX, 0).checked_mul(s(1, 0)).unwrap()),
@@ -1266,11 +1274,11 @@ mod tests {
         );
         assert!(matches!(
             s(u128::MAX, 0).rescale(1, Rounding::TowardZero),
-            Err(MoneyRejection::Overflow)
+            Err(RescaleRejection::Overflow(_))
         ));
         assert!(matches!(
             s(1, 0).rescale(39, Rounding::TowardZero),
-            Err(MoneyRejection::PrecisionTooFine)
+            Err(RescaleRejection::PrecisionTooFine(_))
         ));
         // Rounding is on the magnitude.
         assert_eq!(
@@ -1294,15 +1302,15 @@ mod tests {
         assert_eq!(parts(s(15, 1).rescale_exact(4).unwrap()), (15000, 4));
         assert!(matches!(
             s(1501, 3).rescale_exact(1),
-            Err(MoneyRejection::Inexact)
+            Err(RescaleExactRejection::Inexact(_))
         ));
         assert!(matches!(
             s(u128::MAX, 0).rescale_exact(1),
-            Err(MoneyRejection::Overflow)
+            Err(RescaleExactRejection::Overflow(_))
         ));
         assert!(matches!(
             s(1, 0).rescale_exact(39),
-            Err(MoneyRejection::PrecisionTooFine)
+            Err(RescaleExactRejection::PrecisionTooFine(_))
         ));
     }
 
@@ -1350,14 +1358,8 @@ mod tests {
         );
         let max = SignedDecimal::new(false, u128::MAX, 0).unwrap();
         let min = SignedDecimal::new(true, u128::MAX, 0).unwrap();
-        assert!(matches!(
-            max.checked_add(ss(1, 0)),
-            Err(MoneyRejection::Overflow)
-        ));
-        assert!(matches!(
-            min.checked_sub(ss(1, 0)),
-            Err(MoneyRejection::Overflow)
-        ));
+        assert!(matches!(max.checked_add(ss(1, 0)), Err(Overflow)));
+        assert!(matches!(min.checked_sub(ss(1, 0)), Err(Overflow)));
         assert_eq!(signed_parts(min.checked_add(max).unwrap()), (false, 0, 0));
     }
 
@@ -1385,10 +1387,7 @@ mod tests {
         assert_eq!(signed_parts(ss(-5, 1).abs()), (false, 5, 1));
         assert_eq!(parts(ss(-5, 1).magnitude()), (5, 1));
         assert_eq!(parts(Decimal::try_from(ss(5, 1)).unwrap()), (5, 1));
-        assert!(matches!(
-            Decimal::try_from(ss(-5, 1)),
-            Err(MoneyRejection::Negative)
-        ));
+        assert!(matches!(Decimal::try_from(ss(-5, 1)), Err(Negative)));
         assert_eq!(SignedDecimal::from(s(5, 1)), ss(5, 1));
         assert_eq!(parts(Decimal::from(7u64)), (7, 0));
         assert_eq!(parts(Decimal::from(7u32)), (7, 0));
