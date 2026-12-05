@@ -1,9 +1,13 @@
 # Verification of `cala-core`
 
 Everything in `cala-core` is proved by Creusot; nothing unproved belongs here.
+The graph module's proofs rest on nine assumed contracts of the standard
+library, and five of its functions are proved only not to panic; see "The
+membership graph".
 
 `cala-core` holds the rules that decide whether money is right: the
-double-entry check and the arithmetic of a balance. They carry contracts for
+double-entry check, the arithmetic of a balance, and the rules of the
+account-set membership graph. They carry contracts for
 the [Creusot](https://github.com/creusot-rs/creusot) verifier (v0.15.0) and are
 proved for **all inputs**, against the contracts of `cala-money`
 (`cala-money/VERIFICATION.md`), across the crate boundary. The conventions are
@@ -111,11 +115,13 @@ addition returned.
 
 ## Proved and assumed
 
-**No contract is assumed.** Every item that carries a contract is proved, and
-every `#[trusted]` item carries none. `tests/creusot_trust.rs` enforces this in
-the normal test suite.
+Every item of this crate that carries a contract is proved, and every
+`#[trusted]` item carries none. `tests/creusot_trust.rs` enforces this in the
+normal test suite. `cala-core` has no `#[trusted]` item.
 
-`cala-core` has no `#[trusted]` item.
+**Nine contracts of the standard library are assumed, not proved.** They are
+used only by the graph module and are listed under "The membership graph"
+below. The balance and double-entry proofs do not depend on them.
 
 Not part of the Creusot run (behind cargo features, which `cargo creusot` does
 not enable): the `serde`, `sqlx`, `strum` and `schemars` derives on
@@ -151,8 +157,105 @@ with `match`, so no proof depends on `PartialEq`.
 | `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
 | `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
 
-Totals: 77 certificate files for `cala-core` (1508 in `why3find.proofs/` with
-`cala-money`'s).
+Totals: 174 certificate files for `cala-core`, 97 of them for the graph
+module (1605 in `why3find.proofs/` with `cala-money`'s).
+
+## The membership graph
+
+`graph/` holds the rules of the account-set membership graph, generic over
+the identifier type; there is no mapping from identifiers to indices. The
+edges are a sequence, `existing` followed by `proposed`, and a path is a
+non-empty sequence of edge indices, so an edge listed twice gives two paths.
+The definitions are in `graph/spec.rs`.
+
+### `check_set_memberships`
+
+Each result is returned exactly in its case. The cases exclude one another,
+so the table reads both ways.
+
+| Result | Proved to hold |
+|---|---|
+| `Ok(())` | no cycle; at most one path between any two sets; no account in a set in two ways; no path longer than `max_depth` |
+| `Cycle { proposed: i }` | the graph has a cycle; `proposed[i]` is a self-loop or its member reaches its container; no earlier proposed edge is |
+| `StoredCycle` | the graph has a cycle; no proposed edge is a self-loop or has its member reach its container |
+| `DuplicatePath` | no cycle; two paths join the same sets, or an account is in a set in two ways |
+| `DepthExceeded { proposed: i, depth }` | no cycle, no duplicate; `depth` is the longest path with the proposed edges up to and including `i`, and exceeds `max_depth`; with the proposed edges before `i` no path is longer than `max_depth` |
+| `StoredDepthExceeded { depth }` | no cycle, no duplicate; `depth` is the longest path of the existing edges alone, and exceeds `max_depth` |
+
+The contract holds when `existing.len() + proposed.len() <= usize::MAX`.
+Slices of identifiers that take memory cannot be longer. For zero-sized
+identifiers the function returns `StoredCycle` without checking; that case is
+outside the contract.
+
+`DepthExceeded` reports the depth at the named edge, as the ledger did before,
+not the depth of the whole batch.
+
+How it is proved:
+
+- **Kahn's traversal.** The count kept for a node is exactly the number of
+  edges into it that were not followed yet. A node is reached when its count is
+  zero, so its depth is final then and every edge leads to a greater depth:
+  the depths are a rank, and a ranked graph has no cycle. When the traversal
+  stops short, every node it did not reach has an edge from another such node;
+  following those back for more steps than there are edges repeats an edge,
+  which is a cycle. The traversal is therefore complete exactly when the graph
+  has no cycle, its order is topological, and its greatest depth is the length
+  of the longest path.
+- **Unique paths.** Edges are taken container by container in topological
+  order. The proof keeps, for every pair (a set above, a set), the path that
+  put it there, and shows that every path ending with a taken edge is the one
+  recorded. A set found twice above another has two paths; when every edge is
+  taken and none was, paths are unique.
+- **Cycle attribution.** The search from a member to its container is exact:
+  every node waiting to be visited has a path from the start, and when none is
+  left the visited nodes are closed under the edges.
+- **Depth attribution.** A graph with fewer proposed edges is no deeper, which
+  justifies the binary search.
+
+### The other graph functions
+
+`SetGraph::from_nodes`, `edges_connected_to`, `has_duplicate_account_paths`,
+`expand_ancestors` and `lock_pairs` are proved **not to panic or overflow**,
+for all inputs. They have no functional contract yet: what they return is
+tested (the unit tests here and the ledger's comparison with its previous
+implementation), not proved.
+
+### Assumed contracts of the standard library
+
+Creusot 0.15.0 gives `HashMap` and `HashSet` a logical view (a finite map or
+set over the keys' models) and specifies iteration, `contains` and `clone`,
+but not creation, lookup or insertion. `src/std_spec.rs` states those. Each
+says that the operation acts on the view as the finite-map or finite-set
+operation of the same name, as Creusot's own contracts do for `FMap` and
+`FSet`. They are at the same level of trust as Creusot's contracts for `Vec`.
+
+| Operation | Assumed |
+|---|---|
+| `HashMap::new` | the map is empty |
+| `HashMap::insert` | the view gains the key with the value; the result is the previous value |
+| `HashMap::get` | the result is the view's value for the key |
+| `HashMap::get_mut` | as `get`; writing through the reference updates that key only |
+| `HashMap::len` | the number of keys of the view |
+| `HashSet::new` | the set is empty |
+| `HashSet::insert` | the view gains the value; the result says whether it was absent |
+| `[T]::sort_unstable` | the result is a permutation of the input, in the order of the models |
+| `Vec::dedup` | no two neighbours are equal; the result is a subsequence of the input and holds a copy of each of its elements |
+
+Keys are compared through their models: an identifier's `==` and hash must
+agree with its `DeepModel`, which is Creusot's contract for `PartialEq`.
+`sort_unstable` and `dedup` are used only by `lock_pairs`.
+
+### Mutation checks
+
+Each was applied, the function proved again, the failure recorded, and the
+change reverted.
+
+| | Mutation | Failed goal |
+|---|---|---|
+| 1 | the cycle branch is never taken (`if false`) | `vc_check_set_memberships`: the duplicate-path pass requires a graph without a cycle |
+| 2 | the depth limit is off by one (`> max_depth + 1`) | `vc_check_set_memberships` (46/47): `Ok` no longer implies the depth bound |
+| 3 | a set found twice above another is not rejected | `vc_append_new` (36/38) |
+| 4 | `Cycle` names proposed edge 0 instead of the one found | `vc_check_set_memberships` (46/47) |
 
 ## Mutation checks
 
@@ -200,5 +303,12 @@ for the prover configuration, the why3find cache and how to see open goals.
 
 - The proofs rest on Creusot, Why3 and the SMT solvers, on Creusot's
   specifications of the standard library, and on `cala-money`'s contracts.
+- The graph proofs also rest on the nine assumed contracts above.
+- The graph functions other than `check_set_memberships` are proved not to
+  panic; their results are tested, not proved.
+- Termination is not proved for the graph functions' searches.
+- The ledger's adapter (`cala-ledger/src/account_set/graph_validation.rs`,
+  `graph_cache.rs`) is not proved: it converts identifiers and maps the
+  results to the ledger's rejections and faults.
 - The keyed folds (`SnapshotFold`, `DeltaAccumulator`) and everything in
   `cala-ledger` are not proved; they call the proved per-balance step.
