@@ -7,7 +7,7 @@
 //! with it, and an accessor uses the invariant to prove its own addition or
 //! subtraction cannot fail.
 
-use cala_money::{MoneyRejection, SignedDecimal};
+use cala_money::{Overflow, SignedDecimal};
 
 #[cfg(creusot)]
 use crate::spec::*;
@@ -21,11 +21,9 @@ use creusot_std::macros::*;
     Ok(r) => r.value38() == a.value38() + b.value38()
         && r.exponent_log() == max_int(a.exponent_log(), b.exponent_log())
         && step_ok(a.value38(), a.exponent_log(), b.value38(), b.exponent_log()),
-    Err(MoneyRejection::Overflow) =>
-        !step_ok(a.value38(), a.exponent_log(), b.value38(), b.exponent_log()),
-    Err(_) => false,
+    Err(_) => !step_ok(a.value38(), a.exponent_log(), b.value38(), b.exponent_log()),
 }))]
-pub(crate) fn fit_add(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecimal, MoneyRejection> {
+pub(crate) fn fit_add(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecimal, Overflow> {
     proof_assert!({
         a.lemma_invariant();
         b.lemma_invariant();
@@ -37,10 +35,7 @@ pub(crate) fn fit_add(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecima
         );
         true
     });
-    match a.checked_add(b) {
-        Ok(r) => Ok(r),
-        Err(_) => Err(MoneyRejection::Overflow),
-    }
+    a.checked_add(b)
 }
 
 /// `a - b`, `Ok` exactly when [`step_ok`](crate::spec::step_ok) holds for `a`
@@ -49,11 +44,9 @@ pub(crate) fn fit_add(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecima
     Ok(r) => r.value38() == a.value38() - b.value38()
         && r.exponent_log() == max_int(a.exponent_log(), b.exponent_log())
         && step_ok(a.value38(), a.exponent_log(), -b.value38(), b.exponent_log()),
-    Err(MoneyRejection::Overflow) =>
-        !step_ok(a.value38(), a.exponent_log(), -b.value38(), b.exponent_log()),
-    Err(_) => false,
+    Err(_) => !step_ok(a.value38(), a.exponent_log(), -b.value38(), b.exponent_log()),
 }))]
-pub(crate) fn fit_sub(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecimal, MoneyRejection> {
+pub(crate) fn fit_sub(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecimal, Overflow> {
     proof_assert!({
         a.lemma_invariant();
         b.lemma_invariant();
@@ -65,10 +58,7 @@ pub(crate) fn fit_sub(a: SignedDecimal, b: SignedDecimal) -> Result<SignedDecima
         );
         true
     });
-    match a.checked_sub(b) {
-        Ok(r) => Ok(r),
-        Err(_) => Err(MoneyRejection::Overflow),
-    }
+    a.checked_sub(b)
 }
 
 /// `a + b` for a sum known to fit. Total: the precondition says `checked_add`

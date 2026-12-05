@@ -232,7 +232,7 @@ impl Calculations {
                                     tx_index,
                                     entry,
                                 )
-                                .classify::<crate::error::BalanceFoldOutOfRange>()?,
+                                .narrow_rejected()?,
                             Ok(None) => {}
                             Err(error) => {
                                 stats.evaluation_errors = stats.evaluation_errors.saturating_add(1);

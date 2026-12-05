@@ -6,18 +6,19 @@
 //! affected rows in a single set-based statement (each table's
 //! `apply_deltas_in_op`).
 
-use cala_money::MoneyRejection;
+use cala_money::AmountRejection;
 use chrono::NaiveDate;
+use es_entity::errlanes::{Fail, Fatal, FatalKind};
 
 use std::{collections::HashMap, hash::Hash};
 
 use cala_types::{
-    balance::BalanceTotals,
+    balance::{BalanceTotals, EntryInAnotherCurrency},
     entry::EntryValues,
     primitives::{AccountId, Currency, EntryId, Layer},
 };
 
-use crate::balance::UNASSIGNED_ENTRY_ID;
+use crate::balance::{FoldFail, UNASSIGNED_ENTRY_ID};
 
 /// Position of an entry in the batch: transaction landing order, then the
 /// entry's sequence within its transaction. The greatest position is the
@@ -113,7 +114,7 @@ impl DeltaAccumulator<()> {
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    ) -> Result<(), FoldFail> {
         self.push_keyed((), account_id, effective, tx_index, entry)
     }
 }
@@ -131,7 +132,7 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
         effective: NaiveDate,
         tx_index: usize,
         entry: &EntryValues,
-    ) -> Result<(), MoneyRejection> {
+    ) -> Result<(), FoldFail> {
         let position = (tx_index, entry.sequence);
         let delta = self
             .deltas
@@ -148,18 +149,29 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
                 pending: LayerLast::new(),
                 encumbrance: LayerLast::new(),
             });
-        delta.totals = delta
+        delta.totals = match delta
             .totals
-            .try_apply(entry.layer, entry.direction, entry.amount())?;
+            .try_apply(entry.layer, entry.direction, entry.amount())
+        {
+            Ok(totals) => totals,
+            Err(AmountRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
+            // The delta is keyed by the entry's currency.
+            Err(AmountRejection::CurrencyMismatch(mismatch)) => {
+                return Err(EntryInAnotherCurrency::from(mismatch).into());
+            }
+        };
         match entry.layer {
             Layer::Settled => delta.settled.push(position, entry.id),
             Layer::Pending => delta.pending.push(position, entry.id),
             Layer::Encumbrance => delta.encumbrance.push(position, entry.id),
         }
-        delta.entries = delta
-            .entries
-            .checked_add(1)
-            .ok_or(MoneyRejection::Overflow)?;
+        // A batch holds far fewer entries than the counter can count.
+        let Some(entries) = delta.entries.checked_add(1) else {
+            return Err(Fatal::new(FatalKind::Invariant)
+                .with_context("the entry count of a balance delta cannot be incremented")
+                .into());
+        };
+        delta.entries = entries;
         if position >= delta.last_position {
             delta.last_position = position;
             delta.last_entry_id = entry.id;

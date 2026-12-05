@@ -105,7 +105,7 @@ pub enum PreparePostingRejection {
     AmountOutOfRange {
         posting: PostingRef,
         #[source]
-        source: cala_money::MoneyRejection,
+        source: cala_money::Overflow,
     },
     /// The template yields more entries than an entry sequence (`u32`) can
     /// number.
@@ -175,12 +175,9 @@ pub enum ApplyPostingRejection {
     AncestorAccountLocked(crate::balance::error::BalanceAccountLocked),
     /// A balance total, or a value derived from it, would not fit once the
     /// batch's entries are added.
-    #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE")]
+    #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE", from)]
     #[error("Posting amount out of range")]
-    AmountOutOfRange {
-        #[source]
-        source: cala_money::MoneyRejection,
-    },
+    AmountOutOfRange(#[source] cala_money::Overflow),
 }
 
 /// Batch preparation reuses single-posting preparation and adds cross-input checks.

@@ -223,14 +223,13 @@ impl VelocityBalances {
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
-                            .map_err(Self::fold_failure)?
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry).lift()?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
                     None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)
-                        .map_err(Self::fold_failure)?,
+                        .lift()?,
                 };
 
                 let Some(context) = contexts.get_mut(&entry.transaction_id) else {
@@ -253,19 +252,6 @@ impl VelocityBalances {
 /// posting or entry without one is an internal invariant failure.
 fn missing_context() -> Fatal {
     Fatal::new(FatalKind::Invariant).with_context("no evaluation context for a posting")
-}
-
-impl VelocityBalances {
-    fn fold_failure(
-        error: crate::balance::SnapshotFoldError,
-    ) -> Fail<EnforceVelocityRejection, lanes!(Fatal)> {
-        match error {
-            crate::balance::SnapshotFoldError::OutOfRange(source) => {
-                Fail::Rejected(EnforceVelocityRejection::from(source))
-            }
-            crate::balance::SnapshotFoldError::Fault(fatal) => fatal.into(),
-        }
-    }
 }
 
 #[cfg(test)]

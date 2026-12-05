@@ -31,7 +31,6 @@ use crate::effective::{
         MAX_EFFECTIVE_PERIODS_WORK,
     },
 };
-use cala_money::MoneyRejection;
 use repo::*;
 
 #[derive(Clone)]
@@ -101,7 +100,7 @@ impl EffectiveBalances {
             .await?
         {
             (start, Some(end), version_diff) => Ok(BalanceRange::try_new(start, end, version_diff)
-                .classify::<crate::error::CouldNotDeriveStoredBalance>()?),
+                .classify::<crate::error::CouldNotDiffStoredBalances>()?),
             _ => Err(BalanceNotFound(journal_id, account_id, currency).into()),
         }
     }
@@ -475,7 +474,7 @@ impl EffectiveBalances {
         effective: NaiveDate,
         mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         eligible: &HashSet<(AccountId, Currency)>,
-    ) -> Result<Vec<DateDelta>, MoneyRejection> {
+    ) -> Result<Vec<DateDelta>, crate::balance::FoldFail> {
         let mut deltas = DeltaAccumulator::new();
         // Entries arrive grouped by transaction in landing order; the first
         // appearance of a transaction id fixes its position in the batch.
@@ -556,7 +555,7 @@ impl EffectiveBalances {
                 for target in targets(&entry.account_id) {
                     deltas
                         .push(target, tx.effective, tx_index, entry)
-                        .classify::<crate::error::BalanceFoldOutOfRange>()?;
+                        .narrow_rejected()?;
                 }
             }
         }

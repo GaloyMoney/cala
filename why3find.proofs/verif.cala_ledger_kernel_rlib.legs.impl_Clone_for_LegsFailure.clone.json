@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_clone_LegsFailure": { "prover": "z3", "time": 0.009 } }
-  }
-}

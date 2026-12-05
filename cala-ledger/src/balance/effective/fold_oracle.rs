@@ -8,7 +8,7 @@
 //! `effective_balance` fuzz target drives. It must not be reachable from any
 //! other build.
 
-use cala_money::MoneyRejection;
+use cala_money::Overflow;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
@@ -83,7 +83,7 @@ impl Row {
         }
     }
 
-    fn snapshot(self) -> Result<BalanceSnapshot, MoneyRejection> {
+    fn snapshot(self) -> Result<BalanceSnapshot, Overflow> {
         let totals = BalanceTotals::try_new(
             self.currency,
             self.settled.dr_balance,
@@ -252,7 +252,7 @@ impl<'a> EffectiveBalanceData<'a> {
     pub fn re_calculate_snapshots(
         &mut self,
         rewritten_at: DateTime<Utc>,
-    ) -> Result<(), crate::balance::SnapshotFoldError> {
+    ) -> Result<(), crate::balance::FoldFail> {
         self.updates.sort();
         // Nothing to recompute when there are no updates and no prior
         // snapshot to carry forward.

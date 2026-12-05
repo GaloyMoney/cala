@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Inexact": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_ref_str": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_ref_str'0": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_ref_str'1": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_into_InexactCode": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_into_OverflowCode": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

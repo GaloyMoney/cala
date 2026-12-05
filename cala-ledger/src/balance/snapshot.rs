@@ -1,6 +1,6 @@
-use cala_money::MoneyRejection;
+use cala_money::Overflow;
 use chrono::{DateTime, Utc};
-use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault};
+use es_entity::errlanes::{lanes, Fail};
 
 use cala_types::{balance::BalanceSnapshot, entry::*};
 
@@ -11,52 +11,20 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) const UNASSIGNED_ENTRY_ID: uuid::Uuid = uuid::Uuid::nil();
 
+/// Why folding entries into snapshots failed. `Overflow` is rejected: a total
+/// does not fit. A posting passes it on as its own rejection; a fold over
+/// entries already accepted narrows it to a fault. The fatal lane carries the
+/// failures no input causes (see [`BalanceSnapshot::apply_entry`]).
+pub(crate) type FoldFail = Fail<Overflow, lanes!(Fatal)>;
+
 pub(crate) struct Snapshots;
-
-/// Folding entries into snapshots. A total that does not fit is
-/// `OutOfRange`, which the caller turns into its own rejection or fault; a
-/// version that cannot be incremented is a fatal fault, since only a stored
-/// snapshot cala could not have written can be at `u64::MAX`.
-///
-/// `MoneyRejection` implements the traits of the errlanes copy `cala-money`
-/// pins, so it cannot be the rejection of a `Fail` here.
-#[derive(Debug)]
-pub(crate) enum SnapshotFoldError {
-    OutOfRange(MoneyRejection),
-    Fault(Fatal),
-}
-
-impl From<MoneyRejection> for SnapshotFoldError {
-    fn from(source: MoneyRejection) -> Self {
-        Self::OutOfRange(source)
-    }
-}
-
-// @@ this does not follow errlanes convention
-impl From<Fatal> for SnapshotFoldError {
-    fn from(fatal: Fatal) -> Self {
-        Self::Fault(fatal)
-    }
-}
-
-impl SnapshotFoldError {
-    /// For a fold over already accepted entries and stored balances, where
-    /// nothing a caller sent can be corrected: both cases are faults.
-    pub(crate) fn into_fault(self) -> Fault<lanes!(Fatal)> {
-        match self {
-            Self::OutOfRange(source) => crate::error::BalanceFoldOutOfRange::from(source).into(),
-            Self::Fault(fatal) => fatal.into(),
-        }
-    }
-}
 
 impl Snapshots {
     pub(crate) fn new_snapshot(
         time: DateTime<Utc>,
         account_id: AccountId,
         entry: &EntryValues,
-        // @@ error should probably be errlanes::Fault<MoneyRejection, lanes!(Fatal)>,
-    ) -> Result<BalanceSnapshot, SnapshotFoldError> {
+    ) -> Result<BalanceSnapshot, FoldFail> {
         let entry_id = EntryId::from(UNASSIGNED_ENTRY_ID);
         let snapshot =
             BalanceSnapshot::zero(entry.journal_id, account_id, entry.currency, entry_id, time);
@@ -70,15 +38,8 @@ impl Snapshots {
         time: DateTime<Utc>,
         snapshot: BalanceSnapshot,
         entry: &EntryValues,
-    ) -> Result<BalanceSnapshot, SnapshotFoldError> {
-        // `apply_entry` advances the version. Checked here first, so that an
-        // exhausted version is the fatal fault it is, not an amount rejection.
-        if snapshot.version() == u64::MAX {
-            return Err(Fatal::new(FatalKind::CorruptState)
-                .with_context("balance version cannot be incremented")
-                .into());
-        }
-        Ok(snapshot.apply_entry(time, entry.id, entry.layer, entry.direction, entry.amount())?)
+    ) -> Result<BalanceSnapshot, FoldFail> {
+        snapshot.apply_entry(time, entry.id, entry.layer, entry.direction, entry.amount())
     }
 
     /// Build a chain of balance snapshots from a batch of entries.
@@ -96,7 +57,7 @@ impl Snapshots {
         current_balances: HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
         entries: &[EntryValues],
         account_set_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
-    ) -> Result<Vec<BalanceSnapshot>, SnapshotFoldError> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries.iter() {
             for set in account_set_mappings
@@ -129,7 +90,7 @@ impl Snapshots {
         entries: impl IntoIterator<Item = &'a EntryValues>,
         ec_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         ec_leaves: &HashSet<AccountId>,
-    ) -> Result<Vec<BalanceSnapshot>, SnapshotFoldError> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut fold = SnapshotFold::new(time, current_balances);
         for entry in entries {
             for set in ec_mappings
@@ -173,11 +134,7 @@ impl<'a> SnapshotFold<'a> {
 
     /// Fold one entry's delta into `account_id`, chaining onto any prior
     /// snapshot already written for that `(account, currency)` this batch.
-    fn apply(
-        &mut self,
-        account_id: AccountId,
-        entry: &'a EntryValues,
-    ) -> Result<(), SnapshotFoldError> {
+    fn apply(&mut self, account_id: AccountId, entry: &'a EntryValues) -> Result<(), FoldFail> {
         let base = if let Some(prev) = self.latest.remove(&(account_id, &entry.currency)) {
             // Already touched this batch: persist the intermediate, chain on.
             self.completed.push(prev.clone());

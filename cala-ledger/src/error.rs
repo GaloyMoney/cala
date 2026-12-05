@@ -27,14 +27,15 @@ pub(crate) struct CouldNotDecodeCurrency(#[source] cala_money::ParseMoneyRejecti
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(CorruptState), from)]
 #[error("could not derive a stored ledger balance")]
-pub(crate) struct CouldNotDeriveStoredBalance(#[source] cala_money::MoneyRejection);
+pub(crate) struct CouldNotDeriveStoredBalance(#[source] cala_money::Overflow);
 
-/// A fold over already accepted entries and stored balances produced a value
-/// that does not fit. Nothing a caller sent can be corrected here.
+/// The difference of two stored balances of one account does not fit, or they
+/// are in different currencies. Either way the database holds balances cala
+/// could not have written.
 #[derive(Debug, errlanes::Classify)]
-#[classify(fatal(Invariant), from)]
-#[error("a ledger balance fold does not fit")]
-pub(crate) struct BalanceFoldOutOfRange(#[source] cala_money::MoneyRejection);
+#[classify(fatal(CorruptState), from)]
+#[error("could not take the difference of two stored ledger balances")]
+pub(crate) struct CouldNotDiffStoredBalances(#[source] cala_money::AmountRejection);
 
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]

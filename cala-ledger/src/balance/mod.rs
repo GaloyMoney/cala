@@ -365,7 +365,7 @@ impl Balances {
                 &ec_mappings,
                 &ec_leaves,
             )
-            .map_err(SnapshotFoldError::into_fault)?;
+            .narrow_rejected()?;
             for snapshot in new_balances.iter() {
                 // Per pair the highest version lands last, so last-write-wins
                 // leaves the map at each pair's latest snapshot.

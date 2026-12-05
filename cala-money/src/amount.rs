@@ -9,7 +9,10 @@
 use core::cmp::Ordering;
 use core::marker::PhantomData;
 
-use crate::{Decimal, MoneyRejection, Rounding, SignedDecimal, StaticCurrency, raw};
+use crate::{
+    Decimal, DivisionByZero, Inexact, Negative, Overflow, RatioRejection, Rounding, SignedDecimal,
+    StaticCurrency, raw,
+};
 
 #[cfg(creusot)]
 use crate::spec::*;
@@ -196,26 +199,24 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     /// `self + other`. `Overflow` exactly when the sum does not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.units_log() == self.units_log() + other.units_log(),
-        Err(MoneyRejection::Overflow) => self.units_log() + other.units_log() > u128::MAX@,
-        Err(_) => false,
+        Err(_) => self.units_log() + other.units_log() > u128::MAX@,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
         match raw::checked_add(self.units, other.units) {
             Some(units) => Ok(Self::from_units(units)),
-            None => Err(MoneyRejection::Overflow),
+            None => Err(Overflow),
         }
     }
 
     /// `self - other`. `Negative` exactly when `other > self`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.units_log() == self.units_log() - other.units_log(),
-        Err(MoneyRejection::Negative) => other.units_log() > self.units_log(),
-        Err(_) => false,
+        Err(_) => other.units_log() > self.units_log(),
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, Negative> {
         match raw::checked_sub(self.units, other.units) {
             Some(units) => Ok(Self::from_units(units)),
-            None => Err(MoneyRejection::Negative),
+            None => Err(Negative),
         }
     }
 
@@ -224,23 +225,22 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => den@ != 0
             && r.units_log() == round_div(self.units_log() * num@, den@, rounding),
-        Err(MoneyRejection::DivisionByZero) => den@ == 0,
-        Err(MoneyRejection::Overflow) => den@ != 0
+        Err(RatioRejection::DivisionByZero(_)) => den@ == 0,
+        Err(RatioRejection::Overflow(_)) => den@ != 0
             && round_div(self.units_log() * num@, den@, rounding) > u128::MAX@,
-        Err(_) => false,
     }))]
     pub fn mul_ratio(
         self,
         num: u128,
         den: u128,
         rounding: Rounding,
-    ) -> Result<Self, MoneyRejection> {
+    ) -> Result<Self, RatioRejection> {
         if den == 0 {
-            return Err(MoneyRejection::DivisionByZero);
+            return Err(RatioRejection::DivisionByZero(DivisionByZero));
         }
         match raw::mul_div(self.units, num, den, rounding) {
             Some(units) => Ok(Self::from_units(units)),
-            None => Err(MoneyRejection::Overflow),
+            None => Err(RatioRejection::Overflow(Overflow)),
         }
     }
 }
@@ -292,7 +292,7 @@ impl<C: StaticCurrency, const SUB: u8> Ord for Amount<C, SUB> {
 pub trait WidenInto<T>: Sized {
     /// Multiplies the units by `10^(TO - FROM)`. `Overflow` when that does not
     /// fit.
-    fn widen_into(self) -> Result<T, MoneyRejection>;
+    fn widen_into(self) -> Result<T, Overflow>;
 }
 
 /// Explicit conversion from a finer precision to a coarser one.
@@ -303,7 +303,7 @@ pub trait NarrowInto<T>: Sized {
     /// The coarser amount, rounded as `rounding`.
     fn narrow_into(self, rounding: Rounding) -> T;
     /// The coarser amount. `Inexact` when digits would be lost.
-    fn narrow_exact(self) -> Result<T, MoneyRejection>;
+    fn narrow_exact(self) -> Result<T, Inexact>;
     /// The coarser amount, rounded toward zero, and the remainder in the finer
     /// precision: `coarse * 10^k + remainder == self`.
     fn split(self) -> (T, Self);
@@ -397,11 +397,10 @@ macro_rules! impl_widen {
             #[cfg_attr(creusot, ensures(match result {
                 Ok(t) => t.units_log() == self.units_log() * pow10_spec($to - $from)
                     && t.value38() == self.value38(),
-                Err(MoneyRejection::Overflow) =>
+                Err(_) =>
                     self.units_log() * pow10_spec($to - $from) > u128::MAX@,
-                Err(_) => false,
             }))]
-            fn widen_into(self) -> Result<Amount<C, $to>, MoneyRejection> {
+            fn widen_into(self) -> Result<Amount<C, $to>, Overflow> {
                 proof_assert!({
                     lemma_unit_exponents::<C, $from, $to>();
                     true
@@ -422,7 +421,7 @@ macro_rules! impl_widen {
                         proof_assert!(t.value38() == self.value38());
                         Ok(t)
                     }
-                    None => Err(MoneyRejection::Overflow),
+                    None => Err(Overflow),
                 }
             }
         }
@@ -431,11 +430,10 @@ macro_rules! impl_widen {
             #[cfg_attr(creusot, ensures(match result {
                 Ok(t) => t.signed_units_log() == self.signed_units_log() * pow10_spec($to - $from)
                     && t.value38() == self.value38(),
-                Err(MoneyRejection::Overflow) =>
+                Err(_) =>
                     self.magnitude_log() * pow10_spec($to - $from) > u128::MAX@,
-                Err(_) => false,
             }))]
-            fn widen_into(self) -> Result<SignedAmount<C, $to>, MoneyRejection> {
+            fn widen_into(self) -> Result<SignedAmount<C, $to>, Overflow> {
                 proof_assert!({
                     lemma_unit_exponents::<C, $from, $to>();
                     true
@@ -461,7 +459,7 @@ macro_rules! impl_widen {
                         proof_assert!(t.value38() == self.value38());
                         Ok(t)
                     }
-                    None => Err(MoneyRejection::Overflow),
+                    None => Err(Overflow),
                 }
             }
         }
@@ -484,11 +482,10 @@ macro_rules! impl_widen_and_narrow {
             #[cfg_attr(creusot, ensures(match result {
                 Ok(t) => t.units_log() * pow10_spec($fine - $coarse) == self.units_log()
                     && t.value38() == self.value38(),
-                Err(MoneyRejection::Inexact) =>
+                Err(_) =>
                     self.units_log() % pow10_spec($fine - $coarse) != 0,
-                Err(_) => false,
             }))]
-            fn narrow_exact(self) -> Result<Amount<C, $coarse>, MoneyRejection> {
+            fn narrow_exact(self) -> Result<Amount<C, $coarse>, Inexact> {
                 let (q, r) = split_units(self.units, $fine - $coarse);
                 proof_assert!({
                     lemma_unit_exponents::<C, $coarse, $fine>();
@@ -509,7 +506,7 @@ macro_rules! impl_widen_and_narrow {
                     proof_assert!(t.value38() == self.value38());
                     Ok(t)
                 } else {
-                    Err(MoneyRejection::Inexact)
+                    Err(Inexact)
                 }
             }
 
@@ -542,11 +539,10 @@ macro_rules! impl_widen_and_narrow {
                 Ok(t) => t.signed_units_log() * pow10_spec($fine - $coarse)
                         == self.signed_units_log()
                     && t.value38() == self.value38(),
-                Err(MoneyRejection::Inexact) =>
+                Err(_) =>
                     self.magnitude_log() % pow10_spec($fine - $coarse) != 0,
-                Err(_) => false,
             }))]
-            fn narrow_exact(self) -> Result<SignedAmount<C, $coarse>, MoneyRejection> {
+            fn narrow_exact(self) -> Result<SignedAmount<C, $coarse>, Inexact> {
                 let (q, r) = split_units(self.units, $fine - $coarse);
                 proof_assert!({
                     lemma_unit_exponents::<C, $coarse, $fine>();
@@ -569,7 +565,7 @@ macro_rules! impl_widen_and_narrow {
                     proof_assert!(t.value38() == self.value38());
                     Ok(t)
                 } else {
-                    Err(MoneyRejection::Inexact)
+                    Err(Inexact)
                 }
             }
 
@@ -761,16 +757,15 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
     /// not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.signed_units_log() == self.signed_units_log() + other.signed_units_log(),
-        Err(MoneyRejection::Overflow) =>
+        Err(_) =>
             self.signed_units_log() + other.signed_units_log() > u128::MAX@
             || self.signed_units_log() + other.signed_units_log() < -u128::MAX@,
-        Err(_) => false,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
         if self.negative == other.negative {
             match raw::checked_add(self.units, other.units) {
                 Some(units) => Ok(Self::from_parts(self.negative, units)),
-                None => Err(MoneyRejection::Overflow),
+                None => Err(Overflow),
             }
         } else if self.units >= other.units {
             // `abs_diff` is the difference of the magnitudes, in either order.
@@ -790,12 +785,11 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
     /// does not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.signed_units_log() == self.signed_units_log() - other.signed_units_log(),
-        Err(MoneyRejection::Overflow) =>
+        Err(_) =>
             self.signed_units_log() - other.signed_units_log() > u128::MAX@
             || self.signed_units_log() - other.signed_units_log() < -u128::MAX@,
-        Err(_) => false,
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, MoneyRejection> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, Overflow> {
         self.checked_add(other.neg())
     }
 }
@@ -808,17 +802,16 @@ impl<C: StaticCurrency, const SUB: u8> From<Amount<C, SUB>> for SignedAmount<C, 
 }
 
 impl<C: StaticCurrency, const SUB: u8> TryFrom<SignedAmount<C, SUB>> for Amount<C, SUB> {
-    type Error = MoneyRejection;
+    type Error = Negative;
 
     /// `Negative` exactly when the amount is below zero.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.units_log() == value.signed_units_log(),
-        Err(MoneyRejection::Negative) => value.signed_units_log() < 0,
-        Err(_) => false,
+        Err(_) => value.signed_units_log() < 0,
     }))]
     fn try_from(value: SignedAmount<C, SUB>) -> Result<Self, Self::Error> {
         if value.negative {
-            Err(MoneyRejection::Negative)
+            Err(Negative)
         } else {
             Ok(Self::from_units(value.units))
         }
@@ -955,10 +948,10 @@ mod tests {
         let b = Sats::from_units(7);
         assert_eq!(a.checked_add(b).unwrap(), Sats::from_units(12));
         assert_eq!(b.checked_sub(a).unwrap(), Sats::from_units(2));
-        assert!(matches!(a.checked_sub(b), Err(MoneyRejection::Negative)));
+        assert!(matches!(a.checked_sub(b), Err(Negative)));
         assert!(matches!(
             Sats::from_units(u128::MAX).checked_add(Sats::from_units(1)),
-            Err(MoneyRejection::Overflow)
+            Err(Overflow)
         ));
         assert_eq!(Sats::ZERO.units(), 0);
         assert!(Sats::zero().is_zero());
@@ -972,7 +965,7 @@ mod tests {
         let pico: PicoSats = Sats::from_units(3).widen_into().unwrap();
         assert_eq!(pico.units(), 3_000_000_000_000);
         let wide: Result<MilliSats, _> = Sats::from_units(u128::MAX).widen_into();
-        assert!(matches!(wide, Err(MoneyRejection::Overflow)));
+        assert!(matches!(wide, Err(Overflow)));
         let signed: SignedAmount<Btc, 3> = SignedAmount::<Btc>::new(true, 2).widen_into().unwrap();
         assert!(signed.is_negative());
         assert_eq!(signed.units(), 2000);
@@ -985,7 +978,7 @@ mod tests {
         assert_eq!(sats.units(), 2);
         assert_eq!(rest.units(), 500);
         let exact: Result<Sats, _> = m.narrow_exact();
-        assert!(matches!(exact, Err(MoneyRejection::Inexact)));
+        assert!(matches!(exact, Err(Inexact)));
         let exact: Sats = MilliSats::from_units(3000).narrow_exact().unwrap();
         assert_eq!(exact, Sats::from_units(3));
         let down: Sats = m.narrow_into(Rounding::TowardZero);
@@ -1014,7 +1007,7 @@ mod tests {
         assert!(!small.is_negative());
         assert!(small.is_zero());
         let exact: Result<SignedAmount<Btc>, _> = m.narrow_exact();
-        assert!(matches!(exact, Err(MoneyRejection::Inexact)));
+        assert!(matches!(exact, Err(Inexact)));
     }
 
     #[test]
@@ -1034,13 +1027,13 @@ mod tests {
         );
         assert!(matches!(
             a.mul_ratio(1, 0, Rounding::TowardZero),
-            Err(MoneyRejection::DivisionByZero)
+            Err(RatioRejection::DivisionByZero(_))
         ));
         let big = Amount::<Usd>::from_units(u128::MAX);
         assert_eq!(big.mul_ratio(3, 3, Rounding::TowardZero).unwrap(), big);
         assert!(matches!(
             big.mul_ratio(2, 1, Rounding::TowardZero),
-            Err(MoneyRejection::Overflow)
+            Err(RatioRejection::Overflow(_))
         ));
     }
 
@@ -1074,7 +1067,7 @@ mod tests {
         assert!(!a.checked_add(a.neg()).unwrap().is_negative());
         assert!(matches!(
             SignedAmount::<Usd>::new(true, u128::MAX).checked_sub(a),
-            Err(MoneyRejection::Overflow)
+            Err(Overflow)
         ));
         assert_eq!(
             SignedAmount::<Usd>::new(true, u128::MAX)
@@ -1089,7 +1082,7 @@ mod tests {
         assert!(!SignedAmount::<Usd>::new(true, 0).is_negative());
         assert_eq!(SignedAmount::from(Amount::<Usd>::from_units(3)).units(), 3);
         assert_eq!(Amount::try_from(a).unwrap(), Amount::from_units(5));
-        assert!(matches!(Amount::try_from(b), Err(MoneyRejection::Negative)));
+        assert!(matches!(Amount::try_from(b), Err(Negative)));
     }
 
     #[test]

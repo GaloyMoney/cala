@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_level_CurrencyMismatch": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

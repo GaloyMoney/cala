@@ -21,7 +21,7 @@ struct LayerTotals {
 // encumbrance and the available rollups) from a BalanceSnapshot. Snapshots
 // come from the DB and from API input, so arbitrary decimals must never panic:
 // totals whose derived values do not fit are rejected when the snapshot is
-// built (a `MoneyRejection`, or a decode error when deserialising), and every
+// built (an `Overflow` rejection, or a decode error when deserialising), and every
 // read of a built snapshot is total (README finding 5).
 fuzz_target!(|data: &[u8]| {
     // Three arbitrary layers, built into an account balance and read.

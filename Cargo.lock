@@ -400,6 +400,7 @@ version = "0.37.1-dev"
 dependencies = [
  "cala-money",
  "creusot-std",
+ "errlanes",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -412,7 +413,7 @@ name = "cala-money"
 version = "0.37.1-dev"
 dependencies = [
  "creusot-std",
- "errlanes 0.24.1-dev",
+ "errlanes",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -859,43 +860,22 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "217826a958e6ea429212ebfd10aefb34626fa842c63586fbd885423b02c49792"
+checksum = "f2045bc5d9a9aed025206d5c30dc2c57dadb6310fcb1c132717af3f9cb54a62e"
 dependencies = [
- "errlanes-derive 0.24.0",
+ "creusot-std",
+ "errlanes-derive",
  "serde_json",
  "sqlx",
  "tracing",
 ]
 
 [[package]]
-name = "errlanes"
-version = "0.24.1-dev"
-source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
-dependencies = [
- "creusot-std",
- "errlanes-derive 0.24.1-dev",
-]
-
-[[package]]
 name = "errlanes-derive"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "589029a070e2a52a9ccc1945f9520f643e05d6feb8d12af3e638af1f5041e6f9"
-dependencies = [
- "convert_case",
- "darling 0.24.1",
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "errlanes-derive"
-version = "0.24.1-dev"
-source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
+checksum = "a99e8c589cd47765423d82e49bf6660de0b81ecad7c0295524a1869261ac6ba4"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -907,13 +887,13 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdc4e26392c5663180d92468aea96ec8d1cfafcd71436d8fca1d646001d3e923"
+checksum = "696fecf1f86c37bd2f5645f40072c9e9c923c4af75bd304cdc8097be661d0b7b"
 dependencies = [
  "async-stream",
  "chrono",
- "errlanes 0.24.0",
+ "errlanes",
  "es-entity-macros",
  "futures-core",
  "futures-util",
@@ -934,9 +914,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0407aa583e33bb4a570cc69b9724fa7e8d26694d6d38d3c9e15bf820fa02c8b7"
+checksum = "642ad35dde661dc6817794d52b32625b1842373870c44515d405bca6a787d1d5"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1549,9 +1529,9 @@ dependencies = [
 
 [[package]]
 name = "job"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17f4ba6ccf1b61d745df7aca451e8fd33881f5d69568a30857684470aebcc6b6"
+checksum = "790fc37bfa3221872d9b19089d0ede9944d2c9a5eb4defede37d9efddf64048a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1711,9 +1691,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71928d0c404008356e322c0559fc6a8dbc6a61f37728f3f1d4eb7ae31da98256"
+checksum = "0cdd6416ff4c7ea4eb14cd6f4a5e4f75eb5b17834ecf7f4e89bbc61d078d6e0a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1733,9 +1713,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "340828596d2ddd8cb197a65b8674ce2768c907c654627557fd4978ee815df829"
+checksum = "93d1075701eb9f6c9d7c503556342ba0dece5a17206fb187d0656bfca60cf323"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",

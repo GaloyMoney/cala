@@ -1,10 +1,18 @@
-use cala_money::{AnySignedAmount, MoneyRejection};
+use cala_money::{AmountRejection, AnySignedAmount, CurrencyMismatch, Overflow};
 use chrono::{DateTime, NaiveDate, Utc};
+use es_entity::errlanes::{self, lanes, Fail, Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
 
 use super::primitives::*;
 
 pub use cala_ledger_kernel::{BalanceTotals, NetBalances};
+
+/// An entry was applied to a balance in another currency. Balances are kept
+/// per currency, so the caller chose the wrong balance.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(Invariant), from)]
+#[error("an entry was applied to a balance in another currency")]
+pub struct EntryInAnotherCurrency(#[source] CurrencyMismatch);
 
 /// The entry that last changed something, and when.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -193,8 +201,10 @@ impl BalanceSnapshot {
     /// `direction`, stamps that layer and the snapshot with `entry_id` at
     /// `time`, and advances the version by one.
     ///
-    /// `CurrencyMismatch` when `amount` is in another currency. `Overflow`
-    /// when the totals would not fit, or the version counter is exhausted.
+    /// Rejected with `Overflow` when the totals would not fit: the amount is
+    /// too large for this balance. Two failures are fatal, because no caller
+    /// input causes them: an `amount` in another currency, and a version
+    /// counter that cannot be incremented.
     pub fn apply_entry(
         self,
         time: DateTime<Utc>,
@@ -202,12 +212,19 @@ impl BalanceSnapshot {
         layer: Layer,
         direction: DebitOrCredit,
         amount: AnySignedAmount,
-    ) -> Result<Self, MoneyRejection> {
-        let totals = self.totals.try_apply(layer, direction, amount)?;
-        let version = self
-            .version
-            .checked_add(1)
-            .ok_or(MoneyRejection::Overflow)?;
+    ) -> Result<Self, Fail<Overflow, lanes!(Fatal)>> {
+        let totals = match self.totals.try_apply(layer, direction, amount) {
+            Ok(totals) => totals,
+            Err(AmountRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
+            Err(AmountRejection::CurrencyMismatch(mismatch)) => {
+                return Err(EntryInAnotherCurrency(mismatch).into());
+            }
+        };
+        let Some(version) = self.version.checked_add(1) else {
+            return Err(Fatal::new(FatalKind::CorruptState)
+                .with_context("balance version cannot be incremented")
+                .into());
+        };
         let stamp = Stamp::new(entry_id, time);
         let mut layers = self.layers;
         layers.set(layer, stamp);
@@ -308,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_entry_rejects_another_currency() {
+    fn applying_an_entry_in_another_currency_is_an_invariant_fault() {
         let other = AnySignedAmount::new(SignedDecimal::from(1), Currency::BTC);
         assert!(matches!(
             snapshot().apply_entry(
@@ -318,7 +335,7 @@ mod tests {
                 DebitOrCredit::Credit,
                 other
             ),
-            Err(MoneyRejection::CurrencyMismatch)
+            Err(Fail::Fatal(fatal)) if fatal.kind == FatalKind::Invariant
         ));
     }
 
