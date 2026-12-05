@@ -199,12 +199,12 @@ mod tests {
     use super::super::cumulative::{fold_cumulative, Checkpoint, Checkpoints};
     use super::*;
     use crate::balance::UNASSIGNED_ENTRY_ID;
+    use cala_money::SignedDecimal;
     use cala_types::{
         balance::{BalanceAmount, BalanceSnapshot},
         primitives::{AccountId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
     };
     use chrono::Utc;
-    use rust_decimal::Decimal;
     use std::collections::HashMap;
 
     /// The checkpoints fetched at `periods.dates()`, folded and projected
@@ -303,8 +303,8 @@ mod tests {
     fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
         let entry_id = EntryId::new();
         let amount = |cr: i64| BalanceAmount {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::from(cr),
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::from(cr),
             entry_id,
             modified_at: Utc::now(),
         };
@@ -357,7 +357,7 @@ mod tests {
                 )
             })
             .collect();
-        let d = Decimal::from;
+        let d = SignedDecimal::from;
         assert_eq!(
             rows,
             vec![
@@ -400,7 +400,7 @@ mod tests {
 
         let first = &series.periods[0].range;
         for balance in [&first.open, &first.period, &first.close] {
-            assert_eq!(balance.settled(), Decimal::ZERO);
+            assert_eq!(balance.settled(), SignedDecimal::ZERO);
             assert_eq!(balance.details.version, 0);
             assert_eq!(balance.details.entry_id, EntryId::from(UNASSIGNED_ENTRY_ID));
             assert_eq!(balance.details.modified_at.timestamp(), 0);
@@ -408,16 +408,16 @@ mod tests {
         }
 
         let second = &series.periods[1].range;
-        assert_eq!(second.open.settled(), Decimal::ZERO);
-        assert_eq!(second.period.settled(), Decimal::from(70));
+        assert_eq!(second.open.settled(), SignedDecimal::ZERO);
+        assert_eq!(second.period.settled(), SignedDecimal::from(70));
         assert_eq!(second.period.details.version, 3);
-        assert_eq!(second.close.settled(), Decimal::from(70));
+        assert_eq!(second.close.settled(), SignedDecimal::from(70));
 
         for trailing in &series.periods[2..] {
-            assert_eq!(trailing.range.open.settled(), Decimal::from(70));
-            assert_eq!(trailing.range.period.settled(), Decimal::ZERO);
+            assert_eq!(trailing.range.open.settled(), SignedDecimal::from(70));
+            assert_eq!(trailing.range.period.settled(), SignedDecimal::ZERO);
             assert_eq!(trailing.range.period.details.version, 0);
-            assert_eq!(trailing.range.close.settled(), Decimal::from(70));
+            assert_eq!(trailing.range.close.settled(), SignedDecimal::from(70));
         }
     }
 

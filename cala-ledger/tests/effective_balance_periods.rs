@@ -1,9 +1,8 @@
 mod helpers;
 
 use chrono::NaiveDate;
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -41,11 +40,20 @@ fn assert_balance_amounts_sum(
     first: &AccountBalance,
     second: &AccountBalance,
 ) {
-    assert_eq!(actual.settled(), first.settled() + second.settled());
-    assert_eq!(actual.pending(), first.pending() + second.pending());
+    assert_eq!(
+        actual.settled(),
+        first.settled().checked_add(second.settled()).unwrap()
+    );
+    assert_eq!(
+        actual.pending(),
+        first.pending().checked_add(second.pending()).unwrap()
+    );
     assert_eq!(
         actual.encumbrance(),
-        first.encumbrance() + second.encumbrance()
+        first
+            .encumbrance()
+            .checked_add(second.encumbrance())
+            .unwrap()
     );
 }
 
@@ -60,9 +68,9 @@ fn assert_balance_range_amounts_sum(
 }
 
 fn assert_zero(balance: &AccountBalance) {
-    assert_eq!(balance.settled(), Decimal::ZERO);
-    assert_eq!(balance.pending(), Decimal::ZERO);
-    assert_eq!(balance.encumbrance(), Decimal::ZERO);
+    assert_eq!(balance.settled(), dec("0"));
+    assert_eq!(balance.pending(), dec("0"));
+    assert_eq!(balance.encumbrance(), dec("0"));
 }
 
 fn assert_series_eq(actual: &EffectiveBalanceSeries, expected: &EffectiveBalanceSeries) {
@@ -234,9 +242,9 @@ async fn monthly_series_matches_range_and_cumulative_oracles() -> anyhow::Result
         .collect();
     assert_eq!(versions, vec![2, 1, 1]);
     let total = recipient.total_activity().unwrap();
-    assert_eq!(total.settled(), dec!(5160));
+    assert_eq!(total.settled(), dec("5160"));
     assert_eq!(total.details.version, 4);
-    assert_eq!(recipient.closing().unwrap().settled(), dec!(5160));
+    assert_eq!(recipient.closing().unwrap().settled(), dec("5160"));
     assert_zero(recipient.opening().unwrap());
     Ok(())
 }
@@ -257,11 +265,11 @@ async fn daily_series_has_zero_days_and_exact_entry_counts() -> anyhow::Result<(
         assert_eq!(day.start, date(2024, 2, feb));
         assert_eq!(day.end, day.start);
         let (activity, entries, close) = match feb {
-            1..=4 => (dec!(0), 0, dec!(0)),
-            5 => (dec!(1290), 1, dec!(1290)),
-            6..=19 => (dec!(0), 0, dec!(1290)),
-            20 => (dec!(2580), 2, dec!(3870)),
-            _ => (dec!(0), 0, dec!(3870)),
+            1..=4 => (dec("0"), 0, dec("0")),
+            5 => (dec("1290"), 1, dec("1290")),
+            6..=19 => (dec("0"), 0, dec("1290")),
+            20 => (dec("2580"), 2, dec("3870")),
+            _ => (dec("0"), 0, dec("3870")),
         };
         assert_eq!(day.range.period.settled(), activity, "Feb {feb}");
         assert_eq!(day.range.period.details.version, entries, "Feb {feb}");
@@ -295,7 +303,7 @@ async fn series_over_run_with_rows_only_before_gte() -> anyhow::Result<()> {
         assert_zero(&period.range.period);
         assert_eq!(period.range.period.details.version, 0);
     }
-    assert_eq!(january.settled(), dec!(2580));
+    assert_eq!(january.settled(), dec("2580"));
     Ok(())
 }
 
@@ -410,7 +418,7 @@ async fn in_op_sees_uncommitted_entries() -> anyhow::Result<()> {
         .await?;
     let series = &in_op[&id];
     assert_eq!(series.periods.len(), 1);
-    assert_eq!(series.periods[0].range.close.settled(), dec!(2580));
+    assert_eq!(series.periods[0].range.close.settled(), dec("2580"));
     assert_eq!(series.periods[0].range.period.details.version, 2);
 
     let outside = f
@@ -470,7 +478,7 @@ async fn ec_set_series_after_rollup() -> anyhow::Result<()> {
         ec_set.id(),
         Currency::BTC,
         last_day,
-        first.settled() + second.settled(),
+        first.settled().checked_add(second.settled())?,
     )
     .await?;
 
@@ -483,7 +491,7 @@ async fn ec_set_series_after_rollup() -> anyhow::Result<()> {
     for ((set, first), second) in set.periods.iter().zip(&first.periods).zip(&second.periods) {
         assert_balance_range_amounts_sum(&set.range, &first.range, &second.range);
     }
-    assert_eq!(set.closing().unwrap().settled(), dec!(5160));
+    assert_eq!(set.closing().unwrap().settled(), dec("5160"));
     Ok(())
 }
 

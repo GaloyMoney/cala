@@ -109,9 +109,10 @@ cargo fuzz run -s none cel_compile -- \
    `bytes_to_json_is_error_not_panic`).
 5. **`BalanceSnapshot` arithmetic overflow panic** (found, not fixed here —
    scope of [#804](https://github.com/GaloyMoney/cala/pull/804)).
-   `BalanceSnapshot::available` → `BalanceAmount::rollup` does unchecked `+`
-   on `Decimal`; `rust_decimal`'s `Add` panics with "Addition overflowed"
-   when layer balances sum past `Decimal::MAX` (~7.9e28). Reproduces from the
+   `BalanceSnapshot::available` → `BalanceAmount::rollup` panics with
+   "balance overflow" when layer balances sum past the 128-bit limit of
+   `cala_money::SignedDecimal` (previously `rust_decimal`'s `Add` panicked
+   past `Decimal::MAX`, ~7.9e28). Reproduces from the
    fuzzer in seconds. The fix is `checked_add` in `rollup`, which is what #804
    covers.
 6. **`EffectiveBalanceData` index-out-of-bounds panic** (found + fixed).

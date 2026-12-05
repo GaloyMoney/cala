@@ -8,8 +8,8 @@
 //! `effective_balance` fuzz target drives. It must not be reachable from any
 //! other build.
 
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use std::cmp::Ordering;
@@ -215,26 +215,22 @@ impl<'a> EffectiveBalanceData<'a> {
                     last_effective = *effective;
                     let diff = diff_snapshot.as_mut().expect("diff must be initialized");
                     values.modified_at = rewritten_at;
-                    if diff.encumbrance.cr_balance != Decimal::ZERO
-                        || diff.encumbrance.dr_balance != Decimal::ZERO
-                    {
-                        values.encumbrance.cr_balance += diff.encumbrance.cr_balance;
-                        values.encumbrance.dr_balance += diff.encumbrance.dr_balance;
-                        values.encumbrance.modified_at = rewritten_at;
-                    }
-                    if diff.pending.cr_balance != Decimal::ZERO
-                        || diff.pending.dr_balance != Decimal::ZERO
-                    {
-                        values.pending.cr_balance += diff.pending.cr_balance;
-                        values.pending.dr_balance += diff.pending.dr_balance;
-                        values.pending.modified_at = rewritten_at;
-                    }
-                    if diff.settled.cr_balance != Decimal::ZERO
-                        || diff.settled.dr_balance != Decimal::ZERO
-                    {
-                        values.settled.cr_balance += diff.settled.cr_balance;
-                        values.settled.dr_balance += diff.settled.dr_balance;
-                        values.settled.modified_at = rewritten_at;
+                    for (value, delta) in [
+                        (&mut values.encumbrance, &diff.encumbrance),
+                        (&mut values.pending, &diff.pending),
+                        (&mut values.settled, &diff.settled),
+                    ] {
+                        if !delta.cr_balance.is_zero() || !delta.dr_balance.is_zero() {
+                            value.cr_balance = value
+                                .cr_balance
+                                .checked_add(delta.cr_balance)
+                                .expect("balance overflow");
+                            value.dr_balance = value
+                                .dr_balance
+                                .checked_add(delta.dr_balance)
+                                .expect("balance overflow");
+                            value.modified_at = rewritten_at;
+                        }
                     }
                     if values.entry_id == values.encumbrance.entry_id {
                         diff.encumbrance.entry_id = values.entry_id;
@@ -281,20 +277,20 @@ impl<'a> EffectiveBalanceData<'a> {
             entry_id,
             currency: entry.currency,
             settled: BalanceAmount {
-                dr_balance: Decimal::ZERO,
-                cr_balance: Decimal::ZERO,
+                dr_balance: SignedDecimal::ZERO,
+                cr_balance: SignedDecimal::ZERO,
                 entry_id,
                 modified_at: time,
             },
             pending: BalanceAmount {
-                dr_balance: Decimal::ZERO,
-                cr_balance: Decimal::ZERO,
+                dr_balance: SignedDecimal::ZERO,
+                cr_balance: SignedDecimal::ZERO,
                 entry_id,
                 modified_at: time,
             },
             encumbrance: BalanceAmount {
-                dr_balance: Decimal::ZERO,
-                cr_balance: Decimal::ZERO,
+                dr_balance: SignedDecimal::ZERO,
+                cr_balance: SignedDecimal::ZERO,
                 entry_id,
                 modified_at: time,
             },
@@ -360,7 +356,6 @@ impl Ord for SnapshotOrEntry<'_> {
 #[cfg(test)]
 mod tests {
     use cala_types::primitives::*;
-    use rust_decimal_macros::dec;
 
     use super::*;
 
@@ -375,16 +370,16 @@ mod tests {
             sequence: 1,
             version: 1,
             layer: Layer::Settled,
-            units: Decimal::ONE,
+            units: SignedDecimal::from(1),
             direction: DebitOrCredit::Credit,
             description: None,
             metadata: None,
         }
     }
 
-    fn balance_amount(entry_id: EntryId, credit: Decimal) -> BalanceAmount {
+    fn balance_amount(entry_id: EntryId, credit: SignedDecimal) -> BalanceAmount {
         BalanceAmount {
-            dr_balance: Decimal::ZERO,
+            dr_balance: SignedDecimal::ZERO,
             cr_balance: credit,
             entry_id,
             modified_at: Utc::now(),
@@ -401,9 +396,9 @@ mod tests {
             created_at: Utc::now(),
             modified_at: Utc::now(),
             entry_id,
-            settled: balance_amount(entry_id, Decimal::ONE),
-            pending: balance_amount(EntryId::new(), Decimal::ZERO),
-            encumbrance: balance_amount(EntryId::new(), Decimal::ZERO),
+            settled: balance_amount(entry_id, SignedDecimal::from(1)),
+            pending: balance_amount(EntryId::new(), SignedDecimal::ZERO),
+            encumbrance: balance_amount(EntryId::new(), SignedDecimal::ZERO),
         }
     }
 
@@ -417,9 +412,9 @@ mod tests {
             created_at: Utc::now(),
             modified_at: Utc::now(),
             entry_id,
-            settled: balance_amount(EntryId::new(), Decimal::ONE),
-            pending: balance_amount(entry_id, Decimal::ONE),
-            encumbrance: balance_amount(EntryId::new(), Decimal::ZERO),
+            settled: balance_amount(EntryId::new(), SignedDecimal::from(1)),
+            pending: balance_amount(entry_id, SignedDecimal::from(1)),
+            encumbrance: balance_amount(EntryId::new(), SignedDecimal::ZERO),
         }
     }
 
@@ -442,7 +437,7 @@ mod tests {
         assert_eq!(update_effective, effective);
         assert_eq!(snapshot.entry_id, entry.id);
         assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled.cr_balance, Decimal::ONE);
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(1));
     }
 
     #[test]
@@ -506,7 +501,7 @@ mod tests {
         assert_eq!(update_effective, effective);
         assert_eq!(snapshot.entry_id, entry.id);
         assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled.cr_balance, dec!(2));
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(2));
     }
 
     #[test]
@@ -535,7 +530,7 @@ mod tests {
         assert_eq!(update_effective, effective);
         assert_eq!(snapshot.entry_id, entry.id);
         assert_eq!(snapshot.version, 2);
-        assert_eq!(snapshot.settled.cr_balance, dec!(2));
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(2));
     }
 
     #[test]
@@ -560,7 +555,7 @@ mod tests {
         assert_eq!(update_effective, effective);
         assert_eq!(snapshot.entry_id, entry.id);
         assert_eq!(snapshot.version, 1);
-        assert_eq!(snapshot.settled.cr_balance, dec!(1));
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(1));
 
         assert!(matches!(data.updates[1], SnapshotOrEntry::Snapshot { .. }));
 
@@ -568,7 +563,7 @@ mod tests {
         assert_eq!(update_effective, effective);
         assert_eq!(snapshot.entry_id, entry_two.id);
         assert_eq!(snapshot.version, 2);
-        assert_eq!(snapshot.settled.cr_balance, dec!(2));
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(2));
     }
 
     #[test]
@@ -603,9 +598,9 @@ mod tests {
         assert_eq!(snapshot.entry_id, future_balance.entry_id);
         assert_eq!(snapshot.version, 1);
 
-        assert_eq!(snapshot.settled.cr_balance, dec!(3));
+        assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(3));
         assert_eq!(snapshot.settled.entry_id, entry_two.id);
-        assert_eq!(snapshot.pending.cr_balance, dec!(1));
+        assert_eq!(snapshot.pending.cr_balance, SignedDecimal::from(1));
         assert_eq!(snapshot.entry_id, snapshot.pending.entry_id);
     }
 
@@ -660,7 +655,7 @@ mod tests {
         );
         assert_eq!(
             last.settled.cr_balance,
-            dec!(3),
+            SignedDecimal::from(3),
             "cumulative must chain off the last rewritten row's shifted \
              total (1 orig + 1 diff = 2), plus this entry's own delta (+1)"
         );

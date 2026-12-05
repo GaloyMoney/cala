@@ -88,7 +88,7 @@ pub async fn init_accounts(
 
 async fn create_velocity_control(
     cala: &CalaLedger,
-    limit: rust_decimal::Decimal,
+    limit: cala_ledger::money::SignedDecimal,
 ) -> anyhow::Result<(VelocityControlId, Params)> {
     let velocity = cala.velocities();
 
@@ -141,7 +141,7 @@ async fn create_velocity_control(
 pub async fn attach_velocity_to_account(
     cala: &CalaLedger,
     account_id: AccountId,
-    limit: impl Into<rust_decimal::Decimal>,
+    limit: impl Into<cala_ledger::money::SignedDecimal>,
 ) -> anyhow::Result<()> {
     let (control_id, control_params) = create_velocity_control(cala, limit.into()).await?;
 

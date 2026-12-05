@@ -17,11 +17,20 @@ fn assert_balance_amounts_sum(
     first: &AccountBalance,
     second: &AccountBalance,
 ) {
-    assert_eq!(actual.settled(), first.settled() + second.settled());
-    assert_eq!(actual.pending(), first.pending() + second.pending());
+    assert_eq!(
+        actual.settled(),
+        first.settled().checked_add(second.settled()).unwrap()
+    );
+    assert_eq!(
+        actual.pending(),
+        first.pending().checked_add(second.pending()).unwrap()
+    );
     assert_eq!(
         actual.encumbrance(),
-        first.encumbrance() + second.encumbrance()
+        first
+            .encumbrance()
+            .checked_add(second.encumbrance())
+            .unwrap()
     );
 }
 

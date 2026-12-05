@@ -346,7 +346,7 @@ impl Balances {
             return Ok(());
         }
         let (account_ids, currencies): (Vec<AccountId>, Vec<&str>) =
-            involved.into_iter().map(|(a, c)| (a, c.code())).unzip();
+            involved.iter().map(|(a, c)| (*a, c.code())).unzip();
 
         let mut current_balances = self
             .repo

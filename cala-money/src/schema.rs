@@ -1,6 +1,6 @@
 //! JSON schemas for the money types (feature `json-schema`), written by hand to
-//! match the serde forms in `serde_impls.rs`. They are inlined, as
-//! `rust_decimal`'s schema was.
+//! match the serde forms in `serde_impls.rs`. They are inlined, so event
+//! schemas show a decimal as a plain string schema.
 
 use std::borrow::Cow;
 

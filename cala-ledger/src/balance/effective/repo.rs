@@ -1,7 +1,7 @@
 use crate::error::CalaFault;
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, Fault};
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 use std::collections::HashMap;
 
@@ -960,15 +960,15 @@ impl EffectiveBalanceRepo {
 
         let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        let settled_dr: Vec<Decimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
-        let settled_cr: Vec<Decimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
+        let settled_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.dr_balance).collect();
+        let settled_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.settled.cr_balance).collect();
         let settled_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.settled.entry_id).collect();
-        let pending_dr: Vec<Decimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
-        let pending_cr: Vec<Decimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
+        let pending_dr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.dr_balance).collect();
+        let pending_cr: Vec<SignedDecimal> = deltas.iter().map(|d| d.pending.cr_balance).collect();
         let pending_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.pending.entry_id).collect();
-        let encumbrance_dr: Vec<Decimal> =
+        let encumbrance_dr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.dr_balance).collect();
-        let encumbrance_cr: Vec<Decimal> =
+        let encumbrance_cr: Vec<SignedDecimal> =
             deltas.iter().map(|d| d.encumbrance.cr_balance).collect();
         let encumbrance_entry_ids: Vec<EntryId> =
             deltas.iter().map(|d| d.encumbrance.entry_id).collect();
@@ -1062,12 +1062,12 @@ impl EffectiveBalanceRepo {
             &account_ids as &[AccountId],
             &currencies[..] as &[&str],
             &effectives[..],
-            &settled_dr[..],
-            &settled_cr[..],
-            &pending_dr[..],
-            &pending_cr[..],
-            &encumbrance_dr[..],
-            &encumbrance_cr[..],
+            &settled_dr[..] as &[SignedDecimal],
+            &settled_cr[..] as &[SignedDecimal],
+            &pending_dr[..] as &[SignedDecimal],
+            &pending_cr[..] as &[SignedDecimal],
+            &encumbrance_dr[..] as &[SignedDecimal],
+            &encumbrance_cr[..] as &[SignedDecimal],
             &n[..],
             &last_entry_ids as &[EntryId],
             &settled_entry_ids as &[EntryId],

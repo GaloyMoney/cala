@@ -2,8 +2,8 @@ use es_entity::errlanes::{lanes, Fail};
 mod repo;
 mod value;
 
+use cala_money::SignedDecimal;
 use es_entity::clock::ClockHandle;
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 
 use cala_types::velocity::{VelocityControlValues, VelocityLimitValues};
@@ -124,7 +124,7 @@ impl AccountControls {
             let mut limits = Vec::new();
             for limit in velocity.limit.balance {
                 let layer: Layer = limit.layer.try_evaluate(&ctx)?;
-                let amount: Decimal = limit.amount.try_evaluate(&ctx)?;
+                let amount: SignedDecimal = limit.amount.try_evaluate(&ctx)?;
                 let enforcement_direction: DebitOrCredit =
                     limit.enforcement_direction.try_evaluate(&ctx)?;
                 let start = limit.start.try_evaluate(&ctx)?;
@@ -221,7 +221,10 @@ mod tests {
         let mut with_default = limit.clone();
         with_default.params.as_mut().unwrap()[0].default = Some("'1.25'".parse().unwrap());
         let evaluated = evaluate(with_default.clone(), Params::new()).unwrap();
-        assert_eq!(evaluated[0].limit.balance[0].amount, Decimal::new(125, 2));
+        assert_eq!(
+            evaluated[0].limit.balance[0].amount,
+            SignedDecimal::try_new(false, 125, 2).unwrap()
+        );
         with_default.params.as_mut().unwrap()[0].default = Some("'invalid'".parse().unwrap());
         assert!(matches!(
             evaluate(with_default, Params::new()),
@@ -247,12 +250,12 @@ mod tests {
             .unwrap()
             .source()
             .unwrap()
-            .is::<rust_decimal::Error>());
+            .is::<cala_money::ParseMoneyRejection>());
 
         let mut params = Params::new();
-        params.insert("amount", Decimal::ONE);
+        params.insert("amount", SignedDecimal::from(1));
         let evaluated = evaluate(limit.clone(), params.clone()).unwrap();
-        assert_eq!(evaluated[0].limit.balance[0].amount, Decimal::ONE);
+        assert_eq!(evaluated[0].limit.balance[0].amount, SignedDecimal::from(1));
 
         for (expression, code) in [
             ("missing_amount", "CEL_UNKNOWN_IDENTIFIER"),

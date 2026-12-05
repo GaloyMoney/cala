@@ -18,8 +18,8 @@ mod helpers;
 
 use std::time::Duration;
 
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal_macros::dec;
 
 use cala_ledger::{
     account::{
@@ -491,7 +491,7 @@ async fn concurrent_structure_op_yields_single_path_and_single_fold() -> anyhow:
     cala.tx_templates()
         .create(helpers::simple_template_with_date_default(&tx_code))
         .await?;
-    let amount = dec!(42);
+    let amount = dec("42");
     for recipient in [account_a, account_b] {
         let mut params = Params::new();
         params.insert("journal_id", journal.id().to_string());

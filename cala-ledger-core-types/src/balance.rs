@@ -1,5 +1,5 @@
+use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::primitives::*;
@@ -30,8 +30,8 @@ impl BalanceSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BalanceAmount {
-    pub dr_balance: Decimal,
-    pub cr_balance: Decimal,
+    pub dr_balance: SignedDecimal,
+    pub cr_balance: SignedDecimal,
     pub entry_id: EntryId,
     pub modified_at: DateTime<Utc>,
 }
@@ -45,8 +45,14 @@ impl BalanceAmount {
         };
 
         Self {
-            dr_balance: self.dr_balance + other.dr_balance,
-            cr_balance: self.cr_balance + other.cr_balance,
+            dr_balance: self
+                .dr_balance
+                .checked_add(other.dr_balance)
+                .expect("balance overflow"),
+            cr_balance: self
+                .cr_balance
+                .checked_add(other.cr_balance)
+                .expect("balance overflow"),
             entry_id,
             modified_at,
         }

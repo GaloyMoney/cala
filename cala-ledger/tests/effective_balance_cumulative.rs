@@ -1,9 +1,8 @@
 mod helpers;
 
 use chrono::NaiveDate;
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -61,18 +60,27 @@ fn assert_balance_amounts_sum(
     first: &AccountBalance,
     second: &AccountBalance,
 ) {
-    assert_eq!(actual.settled(), first.settled() + second.settled());
-    assert_eq!(actual.pending(), first.pending() + second.pending());
+    assert_eq!(
+        actual.settled(),
+        first.settled().checked_add(second.settled()).unwrap()
+    );
+    assert_eq!(
+        actual.pending(),
+        first.pending().checked_add(second.pending()).unwrap()
+    );
     assert_eq!(
         actual.encumbrance(),
-        first.encumbrance() + second.encumbrance()
+        first
+            .encumbrance()
+            .checked_add(second.encumbrance())
+            .unwrap()
     );
 }
 
 fn assert_zero(balance: &AccountBalance) {
-    assert_eq!(balance.settled(), Decimal::ZERO);
-    assert_eq!(balance.pending(), Decimal::ZERO);
-    assert_eq!(balance.encumbrance(), Decimal::ZERO);
+    assert_eq!(balance.settled(), dec("0"));
+    assert_eq!(balance.pending(), dec("0"));
+    assert_eq!(balance.encumbrance(), dec("0"));
     assert_eq!(balance.details.version, 0);
 }
 
@@ -248,7 +256,7 @@ async fn unaligned_overlapping_ranges_match_find_all_in_range() -> anyhow::Resul
     let overall = recipient
         .range(date(2024, 1, 1), date(2024, 3, 31))
         .unwrap();
-    assert_eq!(overall.period.settled(), dec!(5160));
+    assert_eq!(overall.period.settled(), dec("5160"));
     assert_eq!(overall.period.details.version, 4);
     assert_zero(&overall.open);
     Ok(())
@@ -267,7 +275,7 @@ async fn zero_before_first_row_and_carry_after_last() -> anyhow::Result<()> {
     let before = cumulative.at(date(2024, 1, 31)).unwrap();
     assert_zero(before);
     let on = cumulative.at(date(2024, 2, 5)).unwrap();
-    assert_eq!(on.settled(), dec!(1290));
+    assert_eq!(on.settled(), dec("1290"));
     let after = cumulative.at(date(2024, 6, 30)).unwrap();
     assert_eq!(after.details, on.details);
 
@@ -275,14 +283,14 @@ async fn zero_before_first_row_and_carry_after_last() -> anyhow::Result<()> {
         .range(date(2024, 2, 1), date(2024, 2, 5))
         .unwrap();
     assert_zero(&first.open);
-    assert_eq!(first.period.settled(), dec!(1290));
+    assert_eq!(first.period.settled(), dec("1290"));
     assert_eq!(first.period.details.version, 1);
 
     let carried = cumulative
         .range(date(2024, 2, 6), date(2024, 6, 30))
         .unwrap();
     assert_eq!(carried.open.details, on.details);
-    assert_eq!(carried.period.settled(), Decimal::ZERO);
+    assert_eq!(carried.period.settled(), dec("0"));
     assert_eq!(carried.period.details.version, 0);
     assert_eq!(carried.close.details, on.details);
     Ok(())
@@ -402,7 +410,7 @@ async fn in_op_sees_uncommitted_entries() -> anyhow::Result<()> {
     let range = in_op[&id]
         .range(date(2025, 5, 1), date(2025, 5, 17))
         .unwrap();
-    assert_eq!(range.close.settled(), dec!(2580));
+    assert_eq!(range.close.settled(), dec("2580"));
     assert_eq!(range.period.details.version, 2);
 
     let outside = f
@@ -461,7 +469,7 @@ async fn ec_set_after_rollup() -> anyhow::Result<()> {
         ec_set.id(),
         Currency::BTC,
         last_day,
-        first.settled() + second.settled(),
+        first.settled().checked_add(second.settled())?,
     )
     .await?;
 
@@ -479,8 +487,8 @@ async fn ec_set_after_rollup() -> anyhow::Result<()> {
     assert_balance_amounts_sum(&set.open, &first.open, &second.open);
     assert_balance_amounts_sum(&set.period, &first.period, &second.period);
     assert_balance_amounts_sum(&set.close, &first.close, &second.close);
-    assert_eq!(set.period.settled(), dec!(3870));
-    assert_eq!(all[&set_id].at(last_day).unwrap().settled(), dec!(5160));
+    assert_eq!(set.period.settled(), dec("3870"));
+    assert_eq!(all[&set_id].at(last_day).unwrap().settled(), dec("5160"));
     Ok(())
 }
 

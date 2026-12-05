@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use cala_money::{MulRejection, Overflow, SignedDecimal};
 use cel::{
     extractors::{Arguments, This},
     objects::Value,
@@ -74,11 +75,14 @@ pub(crate) fn decimal(Arguments(args): Arguments) -> Result<Value> {
     }
 }
 
+// The function errors carry a fixed message per rejection, never the
+// operands. The `cel` crate's function error takes a message, not a source.
+
 pub(crate) fn decimal_add(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_add(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Add", "overflow"))?;
+        .map_err(|Overflow| ExecutionError::function_error("decimal.Add", "overflow"))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -86,15 +90,19 @@ pub(crate) fn decimal_sub(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_sub(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Sub", "overflow"))?;
+        .map_err(|Overflow| ExecutionError::function_error("decimal.Sub", "overflow"))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
 pub(crate) fn decimal_mul(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
-    let res = left
-        .checked_mul(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Mul", "overflow"))?;
+    let res = left.checked_mul(right).map_err(|rejection| {
+        let message = match rejection {
+            MulRejection::Overflow(_) => "overflow",
+            MulRejection::PrecisionTooFine(_) => "more than 38 decimal places",
+        };
+        ExecutionError::function_error("decimal.Mul", message)
+    })?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -109,7 +117,7 @@ pub(crate) fn decimal_cmp(Arguments(args): Arguments) -> Result<Value> {
     }))
 }
 
-fn decimal_binary_args(args: &[Value]) -> Result<(rust_decimal::Decimal, rust_decimal::Decimal)> {
+fn decimal_binary_args(args: &[Value]) -> Result<(SignedDecimal, SignedDecimal)> {
     match args {
         [left, right] => Ok((decimal_from_value(left)?, decimal_from_value(right)?)),
         values => Err(ExecutionError::invalid_argument_count(2, values.len())),
@@ -144,7 +152,7 @@ pub(crate) fn timestamp_format(This(this): This<Value>, format: Arc<String>) -> 
     }
 }
 
-fn decimal_from_value(value: &Value) -> Result<rust_decimal::Decimal> {
+fn decimal_from_value(value: &Value) -> Result<SignedDecimal> {
     match value {
         Value::Opaque(o) if o.runtime_type_name() == "cala.Decimal" => {
             let decimal = o.downcast_ref::<CelDecimal>().ok_or_else(|| {

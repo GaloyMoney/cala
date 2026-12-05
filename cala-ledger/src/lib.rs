@@ -13,8 +13,7 @@
 //! This is a toy example that brings all pieces together end-to-end.
 //! Not recommended for real use.
 //! ```rust
-//! use cala_ledger::{account::*, journal::*, tx_template::*, *};
-//! use rust_decimal::Decimal;
+//! use cala_ledger::{account::*, journal::*, money::SignedDecimal, tx_template::*, *};
 //! use uuid::uuid;
 //!
 //! async fn init_cala(journal_id: JournalId) -> anyhow::Result<CalaLedger, anyhow::Error> {
@@ -119,7 +118,7 @@
 //!     // Prepare the input parameters that the template requires
 //!     let mut params = Params::new();
 //!     params.insert("sender_account_id", sender_account_id);
-//!     params.insert("units", Decimal::ONE);
+//!     params.insert("units", SignedDecimal::from(1));
 //!     // Create the transaction via the template
 //!     cala.post_transaction(TransactionId::new(), "GENERAL_INCOME", params)
 //!         .await?;
@@ -129,7 +128,7 @@
 //!         .find(journal_id, sender_account_id, "BTC".parse()?)
 //!         .await?;
 //!
-//!     let expected_balance = Decimal::new(-1, 0); // Define the expected balance
+//!     let expected_balance = SignedDecimal::from(-1); // Define the expected balance
 //!     assert_eq!(account_balance.settled(), expected_balance);
 //!     Ok(())
 //! }
@@ -161,6 +160,8 @@ pub mod tx_template;
 pub mod velocity;
 
 pub mod error;
+/// The money types cala uses, re-exported so consumers use the same version.
+pub use cala_money as money;
 pub use error::CalaFault;
 pub use es_entity;
 pub use es_entity::errlanes;

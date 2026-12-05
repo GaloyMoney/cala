@@ -41,11 +41,10 @@ dependencies = [
 
 [[package]]
 name = "antlr4rust"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "093d520274bfff7278d776f7ea12981a0a0a6f96db90964658e0f38fc6e9a6a6"
+checksum = "003352ee03bab0eea34057cc541fa4362734220ca381343c7e9c35050c1fc942"
 dependencies = [
- "better_any",
  "bit-set",
  "byteorder",
  "lazy_static",
@@ -67,12 +66,6 @@ name = "archery"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
-
-[[package]]
-name = "arrayvec"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "async-lock"
@@ -146,25 +139,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "better_any"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4372b9543397a4b86050cc5e7ee36953edf4bac9518e8a774c2da694977fb6e4"
-
-[[package]]
 name = "bit-set"
-version = "0.8.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
+checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
 dependencies = [
  "bit-vec",
 ]
 
 [[package]]
 name = "bit-vec"
-version = "0.8.0"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
+checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
+dependencies = [
+ "borsh",
+ "serde",
+]
 
 [[package]]
 name = "bitflags"
@@ -301,13 +292,13 @@ checksum = "f5813789573ae815c8b4be58c4428e0e7ae05f0227678ba9de332ded585b9159"
 
 [[package]]
 name = "cala-cel-interpreter"
-version = "0.35.1-dev"
+version = "0.37.1-dev"
 dependencies = [
  "cached",
+ "cala-money",
  "cel",
  "chrono",
  "es-entity",
- "rust_decimal",
  "serde",
  "serde_json",
  "tracing",
@@ -316,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "cala-fuzz"
-version = "0.35.1-dev"
+version = "0.37.1-dev"
 dependencies = [
  "arbitrary",
  "cala-cel-interpreter",
@@ -324,7 +315,6 @@ dependencies = [
  "cala-ledger-core-types",
  "chrono",
  "libfuzzer-sys",
- "rust_decimal",
  "serde",
  "serde_json",
  "uuid",
@@ -332,19 +322,19 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger"
-version = "0.35.1-dev"
+version = "0.37.1-dev"
 dependencies = [
  "bon",
  "cached",
  "cala-cel-interpreter",
  "cala-ledger-core-types",
+ "cala-money",
  "chrono",
  "es-entity",
  "futures",
  "job",
  "obix",
  "regex",
- "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",
@@ -356,18 +346,27 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger-core-types"
-version = "0.35.1-dev"
+version = "0.37.1-dev"
 dependencies = [
  "cala-cel-interpreter",
+ "cala-money",
  "chrono",
  "es-entity",
- "rust_decimal",
- "rusty-money",
  "serde",
  "serde_json",
  "sqlx",
  "strum",
  "uuid",
+]
+
+[[package]]
+name = "cala-money"
+version = "0.37.1-dev"
+dependencies = [
+ "creusot-std",
+ "errlanes 0.24.1-dev",
+ "serde",
+ "sqlx",
 ]
 
 [[package]]
@@ -384,12 +383,14 @@ dependencies = [
 
 [[package]]
 name = "cel"
-version = "0.14.5"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ae7daebcd4d032c9a5288790c2facde6fab3f9a9ff8d5028765e8b48a36eeb2"
+checksum = "0d7008e7aec1c7ea461e0c670b9d2aaf8fc8049ab10de26647a2065c7c9c5446"
 dependencies = [
  "antlr4rust",
+ "base64 0.22.1",
  "chrono",
+ "chrono-tz",
  "lazy_static",
  "nom",
  "pastey",
@@ -431,6 +432,16 @@ dependencies = [
  "num-traits",
  "serde",
  "windows-link",
+]
+
+[[package]]
+name = "chrono-tz"
+version = "0.10.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
+dependencies = [
+ "chrono",
+ "phf",
 ]
 
 [[package]]
@@ -477,6 +488,28 @@ name = "crc-catalog"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
+name = "creusot-std"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
+dependencies = [
+ "creusot-std-proc",
+]
+
+[[package]]
+name = "creusot-std-proc"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
+dependencies = [
+ "pearlite-syn",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "uuid",
+]
 
 [[package]]
 name = "crossbeam-queue"
@@ -640,21 +673,43 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94421e21ce6bb82b0a920ce34bc65f1d757c82dfae223dfc39c2d2eae8ca42b0"
+checksum = "217826a958e6ea429212ebfd10aefb34626fa842c63586fbd885423b02c49792"
 dependencies = [
- "errlanes-derive",
+ "errlanes-derive 0.24.0",
  "serde_json",
  "sqlx",
  "tracing",
 ]
 
 [[package]]
+name = "errlanes"
+version = "0.24.1-dev"
+source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
+dependencies = [
+ "creusot-std",
+ "errlanes-derive 0.24.1-dev",
+]
+
+[[package]]
 name = "errlanes-derive"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3144bfa59aa030e6a5bb8faaf8390ec64a9c28c71cf13a218d2040be7813a032"
+checksum = "589029a070e2a52a9ccc1945f9520f643e05d6feb8d12af3e638af1f5041e6f9"
+dependencies = [
+ "convert_case",
+ "darling 0.24.1",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "errlanes-derive"
+version = "0.24.1-dev"
+source = "git+https://github.com/GaloyMoney/es-entity?rev=d3786856fadcffc7ac9a33efb8f85146d18da42f#d3786856fadcffc7ac9a33efb8f85146d18da42f"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -666,13 +721,13 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef4b5796d324b40ed91102c6d4984ddb9699810378f7584dd3b95437cff72fb6"
+checksum = "cdc4e26392c5663180d92468aea96ec8d1cfafcd71436d8fca1d646001d3e923"
 dependencies = [
  "async-stream",
  "chrono",
- "errlanes",
+ "errlanes 0.24.0",
  "es-entity-macros",
  "futures-core",
  "futures-util",
@@ -692,9 +747,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82e49a83413fc687ecb3c6130ab98cf2a6c2f34d29d1b2e9244155b27c851ac9"
+checksum = "0407aa583e33bb4a570cc69b9724fa7e8d26694d6d38d3c9e15bf820fa02c8b7"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1287,15 +1342,16 @@ dependencies = [
 
 [[package]]
 name = "job"
-version = "0.20.2"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9be798f59489d389744c93ed9c0e62f0acbf76f77c10054638abd3a96898faa5"
+checksum = "17f4ba6ccf1b61d745df7aca451e8fd33881f5d69568a30857684470aebcc6b6"
 dependencies = [
  "async-trait",
  "bon",
  "chrono",
  "es-entity",
  "futures",
+ "opentelemetry",
  "rand 0.10.4",
  "serde",
  "serde_json",
@@ -1467,9 +1523,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.20.0"
+version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "389cbd2b2f19044d4d9fc1a66b09489007c68dd7ee26f37313d4ab9c201c6081"
+checksum = "77541a881bf6139401fc709adb9da00c7589a2e8a3f478ee64462cdc06c4302a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1489,9 +1545,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.20.0"
+version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7046734d05bfea2a6bedc3082e1fd2411efe6ade3a106f287df8faf27432de05"
+checksum = "e56e64b1e977c30e38b5a2e489183d3c0b41cad40a4e3a7c4d311ba7ef0b7c3f"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -1613,10 +1669,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
+name = "pearlite-syn"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "phf"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
+dependencies = [
+ "phf_shared",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
+dependencies = [
+ "siphasher",
+]
 
 [[package]]
 name = "pin-project"
@@ -1750,22 +1835,11 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rand"
-version = "0.8.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
-dependencies = [
- "libc",
- "rand_chacha 0.3.1",
- "rand_core 0.6.4",
-]
-
-[[package]]
-name = "rand"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
 dependencies = [
- "rand_chacha 0.9.0",
+ "rand_chacha",
  "rand_core 0.9.5",
 ]
 
@@ -1782,31 +1856,12 @@ dependencies = [
 
 [[package]]
 name = "rand_chacha"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88"
-dependencies = [
- "ppv-lite86",
- "rand_core 0.6.4",
-]
-
-[[package]]
-name = "rand_chacha"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
 dependencies = [
  "ppv-lite86",
  "rand_core 0.9.5",
-]
-
-[[package]]
-name = "rand_core"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
-dependencies = [
- "getrandom 0.2.17",
 ]
 
 [[package]]
@@ -1915,23 +1970,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust_decimal"
-version = "1.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
-dependencies = [
- "arrayvec",
- "borsh",
- "bytes",
- "num-traits",
- "rand 0.8.8",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "rustls"
 version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1970,16 +2008,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rusty-money"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9826983e8a9a2f301a3810bb98618948ae7e7f2ba073eaaa16ab19104b33f2c"
-dependencies = [
- "arrayvec",
- "rust_decimal",
-]
 
 [[package]]
 name = "safe_arch"
@@ -2135,6 +2163,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "siphasher"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2214,7 +2248,6 @@ dependencies = [
  "log",
  "memchr",
  "percent-encoding",
- "rust_decimal",
  "rustls",
  "serde",
  "serde_json",
@@ -2287,7 +2320,6 @@ dependencies = [
  "generic-array",
  "log",
  "percent-encoding",
- "rust_decimal",
  "serde",
  "sha1",
  "sha2",
@@ -2322,7 +2354,6 @@ dependencies = [
  "md-5",
  "memchr",
  "rand 0.10.4",
- "rust_decimal",
  "serde",
  "serde_json",
  "sha2",
@@ -2789,7 +2820,6 @@ checksum = "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c"
 dependencies = [
  "cfg-if",
  "rustversion",
- "serde",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
 ]

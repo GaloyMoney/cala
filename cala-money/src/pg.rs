@@ -267,7 +267,7 @@ mod glue {
             if negative {
                 return Err(Box::new(crate::Negative));
             }
-            Ok(Decimal::new(units, exponent).map_err(|_| NumericError::ScaleTooLarge)?)
+            Ok(Decimal::try_new(units, exponent).map_err(|_| NumericError::ScaleTooLarge)?)
         }
     }
 
@@ -295,7 +295,7 @@ mod glue {
         /// 128 bits are errors.
         fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
             let (negative, units, exponent) = decode_value(value)?;
-            Ok(SignedDecimal::new(negative, units, exponent)
+            Ok(SignedDecimal::try_new(negative, units, exponent)
                 .map_err(|_| NumericError::ScaleTooLarge)?)
         }
     }

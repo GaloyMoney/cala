@@ -1,6 +1,6 @@
+use cala_money::{CurrencyCode, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use std::{collections::HashMap, sync::Arc};
@@ -12,8 +12,10 @@ pub struct CelResult<'a> {
     pub val: CelValue,
 }
 
+/// A CEL `decimal`. Equality is by value (`decimal('1.0') == decimal('1')`),
+/// as `SignedDecimal`'s is.
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub(crate) struct CelDecimal(pub Decimal);
+pub(crate) struct CelDecimal(pub SignedDecimal);
 
 impl Opaque for CelDecimal {
     fn runtime_type_name(&self) -> &str {
@@ -44,7 +46,7 @@ pub enum CelValue {
     Null,
 
     // Abstract
-    Decimal(Decimal),
+    Decimal(SignedDecimal),
     Date(NaiveDate),
     Timestamp(DateTime<Utc>),
     Uuid(Uuid),
@@ -236,9 +238,15 @@ impl From<i64> for CelValue {
     }
 }
 
-impl From<Decimal> for CelValue {
-    fn from(d: Decimal) -> Self {
+impl From<SignedDecimal> for CelValue {
+    fn from(d: SignedDecimal) -> Self {
         CelValue::Decimal(d)
+    }
+}
+
+impl From<CurrencyCode> for CelValue {
+    fn from(c: CurrencyCode) -> Self {
+        c.code().into()
     }
 }
 
@@ -395,7 +403,7 @@ impl TryFrom<&CelValue> for Arc<String> {
     }
 }
 
-impl<'a> TryFrom<&'a CelValue> for &'a Decimal {
+impl<'a> TryFrom<&'a CelValue> for &'a SignedDecimal {
     type Error = CelTypeMismatch;
 
     fn try_from(v: &'a CelValue) -> Result<Self, Self::Error> {
@@ -487,7 +495,7 @@ impl TryFrom<CelResult<'_>> for String {
     }
 }
 
-impl TryFrom<CelResult<'_>> for Decimal {
+impl TryFrom<CelResult<'_>> for SignedDecimal {
     type Error = CoreTypeCoercion;
 
     fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
@@ -498,6 +506,26 @@ impl TryFrom<CelResult<'_>> for Decimal {
                 CelType::from(&val),
                 CelType::Decimal,
             )),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for CurrencyCode {
+    type Error = CelConversionRejection;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) => v.as_ref().parse::<CurrencyCode>().map_err(|source| {
+                ExternalParseError {
+                    expression: format!("{expr:?}"),
+                    type_name: "currency",
+                    source: Box::new(source),
+                }
+                .into()
+            }),
+            v => {
+                Err(ExternalTypeCoercion(format!("{expr:?}"), CelType::from(&v), "Currency").into())
+            }
         }
     }
 }

@@ -1,8 +1,9 @@
 mod helpers;
 
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
+use cala_ledger::money::SignedDecimal;
 use cala_ledger::velocity::error::EnforceVelocityRejection;
 use cala_ledger::{
     account::NewAccount,
@@ -33,7 +34,7 @@ async fn init_test() -> anyhow::Result<(CalaLedger, JournalId, String)> {
 
 async fn control_and_limits(
     velocity: &Velocities,
-    limit: Decimal,
+    limit: SignedDecimal,
 ) -> anyhow::Result<(VelocityControlId, Params)> {
     let withdrawal_limit = NewVelocityLimit::builder()
         .id(VelocityLimitId::new())
@@ -147,7 +148,7 @@ async fn create_control_on_account() -> anyhow::Result<()> {
     let (cala, journal_id, tx_code) = init_test().await?;
     let velocity = cala.velocities();
 
-    let limit = Decimal::ONE_HUNDRED;
+    let limit = dec("100");
     let (control_id, control_params) = control_and_limits(velocity, limit).await?;
 
     let (sender, receiver) = helpers::test_accounts();
@@ -165,7 +166,7 @@ async fn create_control_on_account() -> anyhow::Result<()> {
     let _ = cala
         .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
         .await?;
-    tx_params.insert("amount", Decimal::ONE);
+    tx_params.insert("amount", dec("1"));
     let res = cala
         .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
         .await;
@@ -179,7 +180,7 @@ async fn create_control_on_account_set() -> anyhow::Result<()> {
     let (cala, journal_id, tx_code) = init_test().await?;
     let velocity = cala.velocities();
 
-    let limit = Decimal::ONE_HUNDRED;
+    let limit = dec("100");
     let (control_id, control_params) = control_and_limits(velocity, limit).await?;
 
     let (sender, receiver) = helpers::test_accounts();
@@ -207,7 +208,7 @@ async fn create_control_on_account_set() -> anyhow::Result<()> {
     let _ = cala
         .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
         .await?;
-    tx_params.insert("amount", Decimal::ONE);
+    tx_params.insert("amount", dec("1"));
     let res = cala
         .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
         .await;
@@ -266,7 +267,7 @@ async fn attach_control_to_accounts_in_op_issues_one_batched_insert() -> anyhow:
 
     let (cala, _journal_id, _tx_code) = init_test().await?;
     let velocity = cala.velocities();
-    let (control_id, control_params) = control_and_limits(velocity, Decimal::ONE_HUNDRED).await?;
+    let (control_id, control_params) = control_and_limits(velocity, dec("100")).await?;
 
     let mut account_ids = Vec::new();
     for _ in 0..4 {
@@ -316,7 +317,7 @@ async fn attach_control_to_accounts_in_op_matches_singular_calls() -> anyhow::Re
     let (cala, journal_id, tx_code) = init_test().await?;
     let velocity = cala.velocities();
 
-    let limit = Decimal::ONE_HUNDRED;
+    let limit = dec("100");
     let (control_id, control_params) = control_and_limits(velocity, limit).await?;
 
     let (new_recipient, _) = helpers::test_accounts();
@@ -344,7 +345,7 @@ async fn attach_control_to_accounts_in_op_matches_singular_calls() -> anyhow::Re
         let _ = cala
             .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
             .await?;
-        tx_params.insert("amount", Decimal::ONE);
+        tx_params.insert("amount", dec("1"));
         let res = cala
             .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
             .await;
@@ -365,7 +366,7 @@ async fn attach_control_to_accounts_in_op_rejects_duplicate_account_id_atomicall
 ) -> anyhow::Result<()> {
     let (cala, _journal_id, _tx_code) = init_test().await?;
     let velocity = cala.velocities();
-    let (control_id, control_params) = control_and_limits(velocity, Decimal::ONE_HUNDRED).await?;
+    let (control_id, control_params) = control_and_limits(velocity, dec("100")).await?;
 
     let (new_account, _) = helpers::test_accounts();
     let account = cala.accounts().create(new_account).await.unwrap();
@@ -398,7 +399,7 @@ async fn attach_control_to_accounts_in_op_rejects_duplicate_account_id_atomicall
 async fn attach_control_to_accounts_in_op_empty_slice_is_a_noop() -> anyhow::Result<()> {
     let (cala, _journal_id, _tx_code) = init_test().await?;
     let velocity = cala.velocities();
-    let (control_id, control_params) = control_and_limits(velocity, Decimal::ONE_HUNDRED).await?;
+    let (control_id, control_params) = control_and_limits(velocity, dec("100")).await?;
 
     let mut op = cala.begin_operation().await?;
     let control = velocity
@@ -471,7 +472,7 @@ mod limit_via_account_sets {
         let mut tx_params = Params::new();
         tx_params.insert("journal_id", journal_id.to_string());
         tx_params.insert("recipient", open_account.id());
-        tx_params.insert("amount", Decimal::ONE);
+        tx_params.insert("amount", dec("1"));
         tx_params.insert("sender", account.id());
         let account_res = cala
             .post_transaction(TransactionId::new(), &tx_code, tx_params.clone())
@@ -571,7 +572,7 @@ mod limit_via_account_sets {
         let mut tx_params = Params::new();
         tx_params.insert("journal_id", journal_id.to_string());
         tx_params.insert("recipient", open_account.id());
-        tx_params.insert("amount", Decimal::ONE);
+        tx_params.insert("amount", dec("1"));
 
         tx_params.insert("sender", account_1.id());
         let account_1_res = cala
@@ -661,7 +662,7 @@ mod limit_via_account_sets {
         let mut tx_params = Params::new();
         tx_params.insert("journal_id", journal_id.to_string());
         tx_params.insert("recipient", open_account.id());
-        tx_params.insert("amount", Decimal::ONE);
+        tx_params.insert("amount", dec("1"));
         tx_params.insert("sender", account.id());
 
         let account_res = cala
@@ -790,7 +791,7 @@ mod limit_via_account_sets {
         let mut tx_params = Params::new();
         tx_params.insert("journal_id", journal_id.to_string());
         tx_params.insert("recipient", open_account.id());
-        tx_params.insert("amount", Decimal::ONE);
+        tx_params.insert("amount", dec("1"));
 
         tx_params.insert("effective", effective_date(2025, 1, 1));
 
