@@ -1,14 +1,14 @@
 use cala_money::AmountRejection;
 use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault, ResultExt};
 
+use super::values::*;
 use crate::primitives::*;
-use cala_types::balance::*;
 
 /// The balance of an account: a [`BalanceSnapshot`] together with the
 /// account's normal side.
 ///
 /// [`AccountBalance::balances`] gives the balances seen from that side. They
-/// are computed by the kernel's proved code from the snapshot's totals, whose
+/// are computed by `cala-core`'s proved code from the snapshot's totals, whose
 /// invariant guarantees each fits, so none can fail.
 #[derive(Debug, Clone)]
 pub struct AccountBalance {

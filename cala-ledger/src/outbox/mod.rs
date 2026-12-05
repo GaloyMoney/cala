@@ -1,10 +1,7 @@
+mod payload;
 mod publisher;
 
-mod event {
-    pub use cala_types::outbox::*;
-}
-
-pub use event::*;
+pub use payload::*;
 pub use publisher::OutboxPublisher;
 
 #[derive(Debug, obix::MailboxTables)]

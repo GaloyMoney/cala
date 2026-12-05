@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{Rejection, ResultExt};
 use std::collections::{HashMap, HashSet};
 
-use cala_types::{
+use crate::{
     calculation::{BackfillStatus, CalculationScope, CalculationValues, Window},
     entry::EntryValues,
     transaction::TransactionValues,

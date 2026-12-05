@@ -37,7 +37,7 @@ async fn blocks_transactions() -> anyhow::Result<()> {
     let locked_account = cala.accounts().find(sender_account.id()).await?;
     assert_eq!(
         locked_account.values().status,
-        cala_types::primitives::Status::Locked
+        cala_ledger::primitives::Status::Locked
     );
 
     let tx_code = Alphanumeric.sample_string(&mut rand::rng(), 32);

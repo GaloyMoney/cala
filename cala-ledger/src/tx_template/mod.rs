@@ -3,10 +3,11 @@ use crate::posting::{PostingRef, PreparePostingRejection};
 use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod entity;
 mod repo;
+mod values;
 
 pub mod error;
 
-use cala_ledger_kernel::{check_balanced, Leg, LegsRejection};
+use cala_core::{check_balanced, Leg, LegsRejection};
 use cala_money::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
@@ -16,13 +17,13 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::outbox::*;
-pub use crate::param::*;
 use crate::{entry::NewEntry, primitives::*, transaction::NewTransaction};
 
 pub use entity::*;
 use error::*;
 pub use repo::tx_template_cursor::TxTemplateByCodeCursor;
 use repo::*;
+pub use values::*;
 
 /// A transaction evaluated down to the rows it will write.
 ///

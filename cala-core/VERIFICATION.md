@@ -1,0 +1,204 @@
+# Verification of `cala-core`
+
+Everything in `cala-core` is proved by Creusot; nothing unproved belongs here.
+
+`cala-core` holds the rules that decide whether money is right: the
+double-entry check and the arithmetic of a balance. They carry contracts for
+the [Creusot](https://github.com/creusot-rs/creusot) verifier (v0.15.0) and are
+proved for **all inputs**, against the contracts of `cala-money`
+(`cala-money/VERIFICATION.md`), across the crate boundary. The conventions are
+the same as `cala-money`'s.
+
+Nothing here affects a normal build. `cfg(creusot)` is set only by
+`cargo creusot`; without it every contract attribute disappears and
+`creusot-std` (LGPL-2.1-or-later) is not compiled or linked.
+
+## The specification model
+
+Every amount is a `SignedDecimal`, specified by `value38` (its value times
+`10^38`) and its exponent, as in `cala-money`.
+
+**Double entry** (`legs.rs`). `net38(legs, currency, layer)` is the sum, over
+the legs of that currency and layer, of `+units.value38()` for a credit and
+`-units.value38()` for a debit. Currencies and layers are compared by their
+deep models (the enum discriminants), which is what `==` on them means.
+
+**Totals and balances** (`totals.rs`). A *total* is a running sum of debits or
+of credits on one layer; a *balance* is one net value derived from totals.
+`BalanceTotals<C>` holds the six totals of one balance in one currency `C`, and
+`NetBalances<C>` is those totals seen from an account's normal side.
+
+`total(layer, direction)` is the stored total (`Debit` is `dr`, `Credit` is
+`cr`). From it: `net38(layer, direction)` (`cr - dr` for `Credit`, `dr - cr`
+for `Debit`), `available38` (the net of the layer plus the nets below it, in
+the order `net(E) + (net(P) + net(S))`), and `cumulative_dr38` /
+`cumulative_cr38` (the totals from `Settled` up).
+
+**Currency.** `C` is any `cala_money::Currency`: a static one
+(`BalanceTotals<Usd>`), or the default `AnyCurrency`, where the code is a
+stored value. The currency is stored once for all six totals, so they cannot
+differ. Every accessor returns a `SignedDecimalAmount<C>` in that currency.
+An operation that takes a second value (`try_apply`, `try_add`, `try_diff`)
+returns `CurrencyMismatch` exactly when the codes differ; with a static
+currency that cannot happen, and mixing two currencies does not compile. The
+arithmetic and the invariant do not depend on `C`, so each contract is proved
+once for every currency.
+
+**Representability** (`spec.rs`). `rep(v38, e)` holds when
+`|v38| <= u128::MAX * 10^(38 - e)`: the value fits in 128 bits of units at
+exponent `e`. `step_ok(a, ea, b, eb)` holds when `a`, `b` and `a + b` are all
+representable at the finer exponent `max(ea, eb)`. The lemma
+`lemma_add_overflows` proves that `step_ok` is **exactly** the negation of
+`cala-money`'s `SignedDecimal::add_overflows`, so `step_ok` holds exactly when
+`checked_add` (or `checked_sub` with `-b`) succeeds.
+
+**The invariant of `BalanceTotals`** (`balance_ok`, the listed computations;
+the fallback bound of the handoff was not needed). A `BalanceTotals` exists
+only if every computation an accessor performs fits, in the order the
+accessors perform it:
+
+1. for each layer, `cr - dr`;
+2. `net(Pending) + net(Settled)`, then `net(Encumbrance) +` that result;
+3. `dr(Settled) + dr(Pending)`, then `+ dr(Encumbrance)`; the same for `cr`.
+
+All of it is stated in logic from the six totals' `value38` and exponents: an
+intermediate result's value and exponent are known (the exact sum, at the finer
+exponent). The `Debit` direction of steps 1 and 2 negates both operands, and
+`rep` is symmetric under negation, so it fits exactly when the `Credit`
+direction does; only `Credit` is listed.
+
+### How a total accessor is proved
+
+`SignedDecimal::checked_add` and `checked_sub` state their overflow exactly:
+`Err(Overflow)` ⇒ `add_overflows`, and `Ok` ⇒ `!add_overflows`. `fit_add` /
+`fit_sub` (`fit.rs`) apply `lemma_add_overflows` to that contract, so their
+result is `Ok` exactly when `step_ok` holds; they perform no check of their
+own. `try_new` runs every computation of the invariant through them, so its
+`Err(Overflow)` is exactly the invariant failing; `try_apply`, `try_add` and
+`try_diff` build their result through `try_new`.
+
+The accessors call `total_add` / `total_sub`, private helpers whose
+precondition is `step_ok` (from the invariant). With `lemma_add_overflows`, the
+`Err` arm of their `checked_add` / `checked_sub` contradicts the callee's
+contract, which is what proves it dead. The accessors have no `requires`, no
+panic and no `#[trusted]`.
+
+`NetBalances<C>` adds no arithmetic. It pairs the totals with a normal side and
+its accessors return the same proved values with the direction filled in, so a
+caller that wants an account's balances never names a direction or handles an
+error.
+
+Outside `cala-money`'s `decimal.rs`, the logic accessors of `SignedDecimal`
+(`negative_log`, `magnitude_log`) are opaque, so the type invariant
+(`exponent <= 38`) cannot be read from the fields. `cala-money` provides
+`SignedDecimal::lemma_invariant` for this, and `cala-core` calls it.
+
+### Rejection types
+
+Each function returns only the rejections it can produce (the types are
+`cala-money`'s, see its `VERIFICATION.md`):
+
+| Returns | Functions |
+|---|---|
+| `Overflow` | `BalanceTotals::try_new` |
+| `CurrencyMismatch` | `try_into_static` |
+| `AmountRejection` (CurrencyMismatch, Overflow) | `try_apply`, `try_add`, `try_diff` |
+| `LegsRejection` (Unbalanced, Overflow) | `check_balanced` |
+
+`LegsRejection` is defined in `error.rs` with the errlanes derive
+(`#[rejection(creusot)]`). Its `Overflow` case holds the `Overflow` the failed
+addition returned.
+
+## Proved and assumed
+
+**No contract is assumed.** Every item that carries a contract is proved, and
+every `#[trusted]` item carries none. `tests/creusot_trust.rs` enforces this in
+the normal test suite.
+
+`cala-core` has no `#[trusted]` item.
+
+Not part of the Creusot run (behind cargo features, which `cargo creusot` does
+not enable): the `serde`, `sqlx`, `strum` and `schemars` derives on
+`DebitOrCredit` and `Layer`, and the `serde` implementation of
+`BalanceTotals`. Reading totals with `serde` goes through `try_new`, so stored
+totals that fail the invariant are rejected; that is tested, not proved.
+`PartialEq` on `BalanceTotals`, `NetBalances` and `LegsRejection` exists only in a normal build. In a normal build both enums use the standard
+`PartialEq` derive (and `Hash` for `Layer`); under Creusot `PartialEq` is
+written by hand against a `DeepModel` and proved. The crate's code branches on them
+with `match`, so no proof depends on `PartialEq`.
+
+## What is proved
+
+| Function | Contract | Status |
+|---|---|---|
+| `check_balanced(legs)` | `Ok` ⇒ `net38 == 0` for every currency and layer; `Unbalanced { c, l, d }` ⇒ `d.value38() == net38(legs, c, l) != 0` (first unbalanced group in leg order); `Overflow` carries no claim | proved |
+| `BalanceTotals::zero(currency)` | the currency is the one given; every total has `value38 == 0` and exponent 0 | proved |
+| `BalanceTotals::try_new(currency, six totals)` | `Ok(b)` ⇒ the currency and each total of `b` are the inputs (same value, same exponent); `Err(Overflow)` exactly when `balance_ok` fails | proved |
+| `currency()` | the code of the stored currency | proved |
+| `dr(layer)`, `cr(layer)` | the stored total, unchanged, in the totals' currency | proved |
+| `cumulative_dr(layer)`, `cumulative_cr(layer)` | `value38 ==` the matching logic function, in the totals' currency; total | proved |
+| `normalized(side)` | a `NetBalances` of these totals and that side | proved |
+| `try_apply(layer, direction, amount)` | `Ok(b)`: same currency; the named total is `old + amount` at the exponent `checked_add` gives; the other five unchanged. `CurrencyMismatch` exactly when the amount's code differs. `Err(Overflow)` exactly when the codes match and that addition overflows or the result fails the invariant | proved |
+| `try_add(other)` | `Ok(b)`: same currency; each total is `self + other` at the finer exponent. `CurrencyMismatch` exactly when the codes differ. `Err(Overflow)` ⇒ the codes match and an addition overflows or the result fails the invariant | proved |
+| `try_diff(since)` | as `try_add`, with each total `self - since` | proved |
+| `into_any()` | the same six totals; the runtime currency is the code of `C` | proved |
+| `try_into_static::<S>()` | `Ok(b)` ⇒ the same six totals; `CurrencyMismatch` exactly when the code is not `S::CODE` | proved |
+| `NetBalances::net(layer)`, `settled()`, `pending()`, `encumbrance()` | `value38 == net38(layer, side)`, exponent the finer of the layer's two, in the totals' currency; total | proved |
+| `NetBalances::available(layer)` | `value38 == available38(layer, side)`, in the totals' currency; total | proved |
+| `NetBalances::exceeds(layer, limit)` | `result == (available38(layer, side) > limit.value38())` | proved |
+| `NetBalances::totals()`, `normal_side()` | the stored values | proved |
+| `fit_add`, `fit_sub` (private) | `Ok` exactly when `step_ok` holds, with the exact result | proved |
+| `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
+| `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
+
+Totals: 77 certificate files for `cala-core` (1508 in `why3find.proofs/` with
+`cala-money`'s).
+
+## Mutation checks
+
+Each mutation was applied, `make creusot-prove` run, the failure recorded, and
+the change reverted. A caller is checked against its callee's contract, not
+its body, so each failure is at the mutated function or the contract it breaks.
+
+| | Mutation | Failed goal |
+|---|---|---|
+| 1 | `check_balanced`: a debit adds its units instead of subtracting | `vc_group_total` (19/20): the running total no longer matches `net38` |
+| 2 | `check_balanced`: legs grouped by currency only, ignoring the layer | `vc_same_group` (15/21): the grouping helper no longer meets its contract |
+| 3 | the net of a layer: operands swapped for `Credit` | `vc_net_value` (9/10) |
+| 4 | the available balance: the `Encumbrance` case leaves out `Pending` | `vc_available_value` (11/13) |
+| 5 | `try_apply`: a `Debit` on `Settled` is written to `cr` | `vc_try_apply` (35/39) |
+| 6 | `try_new`: the `+ dr(Encumbrance)` step is not checked | `vc_totals_fit` (38/39): the check no longer decides the invariant, so `try_new` cannot establish it |
+| 6b | (added) the same step also dropped from the invariant | `vc_cumulative_dr` (6/7): the accessor that performs it can no longer prove its `Err` arm dead |
+| 7 | `try_apply` skips the currency check | `vc_try_apply` (30/43) |
+| 8 | `try_add` skips the currency check | `vc_try_add` (44/52) |
+
+Mutations 3 to 8 were re-run on the generic `BalanceTotals<C>`. Mutations 1,
+2, 7 and 8 were run again after the rejection types were split, and failed at
+the same goals.
+
+With a type invariant, an unchecked computation in the constructor is caught
+where the invariant is established (6). The accessor's proof fails once the
+invariant no longer guarantees the computation (6b). The milestone 0 gate
+showed the same pair: removing the constructor's check failed
+`GatePair::try_new`; removing the invariant failed `GatePair::net`.
+
+## Running it
+
+```sh
+make creusot-prove    # search for proofs, updating why3find.proofs/
+make creusot-replay   # check the committed proofs only
+nix build .#cala-money-creusot -L   # what CI runs (.github/workflows/creusot.yml)
+```
+
+Both make targets run `cargo creusot` on the packages under
+`[workspace.metadata.creusot] default-members` (`cala-money`,
+`cala-core`). `cargo creusot` rewrites `Cargo.lock`; run
+`git checkout Cargo.lock` before committing. See `cala-money/VERIFICATION.md`
+for the prover configuration, the why3find cache and how to see open goals.
+
+## Limits
+
+- The proofs rest on Creusot, Why3 and the SMT solvers, on Creusot's
+  specifications of the standard library, and on `cala-money`'s contracts.
+- The keyed folds (`SnapshotFold`, `DeltaAccumulator`) and everything in
+  `cala-ledger` are not proved; they call the proved per-balance step.

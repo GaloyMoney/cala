@@ -195,9 +195,7 @@ pub use ec_rollup::EcRollupStatus;
 pub use ledger::error::EcCaughtUpTimeout;
 pub use ledger::*;
 
-pub mod primitives {
-    pub use cala_types::primitives::*;
-}
+pub mod primitives;
 pub use primitives::*;
 
 /// Internal fuzz harnesses. Exposed only under the `fuzz` feature so the

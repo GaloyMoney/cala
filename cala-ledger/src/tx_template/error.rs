@@ -1,5 +1,5 @@
 use super::repo::{TxTemplateConstraintViolation, TxTemplateEnsureRejection};
-use cala_types::primitives::*;
+use crate::primitives::*;
 use es_entity::errlanes;
 
 #[derive(Debug, errlanes::Rejection, errlanes::Lift)]

@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cumulative_cr_C": { "prover": "z3", "time": 0.029 },
+      "vc_new_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_total_add": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

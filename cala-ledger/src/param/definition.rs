@@ -1,25 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub use cala_types::param::*;
-use cel_interpreter::{CelConversionRejection, CelExpression, CelParseRejection};
-use es_entity::errlanes;
-
-#[derive(Debug, errlanes::Rejection)]
-pub enum InvalidParamDefinition {
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Parse(CelParseRejection),
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Evaluation(CelConversionRejection),
-    #[error("Default expression does not match parameter type {specified:?}: {source}")]
-    #[rejection(code = "CALA_PARAM_DEFAULT_TYPE_MISMATCH")]
-    DefaultTypeMismatch {
-        specified: ParamDataType,
-        #[source]
-        source: ParamValueRejection,
-    },
-}
+pub use super::error::*;
+pub use super::values::*;
+use cel_interpreter::CelExpression;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NewParamDefinition {
@@ -62,9 +45,9 @@ impl NewParamDefinition {
     }
 }
 
-impl From<NewParamDefinition> for cala_types::tx_template::ParamDefinition {
+impl From<NewParamDefinition> for ParamDefinition {
     fn from(param: NewParamDefinition) -> Self {
-        cala_types::tx_template::ParamDefinition {
+        ParamDefinition {
             name: param.name,
             r#type: param.r#type,
             default: param.default,

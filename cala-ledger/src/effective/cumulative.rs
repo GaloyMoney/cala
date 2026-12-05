@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use es_entity::errlanes::{self, lanes, Fault, ResultExt};
 use std::collections::HashMap;
 
-use cala_types::primitives::BalanceId;
+use crate::primitives::BalanceId;
 
 use crate::balance::{AccountBalance, BalanceRange};
 
@@ -195,11 +195,11 @@ pub(crate) fn fold_cumulative(
 mod tests {
     use super::*;
     use crate::balance::UNASSIGNED_ENTRY_ID;
-    use cala_money::SignedDecimal;
-    use cala_types::{
+    use crate::{
         balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
     };
+    use cala_money::SignedDecimal;
     use chrono::Utc;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {

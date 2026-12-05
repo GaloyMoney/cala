@@ -13,7 +13,7 @@ use crate::balance::{
     error::BalanceNotFound,
     snapshot::UNASSIGNED_ENTRY_ID,
 };
-use cala_types::{
+use crate::{
     balance::EffectiveBalanceSnapshot,
     primitives::{AccountId, BalanceId, Currency, EntryId, JournalId},
 };
@@ -953,7 +953,7 @@ impl EffectiveBalanceRepo {
             .map(|d| i32::try_from(d.entries).classify::<crate::error::IntegerOutOfColumnRange>())
             .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        use cala_types::primitives::Layer;
+        use crate::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {
             deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
         };

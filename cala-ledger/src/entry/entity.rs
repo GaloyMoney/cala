@@ -1,8 +1,9 @@
 use es_entity::*;
 use serde::{Deserialize, Serialize};
 
+use super::values::*;
+pub use crate::primitives::EntryId;
 use crate::primitives::*;
-pub use cala_types::{entry::*, primitives::EntryId};
 
 /// Filter for listing a journal's entries. All bounds are inclusive and combined
 /// with AND semantics; an unset bound is ignored.

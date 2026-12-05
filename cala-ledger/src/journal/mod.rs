@@ -3,6 +3,7 @@ use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod entity;
 pub mod error;
 mod repo;
+mod values;
 
 use es_entity::{clock::ClockHandle, Ensured};
 use sqlx::PgPool;
@@ -14,6 +15,7 @@ use crate::outbox::*;
 pub use entity::*;
 use error::*;
 use repo::*;
+pub use values::*;
 
 /// Service for working with `Journal` entities.
 #[derive(Clone)]

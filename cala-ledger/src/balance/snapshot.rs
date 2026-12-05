@@ -2,7 +2,7 @@ use cala_money::Overflow;
 use chrono::{DateTime, Utc};
 use es_entity::errlanes::{lanes, Fail};
 
-use cala_types::{balance::BalanceSnapshot, entry::*};
+use crate::{balance::BalanceSnapshot, entry::*};
 
 use tracing::instrument;
 
@@ -166,11 +166,11 @@ impl<'a> SnapshotFold<'a> {
 mod tests {
     use super::*;
 
-    use cala_money::SignedDecimal;
-    use cala_types::{
+    use crate::{
         balance::{BalanceTotals, LayerStamps, Stamp},
         primitives::Layer,
     };
+    use cala_money::SignedDecimal;
 
     use crate::primitives::JournalId;
 
@@ -231,7 +231,7 @@ mod tests {
         use chrono::Utc;
         use std::collections::HashMap;
 
-        use cala_types::{
+        use crate::{
             entry::EntryValues,
             primitives::{DebitOrCredit, Layer},
         };
@@ -443,7 +443,7 @@ mod tests {
         use chrono::Utc;
         use std::collections::{HashMap, HashSet};
 
-        use cala_types::{
+        use crate::{
             entry::EntryValues,
             primitives::{DebitOrCredit, Layer},
         };

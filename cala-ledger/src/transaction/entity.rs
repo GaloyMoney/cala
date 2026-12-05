@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::values::*;
+pub use crate::primitives::TransactionId;
 use crate::primitives::*;
-pub use cala_types::{primitives::TransactionId, transaction::*};
 use es_entity::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]

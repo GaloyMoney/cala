@@ -1,6 +1,6 @@
 pub(crate) use super::repo::CalculationConstraintViolation;
+use crate::calculation::CalculationBalanceId;
 use crate::primitives::*;
-use cala_types::calculation::CalculationBalanceId;
 use es_entity::errlanes;
 
 #[derive(Debug, errlanes::Rejection, errlanes::Lift)]

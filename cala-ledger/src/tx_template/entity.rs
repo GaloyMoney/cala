@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
+use super::values::*;
 pub use crate::param::definition::*;
-pub use cala_types::{primitives::TxTemplateId, tx_template::*};
+pub use crate::primitives::TxTemplateId;
 use cel_interpreter::{CelExpression, CelParseRejection};
 use es_entity::*;
 
@@ -172,9 +173,9 @@ impl NewTxTemplateEntry {
     }
 }
 
-impl From<NewTxTemplateEntry> for cala_types::tx_template::TxTemplateEntry {
+impl From<NewTxTemplateEntry> for TxTemplateEntry {
     fn from(input: NewTxTemplateEntry) -> Self {
-        cala_types::tx_template::TxTemplateEntry {
+        TxTemplateEntry {
             entry_type: input.entry_type,
             account_id: input.account_id,
             layer: input.layer,
@@ -222,7 +223,7 @@ impl NewTxTemplateTransaction {
     }
 }
 
-impl From<NewTxTemplateTransaction> for cala_types::tx_template::TxTemplateTransaction {
+impl From<NewTxTemplateTransaction> for TxTemplateTransaction {
     fn from(
         NewTxTemplateTransaction {
             effective,
@@ -233,7 +234,7 @@ impl From<NewTxTemplateTransaction> for cala_types::tx_template::TxTemplateTrans
             metadata,
         }: NewTxTemplateTransaction,
     ) -> Self {
-        cala_types::tx_template::TxTemplateTransaction {
+        TxTemplateTransaction {
             effective,
             journal_id,
             correlation_id,

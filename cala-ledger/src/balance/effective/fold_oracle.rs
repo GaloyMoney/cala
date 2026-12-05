@@ -15,12 +15,12 @@ use serde::{Deserialize, Serialize};
 
 use std::cmp::Ordering;
 
-use cala_money::SignedDecimal;
-use cala_types::{
+use crate::{
     balance::{BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, Stamp},
     entry::EntryValues,
     primitives::{AccountId, Currency, EntryId, JournalId, Layer},
 };
+use cala_money::SignedDecimal;
 
 use crate::balance::snapshot::Snapshots;
 
@@ -448,7 +448,7 @@ impl Ord for SnapshotOrEntry<'_> {
 
 #[cfg(test)]
 mod tests {
-    use cala_types::primitives::*;
+    use crate::primitives::*;
 
     use super::*;
 

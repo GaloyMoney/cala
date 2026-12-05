@@ -211,11 +211,11 @@ mod tests {
     use super::super::cumulative::{fold_cumulative, Checkpoint, Checkpoints};
     use super::*;
     use crate::balance::UNASSIGNED_ENTRY_ID;
-    use cala_money::SignedDecimal;
-    use cala_types::{
+    use crate::{
         balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
     };
+    use cala_money::SignedDecimal;
     use chrono::Utc;
     use std::collections::HashMap;
 

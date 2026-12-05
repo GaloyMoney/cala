@@ -1,7 +1,7 @@
 #![no_main]
 
 use arbitrary::{Arbitrary, Unstructured};
-use cala_types::param::ParamDataType;
+use cala_ledger::tx_template::ParamDataType;
 use cel_interpreter::{CelArray, CelMap, CelValue};
 use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;

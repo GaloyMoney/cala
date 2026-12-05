@@ -2,6 +2,7 @@ use crate::error::CalaFault;
 use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod account_control;
 mod balance;
+mod context_values;
 mod control;
 pub mod error;
 mod limit;
@@ -11,13 +12,15 @@ use es_entity::{clock::ClockHandle, Ensured};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
-use cala_types::{entry::EntryValues, transaction::TransactionValues};
+use crate::{entry::EntryValues, transaction::TransactionValues};
 
+pub use crate::dimension::Window;
 pub use crate::param::Params;
 
 pub(crate) use account_control::AccountVelocityControl;
 use account_control::*;
 use balance::*;
+pub use context_values::*;
 pub use control::*;
 use error::*;
 pub use limit::*;
@@ -370,7 +373,7 @@ mod __fuzz {
     //! this module so it can reach the `pub(super)` enforcement types.
     use super::account_control::AccountVelocityControl;
     use crate::eval_context::EvalContext;
-    use cala_types::{
+    use crate::{
         balance::BalanceSnapshot, entry::EntryValues, transaction::TransactionValues,
         velocity::VelocityContextAccountValues,
     };

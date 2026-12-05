@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use tracing::instrument;
 
-use cala_types::{
+use crate::{
     entry::EntryValues, transaction::TransactionValues, velocity::VelocityContextAccountValues,
 };
 use cel_interpreter::{CelMap, CelValue};

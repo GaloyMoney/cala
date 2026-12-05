@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 use std::collections::{HashMap, HashSet};
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot,
     primitives::{
         AccountId, AccountSetId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId, Status,
@@ -718,8 +718,8 @@ impl BalanceRepo {
 
 #[cfg(test)]
 mod tests {
+    use crate::balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp};
     use cala_money::SignedDecimal;
-    use cala_types::balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp};
     use chrono::{NaiveDate, Utc};
 
     use super::BalanceRepo;
