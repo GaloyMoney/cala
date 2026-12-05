@@ -434,8 +434,23 @@ impl ConnectedEdgesCase {
             })
             .collect();
         let plain = forest.snapshot(journal_id);
+        let production = ProductionSnapshot::new(&plain);
+        // The production snapshot is indexed from rows, set by set in the
+        // order of `meta`. The oracle's is indexed the same way here, so
+        // that both walk lists that were allocated in the same order.
+        let mut indexed = OracleSnapshot {
+            meta: plain.meta.clone(),
+            ..OracleSnapshot::default()
+        };
+        for set in plain.meta.keys() {
+            for parent in plain.parents.get(set).into_iter().flatten() {
+                indexed.parents.entry(*set).or_default().push(*parent);
+                indexed.children.entry(*parent).or_default().push(*set);
+            }
+        }
+        let plain = indexed;
         Self {
-            production: ProductionSnapshot::new(&plain),
+            production,
             plain,
             members,
         }
