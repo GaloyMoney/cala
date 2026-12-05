@@ -1,24 +1,14 @@
 pub mod definition;
+mod error;
 mod values;
 
-use cel_interpreter::{CelContext, CelConversionRejection, CelMap, CelValue};
+use cel_interpreter::{CelContext, CelMap, CelValue};
 use es_entity::clock::ClockHandle;
-use es_entity::errlanes;
 use std::collections::HashMap;
 use tracing::instrument;
 
+pub use error::*;
 pub use values::*;
-
-/// Evaluating an omitted parameter's default and coercing it to its declared type.
-#[derive(Debug, errlanes::Rejection)]
-pub enum ParamDefaultRejection {
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Evaluation(CelConversionRejection),
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Value(ParamValueRejection),
-}
 
 #[derive(Clone, Debug)]
 pub struct Params {
@@ -91,7 +81,7 @@ mod tests {
         primitives::TransactionId,
         velocity::error::AttachVelocityControlRejection,
     };
-    use cel_interpreter::{CelExpression, CelType};
+    use cel_interpreter::{CelConversionRejection, CelExpression, CelType};
     use chrono::{TimeZone, Utc};
     use es_entity::{
         clock::Clock,

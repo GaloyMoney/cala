@@ -13,7 +13,7 @@ use es_entity::errlanes::{Fail, Fatal, FatalKind};
 use std::{collections::HashMap, hash::Hash};
 
 use crate::{
-    balance::{BalanceTotals, EntryInAnotherCurrency},
+    balance::{error::EntryInAnotherCurrency, BalanceTotals},
     entry::EntryValues,
     primitives::{AccountId, Currency, EntryId, Layer},
 };

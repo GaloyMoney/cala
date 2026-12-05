@@ -1,25 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+pub use super::error::*;
 pub use super::values::*;
-use cel_interpreter::{CelConversionRejection, CelExpression, CelParseRejection};
-use es_entity::errlanes;
-
-#[derive(Debug, errlanes::Rejection)]
-pub enum InvalidParamDefinition {
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Parse(CelParseRejection),
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Evaluation(CelConversionRejection),
-    #[error("Default expression does not match parameter type {specified:?}: {source}")]
-    #[rejection(code = "CALA_PARAM_DEFAULT_TYPE_MISMATCH")]
-    DefaultTypeMismatch {
-        specified: ParamDataType,
-        #[source]
-        source: ParamValueRejection,
-    },
-}
+use cel_interpreter::CelExpression;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NewParamDefinition {

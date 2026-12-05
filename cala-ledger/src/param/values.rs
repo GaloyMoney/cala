@@ -1,6 +1,7 @@
 use cel_interpreter::{CelExpression, CelType, CelValue};
-use es_entity::errlanes;
 use serde::{Deserialize, Serialize};
+
+use super::error::{ParamValueRejection, UnsupportedParamType};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -87,39 +88,3 @@ impl TryFrom<&CelValue> for ParamDataType {
         }
     }
 }
-
-#[derive(Debug, errlanes::Rejection)]
-pub enum ParamValueRejection {
-    #[rejection(code = "PARAM_TYPE_MISMATCH")]
-    #[error("Type mismatch: expected {:?}, got {:?}", expected, actual)]
-    TypeMismatch {
-        expected: ParamDataType,
-        actual: CelType,
-    },
-    #[rejection(code = "PARAM_INVALID_UUID")]
-    #[error("Could not parse {} as Uuid: {}", input, source)]
-    InvalidUuid {
-        input: String,
-        #[source]
-        source: uuid::Error,
-    },
-    #[rejection(code = "PARAM_INVALID_DECIMAL")]
-    #[error("Could not parse {} as Decimal: {}", input, source)]
-    InvalidDecimal {
-        input: String,
-        #[source]
-        source: cala_money::ParseMoneyRejection,
-    },
-    #[rejection(code = "PARAM_INVALID_DATE")]
-    #[error("Could not parse {} as Date: {}", input, source)]
-    InvalidDate {
-        input: String,
-        #[source]
-        source: chrono::ParseError,
-    },
-}
-
-#[derive(Debug, errlanes::Rejection)]
-#[rejection(code = "UNSUPPORTED_PARAM_TYPE")]
-#[error("Unsupported parameter type: {0:?}")]
-pub struct UnsupportedParamType(pub CelType);

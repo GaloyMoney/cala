@@ -1,18 +1,13 @@
-use cala_money::{AmountRejection, AnySignedAmount, CurrencyMismatch, Overflow};
+use cala_money::{AmountRejection, AnySignedAmount, Overflow};
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{self, lanes, Fail, Fatal, FatalKind};
+use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::*;
 
-pub use cala_core::{BalanceTotals, NetBalances};
+use super::error::EntryInAnotherCurrency;
 
-/// An entry was applied to a balance in another currency. Balances are kept
-/// per currency, so the caller chose the wrong balance.
-#[derive(Debug, errlanes::Classify)]
-#[classify(fatal(Invariant), from)]
-#[error("an entry was applied to a balance in another currency")]
-pub struct EntryInAnotherCurrency(#[source] CurrencyMismatch);
+pub use cala_core::{BalanceTotals, NetBalances};
 
 /// The entry that last changed something, and when.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,7 +212,7 @@ impl BalanceSnapshot {
             Ok(totals) => totals,
             Err(AmountRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
             Err(AmountRejection::CurrencyMismatch(mismatch)) => {
-                return Err(EntryInAnotherCurrency(mismatch).into());
+                return Err(EntryInAnotherCurrency::from(mismatch).into());
             }
         };
         let Some(version) = self.version.checked_add(1) else {
