@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_new_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_new_N'0": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_new_N'1": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_new_N'2": { "prover": "alt-ergo", "time": 0.026 }
+    }
+  }
+}

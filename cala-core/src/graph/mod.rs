@@ -76,7 +76,8 @@ pub enum MembershipRejection {
     /// A set or an account would be contained in a set along two paths.
     DuplicatePath,
     /// With `proposed[proposed]` the graph becomes deeper than allowed;
-    /// `depth` is the depth of the whole graph.
+    /// `depth` is its depth with the proposed edges up to and including
+    /// that one.
     DepthExceeded { proposed: usize, depth: usize },
     /// The graph has a cycle that no proposed edge is on.
     StoredCycle,

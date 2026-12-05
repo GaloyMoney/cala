@@ -20,7 +20,7 @@ use creusot_std::{
 };
 
 /// The set edges of one check, listed under their containers.
-struct Dag<N> {
+struct Dag<N: Id> {
     /// container -> its direct members, one entry per edge.
     children: HashMap<N, Vec<N>>,
     /// Every node once, in the order the nodes were first seen. The
@@ -30,13 +30,19 @@ struct Dag<N> {
     /// The edges the lists were built from.
     #[cfg(creusot)]
     edges: Snapshot<Seq<SetEdge<N>>>,
+    /// The edge behind each entry of each list.
+    #[cfg(creusot)]
+    slots: Snapshot<Mapping<(N::DeepModelTy, Int), Int>>,
+    /// The entry of each edge in the list of its container.
+    #[cfg(creusot)]
+    places: Snapshot<Mapping<Int, Int>>,
 }
 
 #[cfg(creusot)]
 impl<N: Id> Invariant for Dag<N> {
     #[logic]
     fn invariant(self) -> bool {
-        pearlite! { children_cover(self.children@, *self.edges) }
+        pearlite! { slotted(self.children@, *self.edges, *self.slots, *self.places) }
     }
 }
 
@@ -58,15 +64,22 @@ struct Traversal<N: Id> {
 /// adds `by` to its count.
 #[cfg_attr(creusot, requires(tracks((*nodes)@, (*counts)@)))]
 #[cfg_attr(creusot, ensures(tracks((^nodes)@, (^counts)@)))]
-#[cfg_attr(creusot, ensures(forall<k: N::DeepModelTy> (*counts)@.lookup(k) != None
-    ==> (^counts)@.lookup(k) != None))]
-#[cfg_attr(creusot, ensures((^counts)@.lookup(node.deep_model()) != None))]
+#[cfg_attr(creusot, ensures(forall<k: N::DeepModelTy> k != node.deep_model()
+    ==> (^counts)@.lookup(k) == (*counts)@.lookup(k)))]
+#[cfg_attr(creusot, ensures(match (*counts)@.lookup(node.deep_model()) {
+    None => (^counts)@.lookup(node.deep_model()) == Some(by),
+    Some(count) => match (^counts)@.lookup(node.deep_model()) {
+        Some(new) => count@ + by@ <= usize::MAX@ ==> new@ == count@ + by@,
+        None => false,
+    },
+}))]
 fn count<N: Id>(counts: &mut HashMap<N, usize>, nodes: &mut Vec<N>, node: N, by: usize) {
     #[cfg(creusot)]
     let counts0 = snapshot!(counts@);
     match counts.get_mut(&node) {
         Some(count) => {
-            // A count is at most the number of edges, the length of a slice.
+            // A count is at most the number of edges; the caller shows that
+            // fits.
             *count = count.saturating_add(by);
             proof_assert!({
                 lemma_tracks_update(nodes@, *counts0, node.deep_model(), *count);
@@ -87,141 +100,252 @@ fn count<N: Id>(counts: &mut HashMap<N, usize>, nodes: &mut Vec<N>, node: N, by:
 /// Appends `member` to the members of `container`.
 #[cfg_attr(creusot, ensures(forall<w: N::DeepModelTy> w != container.deep_model()
     ==> (^children)@.lookup(w) == (*children)@.lookup(w)))]
-#[cfg_attr(creusot, ensures(match (^children)@.lookup(container.deep_model()) {
-    Some(new) => match (*children)@.lookup(container.deep_model()) {
-        Some(old) => new@ == old@.snoc(member),
-        None => new@ == Seq::singleton(member),
-    },
-    None => false,
-}))]
-// Every member listed before is still listed, and so is the new one.
-#[cfg_attr(creusot, ensures(forall<w: N::DeepModelTy, m: N::DeepModelTy>
-    match (*children)@.lookup(w) {
-        Some(old) => has(old@, m) ==> match (^children)@.lookup(w) {
-            Some(new) => has(new@, m),
-            None => false,
-        },
-        None => true,
-    }))]
-#[cfg_attr(creusot, ensures(match (^children)@.lookup(container.deep_model()) {
-    Some(new) => has(new@, member.deep_model()),
-    None => false,
-}))]
+#[cfg_attr(creusot, ensures(listed((^children)@, container.deep_model())
+    == listed((*children)@, container.deep_model()).snoc(member)))]
 fn push_child<N: Id>(children: &mut HashMap<N, Vec<N>>, container: N, member: N) {
     match children.get_mut(&container) {
         Some(members) => {
-            #[cfg(creusot)]
-            let old = snapshot!(members@);
             members.push(member);
-            proof_assert!({
-                lemma_has_snoc(*old, member);
-                true
-            });
         }
         None => {
             let mut members = Vec::new();
             members.push(member);
-            proof_assert!({
-                lemma_has_snoc(Seq::<N>::empty(), member);
-                true
-            });
             children.insert(container, members);
         }
     }
 }
 
-/// Lists `edges` under their containers and makes their ends nodes.
-#[cfg_attr(creusot, requires(tracks((*nodes)@, (*indegree)@)))]
-#[cfg_attr(creusot, ensures(tracks((^nodes)@, (^indegree)@)))]
-#[cfg_attr(creusot, ensures(forall<e0: Seq<SetEdge<N>>>
-    children_cover((*children)@, e0) && nodes_cover((*indegree)@, e0)
-    ==> children_cover((^children)@, e0.concat(edges@))
-        && nodes_cover((^indegree)@, e0.concat(edges@))))]
-fn add_edges<N: Id>(
-    children: &mut HashMap<N, Vec<N>>,
-    indegree: &mut HashMap<N, usize>,
-    nodes: &mut Vec<N>,
-    edges: &[SetEdge<N>],
-) {
+/// The graph under construction, with a count for every node: the number
+/// of edges that end at it.
+struct Builder<N: Id> {
+    children: HashMap<N, Vec<N>>,
+    indegree: HashMap<N, usize>,
+    nodes: Vec<N>,
     #[cfg(creusot)]
-    let children0 = snapshot!(*children);
+    edges: Snapshot<Seq<SetEdge<N>>>,
     #[cfg(creusot)]
-    let indegree0 = snapshot!(*indegree);
-    let mut i: usize = 0;
-    #[cfg_attr(creusot, invariant(i@ <= edges@.len()))]
-    #[cfg_attr(creusot, invariant(tracks(nodes@, indegree@)))]
-    #[cfg_attr(creusot, invariant(forall<e0: Seq<SetEdge<N>>>
-        children_cover(children0@, e0) && nodes_cover(indegree0@, e0)
-        ==> children_cover(children@, e0.concat(edges@.subsequence(0, i@)))
-            && nodes_cover(indegree@, e0.concat(edges@.subsequence(0, i@)))))]
-    #[cfg_attr(creusot, variant(edges@.len() - i@))]
-    while i < edges.len() {
-        let Some(edge) = edges.get(i) else {
-            break;
-        };
-        push_child(children, edge.container, edge.member);
-        count(indegree, nodes, edge.member, 1);
-        count(indegree, nodes, edge.container, 0);
-        proof_assert!(forall<e0: Seq<SetEdge<N>>>
-            e0.concat(edges@.subsequence(0, i@ + 1))
-                == e0.concat(edges@.subsequence(0, i@)).snoc(*edge));
-        i = i.saturating_add(1);
+    slots: Snapshot<Mapping<(N::DeepModelTy, Int), Int>>,
+    #[cfg(creusot)]
+    places: Snapshot<Mapping<Int, Int>>,
+}
+
+#[cfg(creusot)]
+impl<N: Id> Builder<N> {
+    /// The lists are the edges, the nodes are the keys of the counts, and
+    /// the counts are exact.
+    #[logic]
+    fn wf(self) -> bool {
+        pearlite! {
+            slotted(self.children@, *self.edges, *self.slots, *self.places)
+            && tracks(self.nodes@, self.indegree@)
+            && nodes_cover(self.indegree@, *self.edges)
+            && exact(self.indegree@, *self.edges, none_done())
+        }
     }
-    proof_assert!(edges@.subsequence(0, i@) == edges@);
+}
+
+impl<N: Id> Builder<N> {
+    #[cfg_attr(creusot, ensures(result.wf()))]
+    #[cfg_attr(creusot, ensures(*result.edges == Seq::empty()))]
+    fn new() -> Self {
+        Self {
+            children: HashMap::new(),
+            indegree: HashMap::new(),
+            nodes: Vec::new(),
+            #[cfg(creusot)]
+            edges: snapshot!(Seq::empty()),
+            #[cfg(creusot)]
+            slots: snapshot!(|_s: (N::DeepModelTy, Int)| 0),
+            #[cfg(creusot)]
+            places: snapshot!(|_i: Int| 0),
+        }
+    }
+
+    #[cfg_attr(creusot, requires(self.wf()))]
+    #[cfg_attr(creusot, requires(self.edges.len() < usize::MAX@))]
+    #[cfg_attr(creusot, ensures((^self).wf()))]
+    #[cfg_attr(creusot, ensures(*(^self).edges == self.edges.snoc(edge)))]
+    fn add_edge(&mut self, edge: SetEdge<N>) {
+        #[cfg(creusot)]
+        let old = snapshot!(*self);
+        proof_assert!({
+            lemma_pending_bounds(
+                *old.edges,
+                none_done(),
+                edge.member.deep_model(),
+                old.edges.len(),
+            );
+            lemma_pending_snoc(*old.edges, edge, none_done());
+            true
+        });
+        // A node that is not a key has no edge into it.
+        proof_assert!(forall<m: N::DeepModelTy> old.indegree@.lookup(m) == None ==> {
+            lemma_pending_none(*old.edges, none_done(), m, old.edges.len());
+            pending(*old.edges, none_done(), m, old.edges.len()) == 0
+        });
+        push_child(&mut self.children, edge.container, edge.member);
+        count(&mut self.indegree, &mut self.nodes, edge.member, 1);
+        count(&mut self.indegree, &mut self.nodes, edge.container, 0);
+        #[cfg(creusot)]
+        {
+            self.slots = snapshot!(old.slots.set(
+                (
+                    edge.container.deep_model(),
+                    listed(old.children@, edge.container.deep_model()).len()
+                ),
+                old.edges.len()
+            ));
+            self.places = snapshot!(old.places.set(
+                old.edges.len(),
+                listed(old.children@, edge.container.deep_model()).len()
+            ));
+            self.edges = snapshot!(old.edges.snoc(edge));
+        }
+        proof_assert!(forall<i: Int> 0 <= i && i < old.edges.len() ==> self.edges[i] == old.edges[i]);
+        proof_assert!(self.edges[old.edges.len()] == edge);
+        proof_assert!(forall<k: Int> 0 <= k && k < listed(old.children@, edge.container.deep_model()).len()
+            ==> listed(self.children@, edge.container.deep_model())[k]
+                == listed(old.children@, edge.container.deep_model())[k]);
+        proof_assert!(forall<w: N::DeepModelTy> w != edge.container.deep_model()
+            ==> listed(self.children@, w) == listed(old.children@, w));
+        proof_assert!(listed(self.children@, edge.container.deep_model())
+            [listed(old.children@, edge.container.deep_model()).len()] == edge.member);
+        proof_assert!(listed(self.children@, edge.container.deep_model()).len()
+            == listed(old.children@, edge.container.deep_model()).len() + 1);
+        // An old entry keeps its edge; the new entry has the new edge.
+        proof_assert!(forall<w: N::DeepModelTy, k: Int> 0 <= k && k < listed(old.children@, w).len()
+            ==> self.slots.get((w, k)) == old.slots.get((w, k))
+                && self.slots.get((w, k)) < old.edges.len());
+        proof_assert!(self.slots.get((
+            edge.container.deep_model(),
+            listed(old.children@, edge.container.deep_model()).len()
+        )) == old.edges.len());
+        proof_assert!(forall<w: N::DeepModelTy, k: Int> 0 <= k && k < listed(self.children@, w).len()
+            ==> 0 <= self.slots.get((w, k)) && self.slots.get((w, k)) < self.edges.len()
+                && src(*self.edges, self.slots.get((w, k))) == w
+                && dst(*self.edges, self.slots.get((w, k)))
+                    == listed(self.children@, w)[k].deep_model());
+        proof_assert!(forall<w: N::DeepModelTy, j: Int, k: Int>
+            0 <= j && j < k && k < listed(self.children@, w).len()
+            ==> self.slots.get((w, j)) < self.slots.get((w, k)));
+        proof_assert!(forall<w: N::DeepModelTy>
+            listed(old.children@, w).len() <= listed(self.children@, w).len());
+        proof_assert!(forall<i: Int> 0 <= i && i < old.edges.len()
+            ==> self.places.get(i) == old.places.get(i)
+                && 0 <= old.places.get(i)
+                && old.places.get(i) < listed(old.children@, src(*old.edges, i)).len()
+                && old.slots.get((src(*old.edges, i), old.places.get(i))) == i);
+        proof_assert!(forall<i: Int> 0 <= i && i < self.edges.len()
+            ==> 0 <= self.places.get(i)
+                && self.places.get(i) < listed(self.children@, src(*self.edges, i)).len()
+                && self.slots.get((src(*self.edges, i), self.places.get(i))) == i);
+        proof_assert!(slotted(self.children@, *self.edges, *self.slots, *self.places));
+        proof_assert!(nodes_cover(self.indegree@, *self.edges));
+        proof_assert!(exact(self.indegree@, *self.edges, none_done()));
+    }
+
+    #[cfg_attr(creusot, requires(self.wf()))]
+    #[cfg_attr(creusot, requires(self.edges.len() + edges@.len() <= usize::MAX@))]
+    #[cfg_attr(creusot, ensures((^self).wf()))]
+    #[cfg_attr(creusot, ensures(*(^self).edges == self.edges.concat(edges@)))]
+    fn add_edges(&mut self, edges: &[SetEdge<N>]) {
+        #[cfg(creusot)]
+        let old = snapshot!(*self);
+        let mut i: usize = 0;
+        #[cfg_attr(creusot, invariant(i@ <= edges@.len()))]
+        #[cfg_attr(creusot, invariant(self.wf()))]
+        #[cfg_attr(creusot, invariant(*self.edges == old.edges.concat(edges@.subsequence(0, i@))))]
+        #[cfg_attr(creusot, variant(edges@.len() - i@))]
+        while i < edges.len() {
+            let Some(edge) = edges.get(i) else {
+                break;
+            };
+            proof_assert!(old.edges.concat(edges@.subsequence(0, i@ + 1))
+                == old.edges.concat(edges@.subsequence(0, i@)).snoc(*edge));
+            self.add_edge(*edge);
+            i = i.saturating_add(1);
+        }
+        proof_assert!(edges@.subsequence(0, i@) == edges@);
+    }
+
+    /// Makes `node` a node, with no edge.
+    #[cfg_attr(creusot, requires(self.wf()))]
+    #[cfg_attr(creusot, ensures((^self).wf()))]
+    #[cfg_attr(creusot, ensures((^self).edges == self.edges))]
+    fn add_node(&mut self, node: N) {
+        proof_assert!(forall<m: N::DeepModelTy> self.indegree@.lookup(m) == None ==> {
+            lemma_pending_none(*self.edges, none_done(), m, self.edges.len());
+            pending(*self.edges, none_done(), m, self.edges.len()) == 0
+        });
+        count(&mut self.indegree, &mut self.nodes, node, 0);
+    }
 }
 
 impl<N: Id> Dag<N> {
     /// The graph of the `existing` and `proposed` edges, and a count for
     /// every node: the ends of the edges and the sets that hold `accounts`.
+    #[cfg_attr(creusot, requires(existing@.len() + proposed@.len() <= usize::MAX@))]
     #[cfg_attr(creusot, ensures(*result.0.edges == existing@.concat(proposed@)))]
     #[cfg_attr(creusot, ensures(nodes_cover(result.1@, existing@.concat(proposed@))))]
     #[cfg_attr(creusot, ensures(tracks(result.0.nodes@, result.1@)))]
+    #[cfg_attr(creusot, ensures(exact(result.1@, existing@.concat(proposed@), none_done())))]
     fn build<A>(
         existing: &[SetEdge<N>],
         proposed: &[SetEdge<N>],
         accounts: &[AccountEdge<N, A>],
     ) -> (Self, HashMap<N, usize>) {
-        let mut children: HashMap<N, Vec<N>> = HashMap::new();
-        let mut indegree: HashMap<N, usize> = HashMap::new();
-        let mut nodes: Vec<N> = Vec::new();
-        proof_assert!(children_cover(children@, Seq::<SetEdge<N>>::empty()));
-        proof_assert!(nodes_cover(indegree@, Seq::<SetEdge<N>>::empty()));
-        proof_assert!(tracks(nodes@, indegree@));
-        add_edges(&mut children, &mut indegree, &mut nodes, existing);
+        let mut builder = Builder::new();
+        builder.add_edges(existing);
         proof_assert!(Seq::<SetEdge<N>>::empty().concat(existing@) == existing@);
-        add_edges(&mut children, &mut indegree, &mut nodes, proposed);
+        builder.add_edges(proposed);
         let mut i: usize = 0;
-        #[cfg_attr(creusot, invariant(nodes_cover(indegree@, existing@.concat(proposed@))))]
-        #[cfg_attr(creusot, invariant(tracks(nodes@, indegree@)))]
+        #[cfg_attr(creusot, invariant(builder.wf()))]
+        #[cfg_attr(creusot, invariant(*builder.edges == existing@.concat(proposed@)))]
         #[cfg_attr(creusot, variant(accounts@.len() - i@))]
         while i < accounts.len() {
             let Some(account) = accounts.get(i) else {
                 break;
             };
-            count(&mut indegree, &mut nodes, account.container, 0);
+            builder.add_node(account.container);
             i = i.saturating_add(1);
         }
         let dag = Self {
-            children,
-            nodes,
+            children: builder.children,
+            nodes: builder.nodes,
             #[cfg(creusot)]
-            edges: snapshot!(existing@.concat(proposed@)),
+            edges: builder.edges,
+            #[cfg(creusot)]
+            slots: builder.slots,
+            #[cfg(creusot)]
+            places: builder.places,
         };
-        (dag, indegree)
+        (dag, builder.indegree)
     }
 
     /// Kahn's algorithm. `remaining` holds, for every node, the number of
     /// edges that end at it.
     ///
-    /// An edge is followed only to a member that has not been reached, so a
-    /// node's depth is final once it is reached, and every edge followed
-    /// leads to a strictly greater depth.
+    /// A node is reached when every edge into it has been followed, so its
+    /// depth is final then, and every edge leads to a strictly greater
+    /// depth. When the algorithm stops short of a node, every node it did
+    /// not reach has an edge from another such node: a cycle.
     #[cfg_attr(creusot, requires(nodes_cover(remaining@, *self.edges)))]
     #[cfg_attr(creusot, requires(tracks(self.nodes@, remaining@)))]
+    #[cfg_attr(creusot, requires(exact(remaining@, *self.edges, none_done())))]
     #[cfg_attr(creusot, ensures(result.complete ==> ranked(*self.edges, *result.rank)))]
     #[cfg_attr(creusot, ensures(forall<m: N::DeepModelTy>
         0 <= result.rank.get(m) && result.rank.get(m) <= result.max_depth@))]
+    #[cfg_attr(creusot, ensures(result.complete ==> is_depth(*self.edges, result.max_depth@)))]
+    #[cfg_attr(creusot, ensures(!result.complete ==> !acyclic(*self.edges)))]
+    #[cfg_attr(creusot, ensures(result.complete ==> topological(*self.edges, result.order@)))]
+    #[cfg_attr(creusot, ensures(result.complete ==> distinct(result.order@)))]
+    #[cfg_attr(creusot, ensures(result.complete ==> forall<m: N::DeepModelTy>
+        remaining@.lookup(m) != None ==> has(result.order@, m)))]
     fn traverse(&self, mut remaining: HashMap<N, usize>) -> Traversal<N> {
+        #[cfg(creusot)]
+        let e = snapshot!(*self.edges);
+        #[cfg(creusot)]
+        let initial = snapshot!(remaining@);
         let node_count = self.nodes.len();
         let mut queue: VecDeque<N> = VecDeque::new();
         let mut j: usize = 0;
@@ -232,6 +356,9 @@ impl<N: Id> Dag<N> {
         // The queue holds nodes seen so far, and the list has each node once.
         #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(queue@, m)
             ==> exists<p: Int> 0 <= p && p < j@ && self.nodes@[p].deep_model() == m))]
+        #[cfg_attr(creusot, invariant(forall<p: Int> 0 <= p && p < j@
+            && remaining@.lookup(self.nodes@[p].deep_model()) == Some(0usize)
+            ==> has(queue@, self.nodes@[p].deep_model())))]
         #[cfg_attr(creusot, variant(self.nodes@.len() - j@))]
         while j < self.nodes.len() {
             let Some(node) = self.nodes.get(j) else {
@@ -249,28 +376,56 @@ impl<N: Id> Dag<N> {
                 proof_assert!({
                     lemma_distinct_snoc(*queue0, *node);
                     lemma_has_snoc_inv(*queue0, *node);
+                    lemma_has_snoc(*queue0, *node);
                     true
                 });
             }
             j = j.saturating_add(1);
         }
+        proof_assert!({
+            lemma_distinct_keys_cover(remaining@, self.nodes@);
+            forall<m: N::DeepModelTy> remaining@.lookup(m) == Some(0usize) ==> has(queue@, m)
+        });
         let mut order: Vec<N> = Vec::new();
         let mut depths: HashMap<N, usize> = HashMap::new();
         let mut max_depth: usize = 0;
+        // The edges that were followed.
+        #[cfg(creusot)]
+        let mut done = snapshot!(none_done());
+        // A path as long as each depth, and one as long as the greatest.
+        #[cfg(creusot)]
+        let mut longest = snapshot!(|_m: N::DeepModelTy| Seq::<Int>::empty());
+        #[cfg(creusot)]
+        let mut deepest = snapshot!(Seq::<Int>::empty());
 
         #[cfg_attr(creusot, invariant(remaining@.len() == node_count@))]
-        #[cfg_attr(creusot, invariant(nodes_cover(remaining@, *self.edges)))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
+            (remaining@.lookup(m) != None) == (initial.lookup(m) != None)))]
+        #[cfg_attr(creusot, invariant(nodes_cover(remaining@, *e)))]
+        #[cfg_attr(creusot, invariant(exact(remaining@, *e, *done)))]
+        #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+            ==> done.get(i) == has(order@, src(*e, i))))]
         #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < queue@.len()
             ==> remaining@.lookup(queue@[k].deep_model()) == Some(0usize)))]
         #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < order@.len()
             ==> remaining@.lookup(order@[k].deep_model()) == Some(0usize)))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
+            remaining@.lookup(m) == Some(0usize) ==> has(queue@, m) || has(order@, m)))]
         #[cfg_attr(creusot, invariant(distinct(order@)))]
         #[cfg_attr(creusot, invariant(distinct(queue@)))]
         #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> !(has(order@, m) && has(queue@, m))))]
-        #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < (*self.edges).len()
-            && has(order@, src(*self.edges, i))
-            ==> depth_of(depths@, src(*self.edges, i)) + 1 <= depth_of(depths@, dst(*self.edges, i))))]
+        #[cfg_attr(creusot, invariant(topological(*e, order@)))]
+        #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+            && has(order@, src(*e, i))
+            ==> depth_of(depths@, src(*e, i)) + 1 <= depth_of(depths@, dst(*e, i))))]
         #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> depth_of(depths@, m) <= max_depth@))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> depth_of(depths@, m) <= order@.len()))]
+        // Every depth is the length of a path that ends at the node.
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> depth_of(depths@, m) > 0
+            ==> path_to(*e, longest.get(m), m) && longest.get(m).len() == depth_of(depths@, m)))]
+        #[cfg_attr(creusot, invariant(max_depth@ == 0
+            || (path_to(*e, *deepest, dst(*e, deepest[deepest.len() - 1]))
+                && deepest.len() == max_depth@)))]
         // Not `while let`: the proof names the queue as it is before the pop.
         #[allow(clippy::while_let_loop)]
         loop {
@@ -284,6 +439,13 @@ impl<N: Id> Dag<N> {
                 true
             });
             proof_assert!(has(*queue0, node.deep_model()));
+            // Its count is zero: every edge into it was followed, from a
+            // node that is in the order.
+            proof_assert!({
+                lemma_pending_zero(*e, *done, node.deep_model(), e.len());
+                forall<i: Int> 0 <= i && i < e.len() && dst(*e, i) == node.deep_model()
+                    ==> has(order@, src(*e, i))
+            });
             #[cfg(creusot)]
             let order0 = snapshot!(order@);
             order.push(node);
@@ -295,37 +457,55 @@ impl<N: Id> Dag<N> {
             });
             proof_assert!(forall<m: N::DeepModelTy>
                 has(order@, m) == (has(*order0, m) || m == node.deep_model()));
+            proof_assert!(forall<k: Int> 0 <= k && k < order0.len() ==> order@[k] == order0[k]);
+            proof_assert!(order@[order0.len()] == node);
+            proof_assert!(order@ == order0.snoc(node));
+            proof_assert!({
+                lemma_topological_snoc(*e, *order0, node);
+                topological(*e, order@)
+            });
             let node_depth = match depths.get(&node) {
                 Some(depth) => *depth,
                 None => 0,
             };
-            let Some(child_depth) = node_depth.checked_add(1) else {
-                return Traversal {
-                    order,
-                    max_depth,
-                    complete: false,
-                    #[cfg(creusot)]
-                    rank: snapshot!(|m: N::DeepModelTy| depth_of(depths@, m)),
-                };
-            };
+            // A depth is at most the number of nodes reached before.
+            let child_depth = node_depth.saturating_add(1);
+            proof_assert!(child_depth@ == node_depth@ + 1);
             if let Some(members) = self.children.get(&node) {
+                proof_assert!(listed(self.children@, node.deep_model()) == members@);
+                proof_assert!(slotted(self.children@, *e, *self.slots, *self.places));
                 let mut k: usize = 0;
                 #[cfg_attr(creusot, invariant(k@ <= members@.len()))]
                 #[cfg_attr(creusot, invariant(remaining@.len() == node_count@))]
-                #[cfg_attr(creusot, invariant(nodes_cover(remaining@, *self.edges)))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
+                    (remaining@.lookup(m) != None) == (initial.lookup(m) != None)))]
+                #[cfg_attr(creusot, invariant(nodes_cover(remaining@, *e)))]
+                #[cfg_attr(creusot, invariant(exact(remaining@, *e, *done)))]
+                #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+                    ==> done.get(i) == (has(*order0, src(*e, i))
+                        || (src(*e, i) == node.deep_model() && self.places.get(i) < k@))))]
                 #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < queue@.len()
                     ==> remaining@.lookup(queue@[k].deep_model()) == Some(0usize)))]
                 #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < order@.len()
                     ==> remaining@.lookup(order@[k].deep_model()) == Some(0usize)))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
+                    remaining@.lookup(m) == Some(0usize) ==> has(queue@, m) || has(order@, m)))]
                 #[cfg_attr(creusot, invariant(distinct(queue@)))]
                 #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
                     !(has(order@, m) && has(queue@, m))))]
-                #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < (*self.edges).len()
-                    && has(*order0, src(*self.edges, i))
-                    ==> depth_of(depths@, src(*self.edges, i)) + 1
-                        <= depth_of(depths@, dst(*self.edges, i))))]
+                #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+                    && has(*order0, src(*e, i))
+                    ==> depth_of(depths@, src(*e, i)) + 1 <= depth_of(depths@, dst(*e, i))))]
                 #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
                     depth_of(depths@, m) <= max_depth@))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy>
+                    depth_of(depths@, m) <= order@.len()))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> depth_of(depths@, m) > 0
+                    ==> path_to(*e, longest.get(m), m)
+                        && longest.get(m).len() == depth_of(depths@, m)))]
+                #[cfg_attr(creusot, invariant(max_depth@ == 0
+                    || (path_to(*e, *deepest, dst(*e, deepest[deepest.len() - 1]))
+                        && deepest.len() == max_depth@)))]
                 #[cfg_attr(creusot, invariant(depth_of(depths@, node.deep_model()) == node_depth@))]
                 #[cfg_attr(creusot, invariant(forall<j: Int> 0 <= j && j < k@
                     ==> child_depth@ <= depth_of(depths@, members@[j].deep_model())))]
@@ -334,30 +514,68 @@ impl<N: Id> Dag<N> {
                     let Some(member) = members.get(k) else {
                         break;
                     };
-                    // A member that was already reached: the counts are not
-                    // those of the edges. Proved unreachable at level 3.
-                    let reached = match remaining.get_mut(member) {
-                        Some(degree) => {
-                            if *degree == 0 {
-                                None
-                            } else {
-                                *degree = degree.saturating_sub(1);
-                                Some(*degree == 0)
-                            }
-                        }
-                        None => None,
+                    // The edge of this entry. It was not followed before.
+                    #[cfg(creusot)]
+                    let i = snapshot!(self.slots.get((node.deep_model(), k@)));
+                    proof_assert!(
+                        0 <= *i
+                            && *i < e.len()
+                            && src(*e, *i) == node.deep_model()
+                            && dst(*e, *i) == member.deep_model()
+                    );
+                    proof_assert!(!has(*order0, node.deep_model()));
+                    proof_assert!(self.places.get(*i) == k@);
+                    proof_assert!(!done.get(*i));
+                    proof_assert!({
+                        lemma_pending_positive(*e, *done, *i, member.deep_model(), e.len());
+                        pending(*e, *done, member.deep_model(), e.len()) >= 1
+                    });
+                    #[cfg(creusot)]
+                    let done0 = snapshot!(*done);
+                    let Some(degree) = remaining.get_mut(member) else {
+                        // Proved unreachable: both ends of an edge are nodes.
+                        proof_assert!(false);
+                        break;
                     };
-                    let Some(now_zero) = reached else {
-                        return Traversal {
-                            order,
-                            max_depth,
-                            complete: false,
-                            #[cfg(creusot)]
-                            rank: snapshot!(|m: N::DeepModelTy| depth_of(depths@, m)),
-                        };
-                    };
+                    *degree = degree.saturating_sub(1);
+                    let now_zero = *degree == 0;
+                    #[cfg(creusot)]
+                    {
+                        done = snapshot!(done0.set(*i, true));
+                    }
+                    proof_assert!({
+                        lemma_pending_mark_all(*e, *done0, *i, e.len());
+                        exact(remaining@, *e, *done)
+                    });
                     proof_assert!(!has(order@, member.deep_model()));
                     proof_assert!(!has(queue@, member.deep_model()));
+                    // The longest path found to the node, and then this edge.
+                    #[cfg(creusot)]
+                    let through = snapshot!(extended(
+                        longest.get(node.deep_model()),
+                        node_depth@ == 0,
+                        *i
+                    ));
+                    proof_assert!(node_depth@ > 0
+                        ==> path_to(*e, longest.get(node.deep_model()), src(*e, *i)));
+                    proof_assert!({
+                        lemma_extended(*e, longest.get(node.deep_model()), node_depth@ == 0, *i);
+                        path_to(*e, *through, member.deep_model())
+                            && through.len() == child_depth@
+                            && through[through.len() - 1] == *i
+                    });
+                    #[cfg(creusot)]
+                    let depths0 = snapshot!(depths@);
+                    #[cfg(creusot)]
+                    {
+                        longest = snapshot!(
+                            if depth_of(*depths0, member.deep_model()) < child_depth@ {
+                                longest.set(member.deep_model(), *through)
+                            } else {
+                                *longest
+                            }
+                        );
+                    }
                     match depths.get_mut(member) {
                         Some(depth) => {
                             if *depth < child_depth {
@@ -368,8 +586,23 @@ impl<N: Id> Dag<N> {
                             depths.insert(*member, child_depth);
                         }
                     }
+                    proof_assert!(forall<m: N::DeepModelTy> m != member.deep_model()
+                        ==> depth_of(depths@, m) == depth_of(*depths0, m));
+                    proof_assert!(depth_of(depths@, member.deep_model())
+                    == if depth_of(*depths0, member.deep_model()) < child_depth@ {
+                        child_depth@
+                    } else {
+                        depth_of(*depths0, member.deep_model())
+                    });
+                    proof_assert!(forall<m: N::DeepModelTy> depth_of(depths@, m) > 0
+                        ==> path_to(*e, longest.get(m), m)
+                            && longest.get(m).len() == depth_of(depths@, m));
                     if max_depth < child_depth {
                         max_depth = child_depth;
+                        #[cfg(creusot)]
+                        {
+                            deepest = snapshot!(*through);
+                        }
                     }
                     if now_zero {
                         #[cfg(creusot)]
@@ -378,14 +611,21 @@ impl<N: Id> Dag<N> {
                         proof_assert!({
                             lemma_distinct_snoc(*queue1, *member);
                             lemma_has_snoc_inv(*queue1, *member);
+                            lemma_has_snoc(*queue1, *member);
                             true
                         });
                     }
                     k = k.saturating_add(1);
                 }
-                proof_assert!(forall<i: Int> 0 <= i && i < (*self.edges).len()
-                    && src(*self.edges, i) == node.deep_model()
-                    ==> has(members@, dst(*self.edges, i)));
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    && src(*e, i) == node.deep_model()
+                    ==> 0 <= self.places.get(i) && self.places.get(i) < members@.len()
+                        && dst(*e, i) == members@[self.places.get(i)].deep_model());
+            } else {
+                // No list: the node has no edge.
+                proof_assert!(listed(self.children@, node.deep_model()).len() == 0);
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    ==> src(*e, i) != node.deep_model());
             }
         }
         let complete = order.len() == node_count;
@@ -393,10 +633,22 @@ impl<N: Id> Dag<N> {
             lemma_distinct_keys_cover(remaining@, order@);
             forall<x: N::DeepModelTy> remaining@.lookup(x) != None ==> has(order@, x)
         });
-        proof_assert!(complete ==> forall<i: Int> 0 <= i && i < (*self.edges).len()
-            ==> has(order@, src(*self.edges, i)));
+        proof_assert!(complete ==> forall<i: Int> 0 <= i && i < e.len()
+            ==> has(order@, src(*e, i)));
         proof_assert!(complete
-            ==> ranked(*self.edges, |m: N::DeepModelTy| depth_of(depths@, m)));
+            ==> ranked(*e, |m: N::DeepModelTy| depth_of(depths@, m)));
+        proof_assert!(complete ==> {
+            lemma_ranked_depth::<N>(*e, |m: N::DeepModelTy| depth_of(depths@, m), max_depth@);
+            is_depth(*e, max_depth@)
+        });
+        proof_assert!(!complete ==> {
+            lemma_distinct_keys_missing(remaining@, order@);
+            exists<x: N::DeepModelTy> remaining@.lookup(x) != None && !has(order@, x)
+        });
+        proof_assert!(!complete ==> {
+            lemma_kahn_stuck(*e, remaining@, *done, order@);
+            !acyclic(*e)
+        });
         Traversal {
             order,
             max_depth,
@@ -407,35 +659,606 @@ impl<N: Id> Dag<N> {
     }
 }
 
-/// Whether `to` is reachable from `from` along one or more edges, or is
-/// `from` itself.
-fn has_path<N: Id>(children: &HashMap<N, Vec<N>>, from: N, to: N) -> bool {
-    let mut pending = Vec::new();
-    pending.push(from);
-    let mut visited: HashSet<N> = HashSet::new();
-    while let Some(current) = pending.pop() {
-        if current == to {
-            return true;
+impl<N: Id> Dag<N> {
+    /// Whether `to` is `from` itself or is reachable from it along the edges.
+    ///
+    /// Every node waiting to be visited is `from` or has a path from it.
+    /// When none is left, the visited nodes are closed under the edges,
+    /// hold `from` and do not hold `to`.
+    #[cfg_attr(creusot, ensures(result == (from.deep_model() == to.deep_model()
+        || exists<p: Seq<Int>> path(*self.edges, p, from.deep_model(), to.deep_model()))))]
+    fn reaches(&self, from: N, to: N) -> bool {
+        #[cfg(creusot)]
+        let e = snapshot!(*self.edges);
+        let mut pending = Vec::new();
+        pending.push(from);
+        let mut visited: HashSet<N> = HashSet::new();
+        // A path from `from` to each node that was found.
+        #[cfg(creusot)]
+        let mut via = snapshot!(|_m: N::DeepModelTy| Seq::<Int>::empty());
+        proof_assert!(pending@[0] == from);
+        #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < pending@.len()
+            ==> pending@[k].deep_model() == from.deep_model()
+                || path(*e, via.get(pending@[k].deep_model()), from.deep_model(),
+                    pending@[k].deep_model())))]
+        #[cfg_attr(creusot, invariant(!visited@.contains(&to.deep_model())))]
+        #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+            && visited@.contains(&src(*e, i))
+            ==> visited@.contains(&dst(*e, i)) || has(pending@, dst(*e, i))))]
+        #[cfg_attr(creusot, invariant(visited@.contains(&from.deep_model())
+            || has(pending@, from.deep_model())))]
+        // Not `while let`: the proof names the stack as it is before the pop.
+        #[allow(clippy::while_let_loop)]
+        loop {
+            #[cfg(creusot)]
+            let pending0 = snapshot!(pending@);
+            let Some(current) = pending.pop() else {
+                break;
+            };
+            proof_assert!({
+                lemma_has_init(*pending0);
+                true
+            });
+            proof_assert!(current == pending0[pending0.len() - 1]);
+            if current == to {
+                proof_assert!(from.deep_model() != to.deep_model()
+                    ==> path(*e, via.get(to.deep_model()), from.deep_model(), to.deep_model()));
+                return true;
+            }
+            if !visited.insert(current) {
+                continue;
+            }
+            if let Some(members) = self.children.get(&current) {
+                proof_assert!(listed(self.children@, current.deep_model()) == members@);
+                proof_assert!(slotted(self.children@, *e, *self.slots, *self.places));
+                let mut k: usize = 0;
+                #[cfg_attr(creusot, invariant(k@ <= members@.len()))]
+                #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < pending@.len()
+                    ==> pending@[k].deep_model() == from.deep_model()
+                        || path(*e, via.get(pending@[k].deep_model()), from.deep_model(),
+                            pending@[k].deep_model())))]
+                #[cfg_attr(creusot, invariant(current.deep_model() == from.deep_model()
+                    || path(*e, via.get(current.deep_model()), from.deep_model(),
+                        current.deep_model())))]
+                #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+                    && visited@.contains(&src(*e, i))
+                    && (src(*e, i) != current.deep_model() || self.places.get(i) < k@)
+                    ==> visited@.contains(&dst(*e, i)) || has(pending@, dst(*e, i))))]
+                #[cfg_attr(creusot, invariant(visited@.contains(&from.deep_model())
+                    || has(pending@, from.deep_model())))]
+                #[cfg_attr(creusot, variant(members@.len() - k@))]
+                while k < members.len() {
+                    let Some(member) = members.get(k) else {
+                        break;
+                    };
+                    #[cfg(creusot)]
+                    let i = snapshot!(self.slots.get((current.deep_model(), k@)));
+                    proof_assert!(
+                        0 <= *i
+                            && *i < e.len()
+                            && src(*e, *i) == current.deep_model()
+                            && dst(*e, *i) == member.deep_model()
+                    );
+                    proof_assert!(self.places.get(*i) == k@);
+                    #[cfg(creusot)]
+                    let via0 = snapshot!(*via);
+                    #[cfg(creusot)]
+                    let found = snapshot!(extended(
+                        via0.get(current.deep_model()),
+                        current.deep_model() == from.deep_model(),
+                        *i
+                    ));
+                    proof_assert!({
+                        lemma_extended_from(
+                            *e,
+                            via0.get(current.deep_model()),
+                            current.deep_model() == from.deep_model(),
+                            *i,
+                            from.deep_model(),
+                        );
+                        path(*e, *found, from.deep_model(), member.deep_model())
+                    });
+                    // A self-loop keeps the path to the node it is at.
+                    #[cfg(creusot)]
+                    {
+                        via = snapshot!(if member.deep_model() == current.deep_model() {
+                            *via0
+                        } else {
+                            via0.set(member.deep_model(), *found)
+                        });
+                    }
+                    #[cfg(creusot)]
+                    let pending1 = snapshot!(pending@);
+                    pending.push(*member);
+                    proof_assert!({
+                        lemma_has_snoc(*pending1, *member);
+                        true
+                    });
+                    proof_assert!(forall<k: Int> 0 <= k && k < pending1.len()
+                        ==> pending@[k] == pending1[k]);
+                    proof_assert!(pending@[pending1.len()] == *member);
+                    k = k.saturating_add(1);
+                }
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    && src(*e, i) == current.deep_model()
+                    ==> self.places.get(i) < members@.len());
+            } else {
+                // No list: the node has no edge.
+                proof_assert!(listed(self.children@, current.deep_model()).len() == 0);
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    ==> src(*e, i) != current.deep_model());
+            }
         }
-        if !visited.insert(current) {
-            continue;
-        }
-        let Some(members) = children.get(&current) else {
-            continue;
-        };
-        for member in members {
-            pending.push(*member);
+        #[cfg(creusot)]
+        let inside = snapshot!(|x: N::DeepModelTy| visited@.contains(&x));
+        proof_assert!(pending@.len() == 0);
+        proof_assert!(forall<m: N::DeepModelTy> !has(pending@, m));
+        proof_assert!(forall<x: N::DeepModelTy> inside.get(x) == visited@.contains(&x));
+        proof_assert!(forall<i: Int> 0 <= i && i < e.len() && inside.get(src(*e, i))
+            ==> inside.get(dst(*e, i)));
+        proof_assert!(inside.get(from.deep_model()) && !inside.get(to.deep_model()));
+        proof_assert!({
+            lemma_closed_unreachable(*e, *inside, from.deep_model(), to.deep_model());
+            forall<p: Seq<Int>> !path(*e, p, from.deep_model(), to.deep_model())
+        });
+        false
+    }
+}
+
+/// For every set, the sets above it, in a graph with no cycle and no two
+/// paths between the same sets.
+struct Ancestors<N: Id> {
+    /// set -> every set it is in, directly or through other sets, each
+    /// once. A set that is in no other has no entry.
+    lists: HashMap<N, Vec<N>>,
+    #[cfg(creusot)]
+    edges: Snapshot<Seq<SetEdge<N>>>,
+}
+
+#[cfg(creusot)]
+impl<N: Id> Invariant for Ancestors<N> {
+    #[logic]
+    fn invariant(self) -> bool {
+        pearlite! {
+            acyclic(*self.edges)
+            && unique_paths(*self.edges)
+            && (forall<m: N::DeepModelTy> distinct(listed(self.lists@, m)))
+            && (forall<a: N::DeepModelTy, m: N::DeepModelTy> has(listed(self.lists@, m), a)
+                == exists<p: Seq<Int>> path(*self.edges, p, a, m))
         }
     }
-    false
+}
+
+/// The sets listed above `node`, and `node`.
+#[cfg_attr(creusot, ensures(result@ == listed(lists@, node.deep_model()).snoc(node)))]
+fn with_ancestors<N: Id>(lists: &HashMap<N, Vec<N>>, node: N) -> Vec<N> {
+    let mut all = Vec::new();
+    if let Some(list) = lists.get(&node) {
+        let mut r: usize = 0;
+        #[cfg_attr(creusot, invariant(r@ <= list@.len()))]
+        #[cfg_attr(creusot, invariant(all@ == list@.subsequence(0, r@)))]
+        #[cfg_attr(creusot, variant(list@.len() - r@))]
+        while r < list.len() {
+            let Some(ancestor) = list.get(r) else {
+                break;
+            };
+            proof_assert!(list@.subsequence(0, r@ + 1) == list@.subsequence(0, r@).snoc(*ancestor));
+            all.push(*ancestor);
+            r = r.saturating_add(1);
+        }
+        proof_assert!(list@.subsequence(0, r@) == list@);
+    }
+    all.push(node);
+    all
+}
+
+/// Lists every set of `above` in `below`, the sets above `member`, and
+/// records the pairs. False when a pair was there: `member` is under that
+/// set already.
+#[cfg_attr(creusot, ensures(forall<x: (N::DeepModelTy, N::DeepModelTy)>
+    (*pairs)@.contains(&x) ==> (^pairs)@.contains(&x)))]
+#[cfg_attr(creusot, ensures(result ==> (^below)@ == (*below)@.concat(above@)))]
+#[cfg_attr(creusot, ensures(result ==> forall<x: (N::DeepModelTy, N::DeepModelTy)>
+    (^pairs)@.contains(&x)
+    == ((*pairs)@.contains(&x) || (x.1 == member.deep_model() && has(above@, x.0)))))]
+#[cfg_attr(creusot, ensures(result ==> forall<r: Int> 0 <= r && r < above@.len()
+    ==> !(*pairs)@.contains(&(above@[r].deep_model(), member.deep_model()))))]
+#[cfg_attr(creusot, ensures(!result ==> !distinct(above@)
+    || exists<r: Int> 0 <= r && r < above@.len()
+        && (*pairs)@.contains(&(above@[r].deep_model(), member.deep_model()))))]
+fn record_above<N: Id>(
+    pairs: &mut HashSet<(N, N)>,
+    below: &mut Vec<N>,
+    above: &[N],
+    member: N,
+) -> bool {
+    #[cfg(creusot)]
+    let pairs0 = snapshot!(pairs@);
+    #[cfg(creusot)]
+    let below0 = snapshot!(below@);
+    let mut r: usize = 0;
+    #[cfg_attr(creusot, invariant(r@ <= above@.len()))]
+    #[cfg_attr(creusot, invariant(below@ == below0.concat(above@.subsequence(0, r@))))]
+    #[cfg_attr(creusot, invariant(forall<x: (N::DeepModelTy, N::DeepModelTy)> pairs@.contains(&x)
+        == (pairs0.contains(&x)
+            || (x.1 == member.deep_model() && has(above@.subsequence(0, r@), x.0)))))]
+    #[cfg_attr(creusot, invariant(forall<q: Int> 0 <= q && q < r@
+        ==> !pairs0.contains(&(above@[q].deep_model(), member.deep_model()))))]
+    #[cfg_attr(creusot, invariant(distinct(above@.subsequence(0, r@))))]
+    #[cfg_attr(creusot, variant(above@.len() - r@))]
+    while r < above.len() {
+        let Some(ancestor) = above.get(r) else {
+            break;
+        };
+        proof_assert!(above@.subsequence(0, r@ + 1) == above@.subsequence(0, r@).snoc(*ancestor));
+        proof_assert!(forall<q: Int> 0 <= q && q < r@ ==> above@.subsequence(0, r@)[q] == above@[q]);
+        proof_assert!({
+            lemma_has_snoc(above@.subsequence(0, r@), *ancestor);
+            lemma_has_snoc_inv(above@.subsequence(0, r@), *ancestor);
+            true
+        });
+        if !pairs.insert((*ancestor, member)) {
+            return false;
+        }
+        proof_assert!({
+            lemma_distinct_snoc(above@.subsequence(0, r@), *ancestor);
+            distinct(above@.subsequence(0, r@ + 1))
+        });
+        proof_assert!(below0.concat(above@.subsequence(0, r@ + 1))
+            == below0.concat(above@.subsequence(0, r@)).snoc(*ancestor));
+        below.push(*ancestor);
+        r = r.saturating_add(1);
+    }
+    proof_assert!(above@.subsequence(0, r@) == above@);
+    true
+}
+
+impl<N: Id> Dag<N> {
+    /// The sets above every set, or `None` when two paths lead from one set
+    /// to another. `order` is a topological order of the nodes.
+    ///
+    /// The edges are taken container by container in that order. When an
+    /// edge is taken, every path to its container is recorded already, so
+    /// the paths that end with the edge are those, each extended by it, and
+    /// the edge alone. A set recorded twice above another has two paths.
+    #[cfg_attr(creusot, requires(acyclic(*self.edges)))]
+    #[cfg_attr(creusot, requires(distinct(order@)))]
+    #[cfg_attr(creusot, requires(topological(*self.edges, order@)))]
+    #[cfg_attr(creusot, requires(forall<i: Int> 0 <= i && i < self.edges.len()
+        ==> has(order@, src(*self.edges, i)) && has(order@, dst(*self.edges, i))))]
+    #[cfg_attr(creusot, ensures(match result {
+        Some(ancestors) => *ancestors.edges == *self.edges,
+        None => !unique_paths(*self.edges),
+    }))]
+    fn ancestors(&self, order: &[N]) -> Option<Ancestors<N>> {
+        #[cfg(creusot)]
+        let e = snapshot!(*self.edges);
+        proof_assert!({
+            lemma_positions(order@);
+            lemma_topological_positions(*e, order@);
+            true
+        });
+        proof_assert!(slotted(self.children@, *e, *self.slots, *self.places));
+        let mut lists: HashMap<N, Vec<N>> = HashMap::new();
+        // (a set above, a set): the pairs of `lists`.
+        let mut pairs: HashSet<(N, N)> = HashSet::new();
+        // The edges taken, and the path behind each pair.
+        #[cfg(creusot)]
+        let mut done = snapshot!(none_done());
+        #[cfg(creusot)]
+        let mut paths = snapshot!(|_x: (N::DeepModelTy, N::DeepModelTy)| Seq::<Int>::empty());
+        let mut t: usize = 0;
+        #[cfg_attr(creusot, invariant(t@ <= order@.len()))]
+        #[cfg_attr(creusot, invariant(recorded(*e, *done, pairs@, *paths)))]
+        #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+            ==> done.get(i) == (position(order@, src(*e, i)) < t@)))]
+        #[cfg_attr(creusot, invariant(forall<a: N::DeepModelTy, m: N::DeepModelTy>
+            pairs@.contains(&(a, m)) == has(listed(lists@, m), a)))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> distinct(listed(lists@, m))))]
+        #[cfg_attr(creusot, variant(order@.len() - t@))]
+        while t < order.len() {
+            let Some(node) = order.get(t) else {
+                break;
+            };
+            proof_assert!(position(order@, node.deep_model()) == t@);
+            if let Some(members) = self.children.get(node) {
+                proof_assert!(listed(self.children@, node.deep_model()) == members@);
+                let all = with_ancestors(&lists, *node);
+                proof_assert!({
+                    lemma_has_snoc(listed(lists@, node.deep_model()), *node);
+                    lemma_has_snoc_inv(listed(lists@, node.deep_model()), *node);
+                    forall<a: N::DeepModelTy> has(all@, a)
+                        == (pairs@.contains(&(a, node.deep_model())) || a == node.deep_model())
+                });
+                // A set is not above itself: that would be a cycle.
+                proof_assert!(!pairs@.contains(&(node.deep_model(), node.deep_model())));
+                proof_assert!({
+                    lemma_distinct_snoc(listed(lists@, node.deep_model()), *node);
+                    distinct(all@)
+                });
+                // Every edge into the node comes from an earlier node.
+                proof_assert!(forall<j: Int> 0 <= j && j < e.len() && dst(*e, j) == node.deep_model()
+                    ==> done.get(j));
+                let mut k: usize = 0;
+                #[cfg_attr(creusot, invariant(k@ <= members@.len()))]
+                #[cfg_attr(creusot, invariant(recorded(*e, *done, pairs@, *paths)))]
+                #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < e.len()
+                    ==> done.get(i) == (position(order@, src(*e, i)) < t@
+                        || (src(*e, i) == node.deep_model() && self.places.get(i) < k@))))]
+                #[cfg_attr(creusot, invariant(forall<a: N::DeepModelTy, m: N::DeepModelTy>
+                    pairs@.contains(&(a, m)) == has(listed(lists@, m), a)))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> distinct(listed(lists@, m))))]
+                #[cfg_attr(creusot, invariant(forall<a: N::DeepModelTy> has(all@, a)
+                    == (pairs@.contains(&(a, node.deep_model())) || a == node.deep_model())))]
+                #[cfg_attr(creusot, invariant(forall<j: Int> 0 <= j && j < e.len()
+                    && dst(*e, j) == node.deep_model() ==> done.get(j)))]
+                #[cfg_attr(creusot, variant(members@.len() - k@))]
+                while k < members.len() {
+                    let Some(member) = members.get(k) else {
+                        break;
+                    };
+                    #[cfg(creusot)]
+                    let i = snapshot!(self.slots.get((node.deep_model(), k@)));
+                    proof_assert!(
+                        0 <= *i
+                            && *i < e.len()
+                            && src(*e, *i) == node.deep_model()
+                            && dst(*e, *i) == member.deep_model()
+                    );
+                    proof_assert!(self.places.get(*i) == k@);
+                    proof_assert!(!done.get(*i));
+                    // Not a self-loop: that would be a cycle.
+                    proof_assert!(Seq::singleton(*i)[0] == *i);
+                    proof_assert!(path(
+                        *e,
+                        Seq::singleton(*i),
+                        node.deep_model(),
+                        member.deep_model()
+                    ));
+                    proof_assert!(member.deep_model() != node.deep_model());
+                    #[cfg(creusot)]
+                    let pairs0 = snapshot!(pairs@);
+                    #[cfg(creusot)]
+                    let paths0 = snapshot!(*paths);
+                    #[cfg(creusot)]
+                    let done0 = snapshot!(*done);
+                    #[cfg(creusot)]
+                    let lists0 = snapshot!(lists@);
+                    let fresh = match lists.get_mut(member) {
+                        Some(below) => record_above(&mut pairs, below, &all, *member),
+                        None => {
+                            let mut below = Vec::new();
+                            let fresh = record_above(&mut pairs, &mut below, &all, *member);
+                            lists.insert(*member, below);
+                            fresh
+                        }
+                    };
+                    if !fresh {
+                        proof_assert!(exists<r: Int> 0 <= r && r < all@.len()
+                            && pairs0.contains(&(all@[r].deep_model(), member.deep_model())));
+                        proof_assert!(forall<r: Int> 0 <= r && r < all@.len()
+                        && pairs0.contains(&(all@[r].deep_model(), member.deep_model()))
+                        ==> {
+                            lemma_recorded_clash(
+                                *e, *done0, *pairs0, *paths0, *i, all@[r].deep_model());
+                            !unique_paths(*e)
+                        });
+                        return None;
+                    }
+                    proof_assert!(listed(lists@, member.deep_model())
+                        == listed(*lists0, member.deep_model()).concat(all@));
+                    proof_assert!(forall<m: N::DeepModelTy> m != member.deep_model()
+                        ==> listed(lists@, m) == listed(*lists0, m));
+                    #[cfg(creusot)]
+                    {
+                        paths = snapshot!(|x: (N::DeepModelTy, N::DeepModelTy)|
+                        if x.1 == member.deep_model() && has(all@, x.0) {
+                            extended(
+                                paths0.get((x.0, node.deep_model())),
+                                x.0 == node.deep_model(),
+                                *i,
+                            )
+                        } else {
+                            paths0.get(x)
+                        });
+                        done = snapshot!(done0.set(*i, true));
+                    }
+                    proof_assert!(forall<a: N::DeepModelTy> has(all@, a)
+                        ==> !pairs0.contains(&(a, member.deep_model())));
+                    proof_assert!(forall<x: (N::DeepModelTy, N::DeepModelTy)> paths.get(x)
+                    == if x.1 == dst(*e, *i) && has(all@, x.0) {
+                        extended(paths0.get((x.0, src(*e, *i))), x.0 == src(*e, *i), *i)
+                    } else {
+                        paths0.get(x)
+                    });
+                    proof_assert!(forall<x: (N::DeepModelTy, N::DeepModelTy)> pairs@.contains(&x)
+                        == (pairs0.contains(&x) || (x.1 == dst(*e, *i) && has(all@, x.0))));
+                    proof_assert!(forall<a: N::DeepModelTy> has(all@, a)
+                        == (pairs0.contains(&(a, src(*e, *i))) || a == src(*e, *i)));
+                    proof_assert!(forall<j: Int> 0 <= j && j < e.len()
+                        && dst(*e, j) == src(*e, *i) ==> done0.get(j));
+                    proof_assert!(recorded(*e, *done0, *pairs0, *paths0) && acyclic(*e));
+                    proof_assert!(step_ready(
+                        *e, *done0, *pairs0, *paths0, pairs@, *paths, all@, *i));
+                    proof_assert!(lemma_recorded_step(
+                        *e, *done0, *pairs0, *paths0, pairs@, *paths, all@, *i));
+                    proof_assert!(recorded(*e, *done, pairs@, *paths));
+                    proof_assert!({
+                        lemma_has_concat(listed(*lists0, member.deep_model()), all@);
+                        forall<a: N::DeepModelTy>
+                            pairs@.contains(&(a, member.deep_model()))
+                            == has(listed(lists@, member.deep_model()), a)
+                    });
+                    proof_assert!({
+                        lemma_distinct_concat(listed(*lists0, member.deep_model()), all@);
+                        distinct(listed(lists@, member.deep_model()))
+                    });
+                    k = k.saturating_add(1);
+                }
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    && src(*e, i) == node.deep_model()
+                    ==> self.places.get(i) < members@.len());
+            } else {
+                // No list: the node has no edge.
+                proof_assert!(listed(self.children@, node.deep_model()).len() == 0);
+                proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                    ==> src(*e, i) != node.deep_model());
+            }
+            proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+                ==> done.get(i) == (position(order@, src(*e, i)) < t@ + 1));
+            t = t.saturating_add(1);
+        }
+        proof_assert!(forall<i: Int> 0 <= i && i < e.len() ==> done.get(i));
+        proof_assert!({
+            lemma_recorded_all(*e, *done, pairs@, *paths);
+            unique_paths(*e)
+        });
+        Some(Ancestors {
+            lists,
+            #[cfg(creusot)]
+            edges: e,
+        })
+    }
+}
+
+impl<N: Id> Ancestors<N> {
+    /// Whether no account of `accounts` is in a set in two ways.
+    ///
+    /// Each membership claims its set and the sets above it for its
+    /// account. A claim made twice is two ways into that set.
+    #[cfg_attr(creusot, ensures(result == account_unique(*self.edges, accounts@)))]
+    fn accounts_unique<A: Id>(&self, accounts: &[AccountEdge<N, A>]) -> bool {
+        #[cfg(creusot)]
+        let e = snapshot!(*self.edges);
+        let mut claimed: HashSet<(N, A)> = HashSet::new();
+        // The membership behind each claim.
+        #[cfg(creusot)]
+        let mut by = snapshot!(|_x: (N::DeepModelTy, A::DeepModelTy)| 0);
+        let mut j: usize = 0;
+        #[cfg_attr(creusot, invariant(j@ <= accounts@.len()))]
+        #[cfg_attr(creusot, invariant(forall<s: N::DeepModelTy, x: A::DeepModelTy>
+            claimed@.contains(&(s, x))
+            ==> 0 <= by.get((s, x)) && by.get((s, x)) < j@
+                && accounts@[by.get((s, x))].account.deep_model() == x
+                && at_or_above(self.lists@, s, accounts@[by.get((s, x))].container.deep_model())))]
+        #[cfg_attr(creusot, invariant(forall<q: Int, s: N::DeepModelTy> 0 <= q && q < j@
+            && at_or_above(self.lists@, s, accounts@[q].container.deep_model())
+            ==> claimed@.contains(&(s, accounts@[q].account.deep_model()))
+                && by.get((s, accounts@[q].account.deep_model())) == q))]
+        #[cfg_attr(creusot, variant(accounts@.len() - j@))]
+        while j < accounts.len() {
+            let Some(account) = accounts.get(j) else {
+                break;
+            };
+            let container = account.container;
+            let holder = account.account;
+            if !claimed.insert((container, holder)) {
+                proof_assert!({
+                    lemma_two_holders(
+                        *e,
+                        accounts@,
+                        container.deep_model(),
+                        by.get((container.deep_model(), holder.deep_model())),
+                        j@,
+                    );
+                    !account_unique(*e, accounts@)
+                });
+                return false;
+            }
+            #[cfg(creusot)]
+            {
+                by = snapshot!(by.set((container.deep_model(), holder.deep_model()), j@));
+            }
+            if let Some(list) = self.lists.get(&container) {
+                proof_assert!(listed(self.lists@, container.deep_model()) == list@);
+                let mut r: usize = 0;
+                #[cfg_attr(creusot, invariant(r@ <= list@.len()))]
+                #[cfg_attr(creusot, invariant(forall<s: N::DeepModelTy, x: A::DeepModelTy>
+                    claimed@.contains(&(s, x))
+                    ==> 0 <= by.get((s, x)) && by.get((s, x)) <= j@
+                        && accounts@[by.get((s, x))].account.deep_model() == x
+                        && at_or_above(
+                            self.lists@, s, accounts@[by.get((s, x))].container.deep_model())
+                        && (by.get((s, x)) == j@ ==> s == container.deep_model()
+                            || has(list@.subsequence(0, r@), s))))]
+                #[cfg_attr(creusot, invariant(forall<q: Int, s: N::DeepModelTy> 0 <= q && q < j@
+                    && at_or_above(self.lists@, s, accounts@[q].container.deep_model())
+                    ==> claimed@.contains(&(s, accounts@[q].account.deep_model()))
+                        && by.get((s, accounts@[q].account.deep_model())) == q))]
+                #[cfg_attr(creusot, invariant(forall<s: N::DeepModelTy>
+                    s == container.deep_model() || has(list@.subsequence(0, r@), s)
+                    ==> claimed@.contains(&(s, holder.deep_model()))
+                        && by.get((s, holder.deep_model())) == j@))]
+                #[cfg_attr(creusot, variant(list@.len() - r@))]
+                while r < list.len() {
+                    let Some(set) = list.get(r) else {
+                        break;
+                    };
+                    proof_assert!(list@.subsequence(0, r@ + 1)
+                        == list@.subsequence(0, r@).snoc(*set));
+                    proof_assert!(forall<q: Int> 0 <= q && q < r@
+                        ==> list@.subsequence(0, r@)[q] == list@[q]);
+                    proof_assert!({
+                        lemma_has_snoc(list@.subsequence(0, r@), *set);
+                        lemma_has_snoc_inv(list@.subsequence(0, r@), *set);
+                        true
+                    });
+                    // The set is above the container, so it is not the
+                    // container, and the list has it once.
+                    proof_assert!(has(list@, set.deep_model()));
+                    proof_assert!(set.deep_model() != container.deep_model());
+                    proof_assert!(!has(list@.subsequence(0, r@), set.deep_model()));
+                    if !claimed.insert((*set, holder)) {
+                        proof_assert!(by.get((set.deep_model(), holder.deep_model())) < j@);
+                        proof_assert!({
+                            lemma_two_holders(
+                                *e,
+                                accounts@,
+                                set.deep_model(),
+                                by.get((set.deep_model(), holder.deep_model())),
+                                j@,
+                            );
+                            !account_unique(*e, accounts@)
+                        });
+                        return false;
+                    }
+                    #[cfg(creusot)]
+                    {
+                        by = snapshot!(by.set((set.deep_model(), holder.deep_model()), j@));
+                    }
+                    r = r.saturating_add(1);
+                }
+                proof_assert!(list@.subsequence(0, r@) == list@);
+            } else {
+                proof_assert!(listed(self.lists@, container.deep_model()).len() == 0);
+            }
+            j = j.saturating_add(1);
+        }
+        proof_assert!(j@ == accounts@.len());
+        proof_assert!(acyclic(*e) && unique_paths(*e));
+        proof_assert!(forall<a: N::DeepModelTy, m: N::DeepModelTy> has(listed(self.lists@, m), a)
+            == exists<p: Seq<Int>> path(*e, p, a, m));
+        proof_assert!(forall<q: Int, s: N::DeepModelTy> 0 <= q && q < accounts@.len()
+            && at_or_above(self.lists@, s, accounts@[q].container.deep_model())
+            ==> by.get((s, accounts@[q].account.deep_model())) == q);
+        proof_assert!(all_claimed(*e, accounts@, self.lists@, *by));
+        proof_assert!(lemma_accounts_unique(*e, accounts@, self.lists@, *by));
+        proof_assert!(account_unique(*e, accounts@));
+        true
+    }
 }
 
 /// The depth of the graph of `existing` and the first `take` of `proposed`.
+#[cfg_attr(creusot, requires(take@ <= proposed@.len()))]
+#[cfg_attr(creusot, requires(existing@.len() + proposed@.len() <= usize::MAX@))]
+#[cfg_attr(creusot, requires(acyclic(upto(existing@, proposed@, take@))))]
+#[cfg_attr(creusot, ensures(is_depth(upto(existing@, proposed@, take@), result@)))]
 fn prefix_depth<N: Id>(existing: &[SetEdge<N>], proposed: &[SetEdge<N>], take: usize) -> usize {
     let prefix = match proposed.get(..take) {
         Some(prefix) => prefix,
         None => proposed,
     };
+    proof_assert!(prefix@ == proposed@.subsequence(0, take@));
     let no_accounts: &[AccountEdge<N, N>] = &[];
     let (dag, indegree) = Dag::build(existing, prefix, no_accounts);
     dag.traverse(indegree).max_depth
@@ -445,11 +1268,38 @@ fn prefix_depth<N: Id>(existing: &[SetEdge<N>], proposed: &[SetEdge<N>], take: u
 /// `max_depth`, given that with all of them it is. Each probe rebuilds the
 /// graph of its prefix, O(E log P); this runs only for a batch that is being
 /// rejected.
+///
+/// A graph with fewer of the proposed edges is no deeper, which is what
+/// lets the search halve.
+#[cfg_attr(creusot, requires(existing@.len() + proposed@.len() <= usize::MAX@))]
+#[cfg_attr(creusot, requires(acyclic(existing@.concat(proposed@))))]
+#[cfg_attr(creusot, requires(!depth_at_most(existing@.concat(proposed@), max_depth@)))]
+#[cfg_attr(creusot, ensures(match result {
+    MembershipRejection::StoredDepthExceeded { depth } =>
+        is_depth(existing@, depth@) && depth@ > max_depth@,
+    MembershipRejection::DepthExceeded { proposed: index, depth } =>
+        index@ < proposed@.len()
+        && is_depth(upto(existing@, proposed@, index@ + 1), depth@)
+        && depth@ > max_depth@
+        && depth_at_most(upto(existing@, proposed@, index@), max_depth@),
+    _ => false,
+}))]
 fn first_depth_overflow<N: Id>(
     existing: &[SetEdge<N>],
     proposed: &[SetEdge<N>],
     max_depth: usize,
 ) -> MembershipRejection {
+    // Every graph probed is the first edges of the whole one: no cycle.
+    proof_assert!(forall<k: Int> 0 <= k && k <= proposed@.len() ==> {
+        lemma_upto(existing@, proposed@, k, proposed@.len());
+        lemma_prefix_paths(upto(existing@, proposed@, k), existing@.concat(proposed@));
+        acyclic(upto(existing@, proposed@, k))
+    });
+    proof_assert!({
+        lemma_upto(existing@, proposed@, 0, 0);
+        upto(existing@, proposed@, 0) == existing@
+            && upto(existing@, proposed@, proposed@.len()) == existing@.concat(proposed@)
+    });
     let stored = prefix_depth(existing, proposed, 0);
     if stored > max_depth {
         return MembershipRejection::StoredDepthExceeded { depth: stored };
@@ -458,17 +1308,23 @@ fn first_depth_overflow<N: Id>(
     // 0 is not, and the prefix of `len` is.
     let mut low: usize = 1;
     let mut high = proposed.len();
+    #[cfg_attr(creusot, invariant(1 <= low@ && low@ <= high@ && high@ <= proposed@.len()))]
+    #[cfg_attr(creusot, invariant(depth_at_most(upto(existing@, proposed@, low@ - 1), max_depth@)))]
+    #[cfg_attr(creusot, invariant(!depth_at_most(upto(existing@, proposed@, high@), max_depth@)))]
+    #[cfg_attr(creusot, variant(high@ - low@))]
     while low < high {
         let middle = low.saturating_add(high.saturating_sub(low) / 2);
+        proof_assert!(low@ <= middle@ && middle@ < high@);
         if prefix_depth(existing, proposed, middle) > max_depth {
             high = middle;
         } else {
             low = middle.saturating_add(1);
         }
     }
+    let depth = prefix_depth(existing, proposed, low);
     MembershipRejection::DepthExceeded {
         proposed: low.saturating_sub(1),
-        depth: prefix_depth(existing, proposed, low),
+        depth,
     }
 }
 
@@ -476,10 +1332,48 @@ fn first_depth_overflow<N: Id>(
 /// accounts held directly by its sets.
 ///
 /// The checks run in this order: cycle, duplicate path, depth.
-#[cfg_attr(creusot, ensures(match result {
+///
+/// Each result is returned exactly in its case; the cases exclude one
+/// another. The contract holds when the edges are at most `usize::MAX` in
+/// all, which they are unless the identifiers take no memory.
+#[cfg_attr(creusot, ensures(existing@.len() + proposed@.len() <= usize::MAX@ ==> match result {
     Ok(_) => acyclic(existing@.concat(proposed@))
+        && unique_paths(existing@.concat(proposed@))
+        && account_unique(existing@.concat(proposed@), accounts@)
         && depth_at_most(existing@.concat(proposed@), max_depth@),
-    Err(_) => true,
+    // The first proposed edge that is a self-loop or whose member reaches
+    // its container. Proposed edge `index` is edge `existing.len() + index`
+    // of the graph.
+    Err(MembershipRejection::Cycle { proposed: index }) =>
+        !acyclic(existing@.concat(proposed@))
+        && index@ < proposed@.len()
+        && on_cycle(existing@.concat(proposed@), existing@.len() + index@)
+        && (forall<x: Int> existing@.len() <= x && x < existing@.len() + index@
+            ==> !on_cycle(existing@.concat(proposed@), x)),
+    Err(MembershipRejection::StoredCycle) =>
+        !acyclic(existing@.concat(proposed@))
+        && (forall<x: Int> existing@.len() <= x && x < existing@.len() + proposed@.len()
+            ==> !on_cycle(existing@.concat(proposed@), x)),
+    Err(MembershipRejection::DuplicatePath) =>
+        acyclic(existing@.concat(proposed@))
+        && !(unique_paths(existing@.concat(proposed@))
+            && account_unique(existing@.concat(proposed@), accounts@)),
+    // `depth` is the depth with the proposed edges up to and including
+    // the one named; with fewer, the graph is within the limit.
+    Err(MembershipRejection::DepthExceeded { proposed: index, depth }) =>
+        acyclic(existing@.concat(proposed@))
+        && unique_paths(existing@.concat(proposed@))
+        && account_unique(existing@.concat(proposed@), accounts@)
+        && index@ < proposed@.len()
+        && is_depth(upto(existing@, proposed@, index@ + 1), depth@)
+        && depth@ > max_depth@
+        && depth_at_most(upto(existing@, proposed@, index@), max_depth@),
+    Err(MembershipRejection::StoredDepthExceeded { depth }) =>
+        acyclic(existing@.concat(proposed@))
+        && unique_paths(existing@.concat(proposed@))
+        && account_unique(existing@.concat(proposed@), accounts@)
+        && is_depth(existing@, depth@)
+        && depth@ > max_depth@,
 }))]
 pub fn check_set_memberships<N: Id, A: Id>(
     existing: &[SetEdge<N>],
@@ -487,90 +1381,56 @@ pub fn check_set_memberships<N: Id, A: Id>(
     accounts: &[AccountEdge<N, A>],
     max_depth: usize,
 ) -> Result<(), MembershipRejection> {
+    // More edges than `usize` counts. Slices of identifiers that take
+    // memory cannot be that long; the contract does not cover this case.
+    if existing.len().checked_add(proposed.len()).is_none() {
+        return Err(MembershipRejection::StoredCycle);
+    }
+    #[cfg(creusot)]
+    let e = snapshot!(existing@.concat(proposed@));
     let (dag, indegree) = Dag::build(existing, proposed, accounts);
     let traversal = dag.traverse(indegree);
 
     if !traversal.complete {
         let mut index: usize = 0;
-        for edge in proposed {
-            if edge.container == edge.member || has_path(&dag.children, edge.member, edge.container)
-            {
+        #[cfg_attr(creusot, invariant(index@ <= proposed@.len()))]
+        #[cfg_attr(creusot, invariant(forall<x: Int>
+            existing@.len() <= x && x < existing@.len() + index@ ==> !on_cycle(*e, x)))]
+        #[cfg_attr(creusot, variant(proposed@.len() - index@))]
+        while let Some(edge) = proposed.get(index) {
+            proof_assert!(e[existing@.len() + index@] == *edge);
+            proof_assert!(*dag.edges == *e);
+            if dag.reaches(edge.member, edge.container) {
+                proof_assert!(on_cycle(*e, existing@.len() + index@));
                 return Err(MembershipRejection::Cycle { proposed: index });
             }
+            proof_assert!(src(*e, existing@.len() + index@) != dst(*e, existing@.len() + index@));
+            proof_assert!(forall<p: Seq<Int>> !path(
+                *e,
+                p,
+                dst(*e, existing@.len() + index@),
+                src(*e, existing@.len() + index@)
+            ));
+            proof_assert!(!on_cycle(*e, existing@.len() + index@));
             index = index.saturating_add(1);
         }
         return Err(MembershipRejection::StoredCycle);
     }
+    proof_assert!({
+        lemma_ranked_acyclic::<N>(*e, *traversal.rank);
+        acyclic(*e)
+    });
+    proof_assert!(forall<i: Int> 0 <= i && i < e.len()
+        ==> has(traversal.order@, src(*e, i)) && has(traversal.order@, dst(*e, i)));
 
-    // `closure[n]` becomes `n` and every set above it. In topological order
-    // the closure of a set is complete before it is handed to its members,
-    // so a set arriving twice at a member has two paths down to it.
-    let mut closure: HashMap<N, HashSet<N>> = HashMap::new();
-    for node in &traversal.order {
-        let mut above = Vec::new();
-        above.push(*node);
-        match closure.get_mut(node) {
-            Some(own) => {
-                for ancestor in own.iter() {
-                    above.push(*ancestor);
-                }
-                own.insert(*node);
-            }
-            None => {
-                let mut own = HashSet::new();
-                own.insert(*node);
-                closure.insert(*node, own);
-            }
-        }
-        let Some(members) = dag.children.get(node) else {
-            continue;
-        };
-        for member in members {
-            match closure.get_mut(member) {
-                Some(below) => {
-                    for ancestor in &above {
-                        if !below.insert(*ancestor) {
-                            return Err(MembershipRejection::DuplicatePath);
-                        }
-                    }
-                }
-                None => {
-                    let mut below = HashSet::new();
-                    for ancestor in &above {
-                        if !below.insert(*ancestor) {
-                            return Err(MembershipRejection::DuplicatePath);
-                        }
-                    }
-                    closure.insert(*member, below);
-                }
-            }
-        }
+    let Some(ancestors) = dag.ancestors(&traversal.order) else {
+        return Err(MembershipRejection::DuplicatePath);
+    };
+    if !ancestors.accounts_unique(accounts) {
+        return Err(MembershipRejection::DuplicatePath);
     }
-
-    // Every set an account is in, directly or through the sets above, must
-    // be reached once.
-    let mut contained: HashSet<(N, A)> = HashSet::new();
-    for account in accounts {
-        let Some(above) = closure.get(&account.container) else {
-            continue;
-        };
-        for set in above.iter() {
-            if !contained.insert((*set, account.account)) {
-                return Err(MembershipRejection::DuplicatePath);
-            }
-        }
-    }
-
     if traversal.max_depth > max_depth {
         return Err(first_depth_overflow(existing, proposed, max_depth));
     }
-    proof_assert!({
-        lemma_ranked_acyclic::<N>(existing@.concat(proposed@), *traversal.rank);
-        acyclic(existing@.concat(proposed@))
-    });
-    proof_assert!({
-        lemma_ranked_depth::<N>(existing@.concat(proposed@), *traversal.rank, max_depth@);
-        depth_at_most(existing@.concat(proposed@), max_depth@)
-    });
     Ok(())
 }
