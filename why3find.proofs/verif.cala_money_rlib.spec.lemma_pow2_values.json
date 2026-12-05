@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_pow2_values": { "prover": "cvc4", "time": 0.047 } }
+  }
+}

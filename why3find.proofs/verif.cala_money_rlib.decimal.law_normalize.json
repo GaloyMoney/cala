@@ -1,0 +1,29 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_Decimal": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_law_normalize": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "alt-ergo", "time": 1.2 },
+              { "prover": "alt-ergo", "time": 0.016 },
+              { "prover": "alt-ergo", "time": 0.017 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "z3", "time": 0.043 },
+              { "prover": "alt-ergo", "time": 0.018 }
+            ]
+          }
+        ]
+      },
+      "vc_normalize": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

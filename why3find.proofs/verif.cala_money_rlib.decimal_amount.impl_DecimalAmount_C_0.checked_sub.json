@@ -1,0 +1,39 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_sub": { "prover": "z3", "time": 0.004 },
+      "vc_checked_sub_C": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.015 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.322 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "cvc5", "time": 0.193 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "cvc5", "time": 0.144 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "cvc5", "time": 0.186 }
+            ]
+          }
+        ]
+      },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Err": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Negative": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Overflow": { "prover": "z3", "time": 0.004 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.004 }
+    }
+  }
+}

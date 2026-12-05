@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_sub": { "prover": "z3", "time": 0.004 },
+      "vc_checked_sub_C": { "prover": "cvc5", "time": 1.3 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Err": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.004 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.004 }
+    }
+  }
+}

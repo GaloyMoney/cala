@@ -1,0 +1,29 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_parts_C": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_narrow_exact_SignedAmount_C": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.006 },
+              {
+                "tactic": "split_vc",
+                "children": [ { "prover": "z3", "time": 2.0 } ]
+              },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.034 }
+            ]
+          }
+        ]
+      },
+      "vc_split_units": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

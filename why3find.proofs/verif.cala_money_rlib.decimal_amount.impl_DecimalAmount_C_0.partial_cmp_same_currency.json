@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_Decimal": { "prover": "z3", "time": 0.004 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.004 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.004 },
+      "vc_partial_cmp_same_currency_C": { "prover": "cvc5", "time": 0.259 }
+    }
+  }
+}

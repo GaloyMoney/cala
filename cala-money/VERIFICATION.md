@@ -1,0 +1,233 @@
+# Verification of `cala-money`
+
+`cala-money` carries contracts for the [Creusot](https://github.com/creusot-rs/creusot)
+verifier (v0.15.0). They prove the money arithmetic correct for **all inputs**:
+every result is exact, or a rejection says exactly when and why it is not.
+This file is the guide to what is proved, what is trusted, and how to run it.
+It follows the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.2).
+
+Nothing here affects a normal build. `cfg(creusot)` is set only by
+`cargo creusot`; without it every contract attribute disappears and
+`creusot-std` (LGPL-2.1-or-later) is not compiled or linked.
+
+## The specification model
+
+Every value has a logic function `value38`: its value multiplied by `10^38`,
+which is always a whole number (`units * 10^(38 - exponent)`, negated for a
+negative signed value). Every contract that relates two values, of the same or
+different types, is an equality or inequality of `value38`. Equality and order
+of `Decimal`, `SignedDecimal` and the amount types are proved to agree with it,
+so `1.0 == 1`.
+
+The integer core (`raw.rs`) is stated over `pow10_spec(k) = 10^k`,
+`ceil_div`, `round_half` and `round_div` (`spec.rs`).
+
+## Proved and assumed
+
+**No contract is assumed.** Every item that carries a contract is proved, and
+every `#[trusted]` item carries none. `tests/creusot_trust.rs` enforces this in
+the normal test suite: it fails if a `#[trusted]` item, or a `#[trusted]`
+module, carries an `ensures` or `requires`.
+
+Trusted items, all without contracts:
+
+| Item | Why |
+|---|---|
+| `Decimal::ZERO`, `SignedDecimal::ZERO`, `Amount::ZERO`, `Amount::EXPONENT`, `SignedAmount::ZERO`, the compile-time bounds check `Precision::VALID` | Creusot cannot expose a constant built from private fields. Each has a contract-carrying function that proofs use instead (`zero()`, `exponent()`). |
+| `CurrencyCode`: `as_str`, `code`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals, which have no Creusot specification. Tests cover them instead: every code in `CurrencyCode::ALL` round-trips through its text, and empty, lower-case, padded, too-long and unknown codes are rejected. `minor_exponent` is not trusted. Equality of `CurrencyCode` is not trusted either. Its deep model is the `u8` discriminant of the enum generated from `currency_table.rs`, and `eq` compares discriminants, proved against that model. Creusot's derived `PartialEq` was tried first: it matches every pair of the 203 variants and did not verify in an hour. Distinct variants have distinct discriminants, so "deep models differ" still means "currencies differ" in every contract that mentions a currency. |
+| `Display` and `FromStr` for `Decimal` / `SignedDecimal`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
+
+Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
+`cargo creusot` does not enable): `serde_impls.rs` (`serde`), `schema.rs`
+(`json-schema`) and `pg.rs` (`sqlx`). They are covered by unit tests and, for
+`pg.rs`, by database integration tests in `cala-ledger/tests/money_numeric.rs`.
+
+In a normal build, `CurrencyCode` uses the standard `PartialEq`, `Ord` and
+`Hash` derives, and the currency markers derive `Clone`, `Copy` and `Debug`.
+Under Creusot `PartialEq` is Creusot's derive; `Ord` and `Hash` do not exist
+there because no proof uses them.
+
+## What is proved
+
+Status of every property in handoff section 11. "Proved" means Creusot proves
+the contract for all inputs; certificates are in `why3find.proofs/`.
+
+| Id | Property | Status |
+|---|---|---|
+| R1–R6 | `pow10`, `checked_add`, `checked_sub`, `widen`, `narrow`, `narrow_exact`, `mul_wide`, `div_wide`, `mul_div` (`TowardZero`, `AwayFromZero`) | proved |
+| R7 | `strip_zeros` | proved |
+| R8 | `cmp_scaled` | proved |
+| R9 | `mul_div` with `HalfAwayFromZero`: `floor((2·v·n + d) / 2d)` | proved |
+| R10 | Split conservation on `mul_div` (`split_conserves`) | proved |
+| S1 | `Decimal` / `SignedDecimal` type invariants (`exponent <= 38`; zero never negative) after every operation | proved |
+| S2–S4 | `Decimal` add, sub, mul | proved (mul one-directional, as specified) |
+| S5 | `normalize` | proved |
+| S6 | `rescale`, `rescale_exact` | proved |
+| S7 | `Decimal` ordering and equality agree with `value38` | proved |
+| S8–S11 | The same for `SignedDecimal`, plus `neg` | proved |
+| S12 | The four laws: commutativity, `(a + b) - b == a`, `normalize` idempotent and value-preserving, `rescale_exact` round trip | proved (`law_*` functions) |
+| A1 | `Amount` add and sub | proved |
+| A2 | Every generated `WidenInto` impl (91 unsigned, 91 signed) | proved |
+| A3 | Every generated `NarrowInto` impl (78 unsigned, 78 signed; `narrow_into`, `narrow_exact`, `split`) | proved |
+| A4 | `mul_ratio` and its split conservation (`law_mul_ratio_split`) | proved |
+| A5 | `SignedAmount` operations | proved |
+| A6 | `DecimalAmount::try_new`, `to_exact`, `round_to` (and the signed versions) | proved |
+| A7 | `DecimalAmount<C>` and `SignedDecimalAmount<C>` arithmetic for every `Currency`, static or runtime (`AnyAmount`), including "mismatch exactly when currencies differ" | proved |
+| A8 | Conversions between the three levels, and between a static and a runtime currency, preserve `value38` | proved |
+| A9 | Both `Currency` implementations (`CurrencyCode` and every `StaticCurrency`) meet the trait's contracts | proved |
+| A10 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds (see "Rejection types") | proved |
+
+Totals: 1426 certificate files. A clean run (certificates, `verif/`,
+`.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
+laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
+
+### Rejection types
+
+Each way to fail is a unit type (`Overflow`, `Negative`, `Inexact`,
+`DivisionByZero`, `PrecisionTooFine`, `CurrencyMismatch`). An operation that
+can fail in one way returns that type; one that can fail in several returns an
+enum of exactly those cases. The return type therefore states which failures
+are possible, and the contract states when each happens.
+
+| Returns | Operations |
+|---|---|
+| `Overflow` | `Decimal::checked_add`; `SignedDecimal::checked_add`, `checked_sub`; `Amount::checked_add`; `SignedAmount::checked_add`, `checked_sub`; `widen_into`; `round_to` |
+| `Negative` | `Amount::checked_sub`; unsigned from signed (`TryFrom`) |
+| `Inexact` | `narrow_exact` |
+| `PrecisionTooFine` | `Decimal::new`, `SignedDecimal::new` |
+| `CurrencyMismatch` | `Currency::from_code`, `try_new`, `try_into_static` |
+| `SubRejection` (Negative, Overflow) | `Decimal::checked_sub` |
+| `MulRejection` (PrecisionTooFine, Overflow) | `checked_mul` |
+| `RescaleRejection` (PrecisionTooFine, Overflow) | `rescale` |
+| `RescaleExactRejection` (PrecisionTooFine, Overflow, Inexact) | `rescale_exact` |
+| `ExactRejection` (Overflow, Inexact) | `to_exact` |
+| `RatioRejection` (DivisionByZero, Overflow) | `mul_ratio` |
+| `AmountRejection` (CurrencyMismatch, Overflow) | `DecimalAmount::checked_add`; `SignedDecimalAmount::checked_add`, `checked_sub` |
+| `AmountSubRejection` (CurrencyMismatch, Negative, Overflow) | `DecimalAmount::checked_sub` |
+
+Where a function calls one with a wider rejection type and a case cannot
+happen there (`SignedDecimal::checked_add` subtracts the smaller magnitude
+from the larger, so `Negative` is impossible), the arm still returns a value
+and the function's contract is proved for it: Creusot shows the arm is
+unreachable.
+
+The derives generate the `Rejection` impls, the conversions from a case into
+each enum and the lifts between enums (`#[rejection(creusot)]`); their
+contracts are proved here too.
+
+### Notes on the proofs
+
+- **Unit exponent of an amount.** Creusot cannot see the value of
+  `C::MINOR_EXPONENT` for a generic currency, and `SUB` is any `u8`, yet the
+  conversions to `Decimal` need `MINOR_EXPONENT + SUB <= 38`. The unit exponent
+  is therefore computed as `min(MINOR_EXPONENT, 26) + min(SUB, 12)`, provably at
+  most 38. Every constructor of `Amount` and `SignedAmount` evaluates a
+  compile-time assertion that `MINOR_EXPONENT <= 26` and `SUB <= 12`
+  (`define_currency!` checks the first as well), so in a built program the caps
+  never change an exponent.
+- **Overflow conditions.** `Decimal::checked_add` and `checked_sub` widen the
+  coarser operand to the finer exponent; `Overflow` is exactly "the widened
+  operand or the result does not fit". A difference that would fit at the finer
+  exponent but whose coarser operand does not is reported as `Overflow`, as the
+  handoff's contract states.
+- **Proof-only functions** (`raw::add_sub_round_trip`,
+  `raw::widen_narrow_round_trip`, `raw::split_conserves`, `decimal::law_*`,
+  `amount::law_mul_ratio_split`) are compiled only under `cfg(creusot)` and in
+  tests.
+- **Prover configuration.** `why3find.json` uses Alt-Ergo, Z3, CVC5 and CVC4
+  (the spike's configuration); Alt-Ergo alone does not close the bit-vector and
+  nonlinear goals. `make creusot-prove` searches with a 5 s budget per goal.
+
+## Toolchain gates (milestone 0)
+
+| Gate | Result |
+|---|---|
+| 1. A loop invariant, `variant`, `proof_assert!` and `snapshot!` written under `cfg(creusot)`-only dependencies | **Variant 1 worked**: the attributes as written (`#[cfg_attr(creusot, invariant(..))]`, `#[cfg_attr(creusot, variant(..))]` on the loop), with the enclosing function carrying `#[cfg_attr(creusot, ensures(..))]`. The `feature(stmt_expr_attributes, proc_macro_hygiene)` variant was not needed. `proof_assert!` is a local no-op macro in normal builds; a `let` that holds a `snapshot!` carries `#[cfg(creusot)]`. Making the invariant false, and making the `proof_assert!` false, each made the proof fail. Build, test, clippy `--all-features -D warnings` and `fmt --check` passed on stable. |
+| 2. No Creusot in a normal build | `cargo tree -p cala-money -e all --prefix none \| grep -i creusot` prints nothing (positive control: the same tree lists `errlanes`). |
+| 3. One rejection, proved | A `checked_add(u128, u128)` returning a derived rejection, with a contract naming `Overflow`, verified with `#[rejection(creusot)]` and no `#[trusted]` module. |
+
+Gate detail: the loop's `variant` import is reported unused by rustc (the
+enclosing contract consumes the attribute by name), yet the build fails without
+it, so a glob import of `creusot_std::macros` is used.
+
+## Mutation checks
+
+A passing proof is not evidence that a contract means anything. Each mutation
+below was applied, `make creusot-prove` run, the failures recorded, and the
+change reverted. X1 ran alone, X2–X8 together (they touch distinct functions,
+and a caller is checked against its callee's contract, not its body, so each
+failure is attributable), and X9 alone.
+
+| | Mutation | Expected to fail | Failed |
+|---|---|---|---|
+| X1 | `raw::checked_add` returns `a` | `checked_add` and its callers | `raw::checked_add` only. Its callers still prove: Creusot checks them against `checked_add`'s contract, not its body, so a body mutation is caught exactly at the mutated function. |
+| X1b | (added) remove the contract of `raw::checked_add` | its callers | `Decimal::checked_add`, `Amount::checked_add`, `SignedAmount::checked_add`, `raw::mul_div`, `raw::add_sub_round_trip`, `law_mul_ratio_split` |
+| X2 | `Decimal::checked_add` widens the finer operand instead of the coarser | `Decimal::checked_add` | `decimal::align`, the helper that does the widening for `checked_add` |
+| X3 | `cmp_scaled` returns `Greater` when widening overflows for the finer operand | `cmp_scaled` | `cmp_scaled` |
+| X4 | `strip_zeros` stops one iteration early (`while e > 1`) | `strip_zeros` | `strip_zeros` |
+| X5 | the widen macro uses `$to - $from + 1` | every `WidenInto` impl | all 91 `WidenInto` impls for `Amount` and all 91 for `SignedAmount` |
+| X6 | `to_exact` ignores the remainder (rounds toward zero instead) | `to_exact` | `DecimalAmount::to_exact` |
+| X7 | `DecimalAmount::checked_add` skips the currency check (re-run on the generic type) | `DecimalAmount::checked_add` | `DecimalAmount::checked_add` |
+| X8 | `SignedDecimal::checked_add` drops the sign of the second operand | `SignedDecimal::checked_add` | `SignedDecimal::checked_add` |
+| X9 | `ensures(false)` on `raw::pow10`, `Decimal::normalize` and `AnyAmount::checked_sub` (now `DecimalAmount::checked_sub`) | all three | all three |
+
+X7 and X8 were re-run after the rejection types were split, with three
+mutations of the new return types (X8, X10 and X11 together, X7 alone):
+
+| | Mutation | Failed |
+|---|---|---|
+| X7 | `DecimalAmount::checked_add` skips the currency check | `DecimalAmount::checked_add` |
+| X8 | `SignedDecimal::checked_add` compares the first operand's sign with itself | `SignedDecimal::checked_add` |
+| X10 | `Decimal::checked_sub` returns `Overflow` where it should return `Negative` | `Decimal::checked_sub` |
+| X11 | `DecimalAmount::to_exact` reports an inexact value as `Overflow` | `DecimalAmount::to_exact` |
+
+In the X9 run one generated `WidenInto` impl also timed out; the machine's load
+average was above 100 at the time, and an `ensures(false)` on a callee can only
+make its callers easier to prove. The committed certificates replay in full.
+
+## errlanes
+
+`cala-money` uses the released errlanes (0.24.2), the same copy the rest of the
+workspace reaches through `es-entity`. Its rejections therefore work directly
+with `Fail`, `Lift`, `compose` and `#[rejection(delegate)]` in other crates.
+Keep the `errlanes` and `es-entity` versions in `Cargo.toml` in step, or the
+lockfile will hold two copies again.
+
+## Running it
+
+```sh
+make creusot-prove    # search for proofs, updating why3find.proofs/
+make creusot-replay   # check the committed proofs only
+nix build .#cala-money-creusot -L   # what CI runs (.github/workflows/creusot.yml)
+```
+
+Both make targets enter `nix develop .#creusot` and run `cargo creusot` on the
+packages under `[workspace.metadata.creusot] default-members` (`cala-money`).
+`cargo creusot` rewrites `Cargo.lock`; run `git checkout Cargo.lock` before
+committing. To see the open goals of a failing function:
+
+```sh
+nix develop .#creusot -c cargo creusot --why3find-arg=-X
+```
+
+Files at the repository root: `why3find.json` (prover configuration),
+`why3find.proofs/` (certificates, committed). `verif/`, `_creusot_erasure/`,
+`.why3find/` and `target/creusot/` are generated and ignored.
+
+why3find caches prover results under `.why3find/`, including timeouts and the
+prover calibration. On a heavily loaded machine a calibration or a goal can time
+out and that result is then reused by every later run. If a run fails on
+`can not calibrate prover` or on goals that proved before, delete
+`.why3find/<prover>@/` (never `why3find.proofs/`) and run again when the
+machine is quieter.
+
+## Limits
+
+- The proofs rest on Creusot, Why3 and the SMT solvers being sound, and on
+  Creusot's own specifications of the standard library (`u128` arithmetic,
+  `Option`, `Result`, `Ordering`).
+- Trusted code (the table above) is not checked for panics or overflow.
+- `Cargo.lock` lists `creusot-std` and `creusot-std-proc` because a lockfile
+  covers every target; they are never compiled outside `cargo creusot`.
+- Nothing outside `cala-money` is proved: the balance check, the snapshot fold
+  and the SQL arithmetic in Postgres are not.

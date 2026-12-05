@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_clone_Decimal": { "prover": "alt-ergo", "time": 0.006 } }
+  }
+}

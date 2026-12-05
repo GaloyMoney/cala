@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_try_into_static_C": { "prover": "z3", "time": 0.043 },
+      "vc_try_new_C": { "prover": "z3", "time": 0.005 }
+    }
+  }
+}

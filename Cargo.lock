@@ -344,6 +344,7 @@ dependencies = [
  "cached",
  "cala-cel-interpreter",
  "cala-ledger-core-types",
+ "cala-money",
  "chrono",
  "es-entity",
  "futures",
@@ -392,6 +393,19 @@ dependencies = [
  "rust_decimal",
  "sqlx",
  "tokio",
+]
+
+[[package]]
+name = "cala-money"
+version = "0.37.1-dev"
+dependencies = [
+ "creusot-std",
+ "errlanes",
+ "rusty-money",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
 ]
 
 [[package]]
@@ -589,6 +603,28 @@ name = "crc-catalog"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
+name = "creusot-std"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
+dependencies = [
+ "creusot-std-proc",
+]
+
+[[package]]
+name = "creusot-std-proc"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
+dependencies = [
+ "pearlite-syn",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "uuid",
+]
 
 [[package]]
 name = "criterion"
@@ -813,10 +849,11 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "217826a958e6ea429212ebfd10aefb34626fa842c63586fbd885423b02c49792"
+checksum = "f2045bc5d9a9aed025206d5c30dc2c57dadb6310fcb1c132717af3f9cb54a62e"
 dependencies = [
+ "creusot-std",
  "errlanes-derive",
  "serde_json",
  "sqlx",
@@ -825,9 +862,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "589029a070e2a52a9ccc1945f9520f643e05d6feb8d12af3e638af1f5041e6f9"
+checksum = "a99e8c589cd47765423d82e49bf6660de0b81ecad7c0295524a1869261ac6ba4"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -839,9 +876,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdc4e26392c5663180d92468aea96ec8d1cfafcd71436d8fca1d646001d3e923"
+checksum = "696fecf1f86c37bd2f5645f40072c9e9c923c4af75bd304cdc8097be661d0b7b"
 dependencies = [
  "async-stream",
  "chrono",
@@ -866,9 +903,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.0"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0407aa583e33bb4a570cc69b9724fa7e8d26694d6d38d3c9e15bf820fa02c8b7"
+checksum = "642ad35dde661dc6817794d52b32625b1842373870c44515d405bca6a787d1d5"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1481,9 +1518,9 @@ dependencies = [
 
 [[package]]
 name = "job"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17f4ba6ccf1b61d745df7aca451e8fd33881f5d69568a30857684470aebcc6b6"
+checksum = "790fc37bfa3221872d9b19089d0ede9944d2c9a5eb4defede37d9efddf64048a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1643,9 +1680,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71928d0c404008356e322c0559fc6a8dbc6a61f37728f3f1d4eb7ae31da98256"
+checksum = "0cdd6416ff4c7ea4eb14cd6f4a5e4f75eb5b17834ecf7f4e89bbc61d078d6e0a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1665,9 +1702,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.21.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "340828596d2ddd8cb197a65b8674ce2768c907c654627557fd4978ee815df829"
+checksum = "93d1075701eb9f6c9d7c503556342ba0dece5a17206fb187d0656bfca60cf323"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -1803,6 +1840,17 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+
+[[package]]
+name = "pearlite-syn"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "percent-encoding"
