@@ -115,11 +115,18 @@ impl<N: Id, J: Id> SetGraph<N, J> {
         let mut visited: HashSet<N> = HashSet::new();
         let mut found: HashSet<(N, N)> = HashSet::new();
         let mut edges = Vec::new();
+        // An edge is listed at both of its ends. It is taken at the end
+        // visited first: when the other end was visited before, that visit
+        // took it. `found` then only has to catch an edge listed twice at
+        // one end, and a self-loop.
         while let Some(set) = pending.pop() {
             if !visited.insert(set) {
                 continue;
             }
             for parent in self.parents(&set) {
+                if *parent != set && visited.contains(parent) {
+                    continue;
+                }
                 if found.insert((*parent, set)) {
                     edges.push(SetEdge {
                         container: *parent,
@@ -129,6 +136,9 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                 pending.push(*parent);
             }
             for member in self.children(&set) {
+                if *member != set && visited.contains(member) {
+                    continue;
+                }
                 if found.insert((set, *member)) {
                     edges.push(SetEdge {
                         container: set,

@@ -3,6 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_children_N": { "prover": "z3", "time": 0.007 },
+      "vc_contains_N": { "prover": "z3", "time": 0.006 },
       "vc_edges_connected_to_N": { "prover": "z3", "time": 0.101 },
       "vc_elim_Some": { "prover": "z3", "time": 0.005 },
       "vc_elim_Some'0": { "prover": "z3", "time": 0.006 },
@@ -11,6 +12,7 @@
       "vc_insert_tup2_N_N": { "prover": "z3", "time": 0.006 },
       "vc_into_iter_ref_slice_N": { "prover": "z3", "time": 0.006 },
       "vc_into_iter_ref_slice_SetEdge_N": { "prover": "z3", "time": 0.005 },
+      "vc_ne_N": { "prover": "z3", "time": 0.006 },
       "vc_new_N": { "prover": "z3", "time": 0.005 },
       "vc_new_N'0": { "prover": "z3", "time": 0.005 },
       "vc_new_SetEdge_N": { "prover": "z3", "time": 0.006 },

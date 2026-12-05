@@ -6,7 +6,7 @@
 //! logical models throughout.
 
 use creusot_std::{
-    logic::{FMap, FSet, Int, Mapping, Seq, such_that, try_such_that},
+    logic::{FMap, Int, Mapping, Seq, such_that, try_such_that},
     macros::*,
 };
 
@@ -877,16 +877,24 @@ pub fn lemma_path_last<N: Id>(
 pub fn recorded<N: Id>(
     e: Seq<SetEdge<N>>,
     done: Mapping<Int, bool>,
-    pairs: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
 ) -> bool {
     pearlite! {
-        (forall<a: N::DeepModelTy, m: N::DeepModelTy> pairs.contains(&(a, m))
+        (forall<a: N::DeepModelTy, m: N::DeepModelTy> pairs.get((a, m))
             ==> path(e, w.get((a, m)), a, m) && done.get(last(w.get((a, m)))))
         && (forall<p: Seq<Int>, a: N::DeepModelTy, m: N::DeepModelTy>
             path(e, p, a, m) && done.get(last(p))
-            ==> pairs.contains(&(a, m)) && w.get((a, m)) == p)
+            ==> pairs.get((a, m)) && w.get((a, m)) == p)
     }
+}
+
+/// The pairs (a set above, a set) of the lists.
+#[logic(open)]
+pub fn pairs_of<N: Id>(
+    lists: FMap<N::DeepModelTy, Vec<N>>,
+) -> Mapping<(N::DeepModelTy, N::DeepModelTy), bool> {
+    pearlite! { |x: (N::DeepModelTy, N::DeepModelTy)| has(listed(lists, x.1), x.0) }
 }
 
 /// The premises of `lemma_recorded_step`, as one predicate: edge `i` is
@@ -898,9 +906,9 @@ pub fn recorded<N: Id>(
 pub fn step_ready<N: Id>(
     e: Seq<SetEdge<N>>,
     done: Mapping<Int, bool>,
-    pairs: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
-    pairs2: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs2: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w2: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
     above: Seq<N>,
     i: Int,
@@ -911,10 +919,10 @@ pub fn step_ready<N: Id>(
         && 0 <= i && i < e.len() && !done.get(i)
         && (forall<j: Int> 0 <= j && j < e.len() && dst(e, j) == src(e, i) ==> done.get(j))
         && (forall<a: N::DeepModelTy> has(above, a)
-            == (pairs.contains(&(a, src(e, i))) || a == src(e, i)))
-        && (forall<a: N::DeepModelTy> has(above, a) ==> !pairs.contains(&(a, dst(e, i))))
-        && (forall<x: (N::DeepModelTy, N::DeepModelTy)> pairs2.contains(&x)
-            == (pairs.contains(&x) || (x.1 == dst(e, i) && has(above, x.0))))
+            == (pairs.get((a, src(e, i))) || a == src(e, i)))
+        && (forall<a: N::DeepModelTy> has(above, a) ==> !pairs.get((a, dst(e, i))))
+        && (forall<x: (N::DeepModelTy, N::DeepModelTy)> pairs2.get(x)
+            == (pairs.get(x) || (x.1 == dst(e, i) && has(above, x.0))))
         && (forall<x: (N::DeepModelTy, N::DeepModelTy)> w2.get(x)
             == if x.1 == dst(e, i) && has(above, x.0) {
                 extended(w.get((x.0, src(e, i))), x.0 == src(e, i), i)
@@ -936,9 +944,9 @@ pub fn step_ready<N: Id>(
 pub fn lemma_recorded_step<N: Id>(
     e: Seq<SetEdge<N>>,
     done: Mapping<Int, bool>,
-    pairs: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
-    pairs2: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs2: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w2: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
     above: Seq<N>,
     i: Int,
@@ -954,24 +962,24 @@ pub fn lemma_recorded_step<N: Id>(
             lemma_extended_from(e, w.get((a, v)), a == v, i, a);
             path(e, w2.get((a, m)), a, m) && last(w2.get((a, m))) == i
         });
-        proof_assert!(forall<a: N::DeepModelTy, m2: N::DeepModelTy> pairs.contains(&(a, m2))
+        proof_assert!(forall<a: N::DeepModelTy, m2: N::DeepModelTy> pairs.get((a, m2))
             ==> w2.get((a, m2)) == w.get((a, m2)));
         // A path that ends with the edge is one of those.
         proof_assert!(forall<p: Seq<Int>, a: N::DeepModelTy, m2: N::DeepModelTy>
             path(e, p, a, m2) && last(p) == i && p.len() > 1 ==> {
                 lemma_path_last(e, p, a, m2);
                 lemma_path_last(e, p.subsequence(0, p.len() - 1), a, v);
-                pairs.contains(&(a, v)) && w.get((a, v)) == p.subsequence(0, p.len() - 1)
+                pairs.get((a, v)) && w.get((a, v)) == p.subsequence(0, p.len() - 1)
                     && a != v
-                    && pairs2.contains(&(a, m2)) && w2.get((a, m2)) == p
+                    && pairs2.get((a, m2)) && w2.get((a, m2)) == p
             });
         proof_assert!(forall<p: Seq<Int>, a: N::DeepModelTy, m2: N::DeepModelTy>
             path(e, p, a, m2) && last(p) == i && p.len() == 1 ==> {
                 lemma_path_last(e, p, a, m2);
-                pairs2.contains(&(a, m2)) && w2.get((a, m2)) == p
+                pairs2.get((a, m2)) && w2.get((a, m2)) == p
             });
         proof_assert!(forall<p: Seq<Int>, a: N::DeepModelTy, m2: N::DeepModelTy>
-            path(e, p, a, m2) && last(p) == i ==> pairs2.contains(&(a, m2)) && w2.get((a, m2)) == p);
+            path(e, p, a, m2) && last(p) == i ==> pairs2.get((a, m2)) && w2.get((a, m2)) == p);
         true
     }
 }
@@ -981,13 +989,13 @@ pub fn lemma_recorded_step<N: Id>(
 #[logic]
 #[requires(recorded(e, done, pairs, w))]
 #[requires(0 <= i && i < e.len() && !done.get(i))]
-#[requires(a == src(e, i) || pairs.contains(&(a, src(e, i))))]
-#[requires(pairs.contains(&(a, dst(e, i))))]
+#[requires(a == src(e, i) || pairs.get((a, src(e, i))))]
+#[requires(pairs.get((a, dst(e, i))))]
 #[ensures(!unique_paths(e))]
 pub fn lemma_recorded_clash<N: Id>(
     e: Seq<SetEdge<N>>,
     done: Mapping<Int, bool>,
-    pairs: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
     i: Int,
     a: N::DeepModelTy,
@@ -1008,16 +1016,16 @@ pub fn lemma_recorded_clash<N: Id>(
 #[requires(forall<i: Int> 0 <= i && i < e.len() ==> done.get(i))]
 #[ensures(unique_paths(e))]
 #[ensures(forall<a: N::DeepModelTy, m: N::DeepModelTy>
-    pairs.contains(&(a, m)) == exists<p: Seq<Int>> path(e, p, a, m))]
+    pairs.get((a, m)) == exists<p: Seq<Int>> path(e, p, a, m))]
 pub fn lemma_recorded_all<N: Id>(
     e: Seq<SetEdge<N>>,
     done: Mapping<Int, bool>,
-    pairs: FSet<(N::DeepModelTy, N::DeepModelTy)>,
+    pairs: Mapping<(N::DeepModelTy, N::DeepModelTy), bool>,
     w: Mapping<(N::DeepModelTy, N::DeepModelTy), Seq<Int>>,
 ) {
     proof_assert!(forall<p: Seq<Int>, a: N::DeepModelTy, m: N::DeepModelTy> path(e, p, a, m) ==> {
         lemma_path_last(e, p, a, m);
-        pairs.contains(&(a, m)) && w.get((a, m)) == p
+        pairs.get((a, m)) && w.get((a, m)) == p
     });
 }
 
