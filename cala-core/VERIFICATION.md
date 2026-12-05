@@ -105,7 +105,7 @@ Each function returns only the rejections it can produce (the types are
 | `AmountRejection` (CurrencyMismatch, Overflow) | `try_apply`, `try_add`, `try_diff` |
 | `LegsRejection` (Unbalanced, Overflow) | `check_balanced` |
 
-`LegsRejection` is defined here with the errlanes derive
+`LegsRejection` is defined in `error.rs` with the errlanes derive
 (`#[rejection(creusot)]`). Its `Overflow` case holds the `Overflow` the failed
 addition returned.
 

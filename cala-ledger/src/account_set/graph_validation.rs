@@ -1,4 +1,4 @@
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::primitives::{AccountId, AccountSetId};
@@ -85,7 +85,8 @@ pub(super) fn has_duplicate_account_membership_paths<'a>(
         while let Some(account_set_id) = queue.pop_front() {
             let parents = parents_of(&account_set_id)?;
             let count = path_counts.entry(account_set_id).or_default();
-            *count += 1;
+            // Returns as soon as a count reaches 2.
+            *count = count.saturating_add(1);
             if *count > 1 {
                 return Some(true);
             }
@@ -132,7 +133,10 @@ impl SetDag {
                 .entry(edge.account_set_id)
                 .or_default()
                 .push(edge.member_account_set_id);
-            *indegree.entry(edge.member_account_set_id).or_default() += 1;
+            // An indegree is at most the number of edges, the length of a
+            // slice, so the addition never saturates.
+            let degree = indegree.entry(edge.member_account_set_id).or_default();
+            *degree = degree.saturating_add(1);
             indegree.entry(edge.account_set_id).or_default();
         }
         Self {
@@ -160,7 +164,10 @@ impl SetDag {
 
     /// Kahn's algorithm. `order` is shorter than [`Self::node_count`] exactly
     /// when the graph contains a cycle (the nodes on it never reach indegree 0).
-    fn traverse(&self) -> Traversal {
+    ///
+    /// Fails only if the indegree table does not cover the adjacency table,
+    /// which [`Self::new`] rules out.
+    fn try_traverse(&self) -> Result<Traversal, Fatal> {
         // Cloned because the walk consumes indegrees and `&self` may be
         // traversed more than once; O(V), dominated by the O(V + E) walk.
         let mut remaining = self.indegree.clone();
@@ -174,21 +181,38 @@ impl SetDag {
         while let Some(account_set_id) = queue.pop_front() {
             order.push(account_set_id);
             let parent_depth = *depths.get(&account_set_id).unwrap_or(&0);
+            // A saturated depth still exceeds every limit.
+            let child_depth = parent_depth.saturating_add(1);
             for child in self.children(&account_set_id) {
                 depths
                     .entry(*child)
-                    .and_modify(|depth| *depth = (*depth).max(parent_depth + 1))
-                    .or_insert(parent_depth + 1);
-                let degree = remaining
+                    .and_modify(|depth| *depth = (*depth).max(child_depth))
+                    .or_insert(child_depth);
+                // Every child has an indegree, and it counts this edge.
+                let Some(degree) = remaining
                     .get_mut(child)
-                    .expect("every child must have an indegree");
-                *degree -= 1;
-                if *degree == 0 {
+                    .and_then(|degree| Some((degree.checked_sub(1)?, degree)))
+                    .map(|(decremented, degree)| {
+                        *degree = decremented;
+                        decremented
+                    })
+                else {
+                    return Err(Fatal::new(FatalKind::Invariant)
+                        .with_context("an account-set graph edge is missing from its indegree"));
+                };
+                if degree == 0 {
                     queue.push_back(*child);
                 }
             }
         }
-        Traversal { order, depths }
+        Ok(Traversal { order, depths })
+    }
+
+    /// [`Self::try_traverse`] for the tests, which build every graph with
+    /// [`Self::new`].
+    #[cfg(test)]
+    fn traverse(&self) -> Traversal {
+        self.try_traverse().unwrap()
     }
 
     fn has_path(&self, from: AccountSetId, to: AccountSetId) -> bool {
@@ -215,7 +239,7 @@ pub(super) fn validate_set_memberships(
     for membership in account_members {
         dag.add_isolated(membership.account_set_id);
     }
-    let traversal = dag.traverse();
+    let traversal = dag.try_traverse()?;
 
     if traversal.order.len() != dag.node_count() {
         // Only a cycle involving the proposed input can be corrected by
@@ -228,11 +252,9 @@ pub(super) fn validate_set_memberships(
             })
             .copied()
         else {
-            return Err(es_entity::errlanes::Fatal::new(
-                es_entity::errlanes::FatalKind::CorruptState,
-            )
-            .with_context("cycle in the stored account-set graph")
-            .into());
+            return Err(Fatal::new(FatalKind::CorruptState)
+                .with_context("cycle in the stored account-set graph")
+                .into());
         };
         return Err(AddSetMembersRejection::MembershipCycleDetected {
             account_set_id: edge.account_set_id,
@@ -280,8 +302,13 @@ pub(super) fn validate_set_memberships(
     }
 
     if traversal.max_depth() > MAX_MEMBERSHIP_DEPTH {
-        let (index, depth) = first_depth_overflow(existing_edges, proposed_edges);
-        let edge = proposed_edges[index];
+        // Only a proposed edge can be corrected by this caller. A stored
+        // graph that is too deep on its own is a fault.
+        let Some((edge, depth)) = first_depth_overflow(existing_edges, proposed_edges)? else {
+            return Err(Fatal::new(FatalKind::CorruptState)
+                .with_context("the stored account-set graph exceeds the membership depth")
+                .into());
+        };
         return Err(AddSetMembersRejection::MembershipDepthExceeded {
             account_set_id: edge.account_set_id,
             member_account_set_id: edge.member_account_set_id,
@@ -307,26 +334,38 @@ pub(super) fn validate_set_memberships(
 /// path. Depth is monotone in the prefix length, which is what makes the binary
 /// search valid; maintaining depths incrementally instead would be O(P(V + E)),
 /// worse than this for exactly the large batches that would motivate it.
+///
+/// `None` when no proposed edge is responsible: the existing edges alone
+/// exceed the depth. The caller has established that all edges together do.
 fn first_depth_overflow(
     existing_edges: &[SetMembership],
     proposed_edges: &[SetMembership],
-) -> (usize, i32) {
+) -> Result<Option<(SetMembership, i32)>, Fatal> {
     let prefix_depth = |take: usize| {
-        SetDag::new(existing_edges.iter().chain(&proposed_edges[..take]))
-            .traverse()
-            .max_depth()
+        let prefix = proposed_edges.get(..take).unwrap_or(proposed_edges);
+        SetDag::new(existing_edges.iter().chain(prefix))
+            .try_traverse()
+            .map(|traversal| traversal.max_depth())
     };
-    let mut low = 1;
+    if prefix_depth(0)? > MAX_MEMBERSHIP_DEPTH {
+        return Ok(None);
+    }
+    // The least `take` in `1..=len` whose prefix is too deep: the prefix of
+    // 0 is not, and the prefix of `len` is.
+    let mut low: usize = 1;
     let mut high = proposed_edges.len();
     while low < high {
-        let middle = (low + high) / 2;
-        if prefix_depth(middle) > MAX_MEMBERSHIP_DEPTH {
+        let middle = low.midpoint(high);
+        if prefix_depth(middle)? > MAX_MEMBERSHIP_DEPTH {
             high = middle;
         } else {
-            low = middle + 1;
+            low = middle.saturating_add(1);
         }
     }
-    (low - 1, prefix_depth(low))
+    let Some(edge) = proposed_edges.get(low.saturating_sub(1)) else {
+        return Ok(None);
+    };
+    Ok(Some((*edge, prefix_depth(low)?)))
 }
 
 #[cfg(test)]
@@ -549,5 +588,19 @@ mod tests {
                 max: 16,
             })) if account_set_id == sets[16] && member_account_set_id == sets[17]
         ));
+    }
+
+    #[test]
+    fn a_stored_graph_that_is_too_deep_is_a_fault() {
+        let sets: [AccountSetId; 18] = set_ids();
+        let existing: Vec<_> = sets.windows(2).map(|pair| edge(pair[0], pair[1])).collect();
+        let [other, another] = set_ids();
+
+        for proposed in [vec![], vec![edge(other, another)]] {
+            assert!(matches!(
+                validate_set_memberships(&existing, &proposed, &[]),
+                Err(Fail::Fatal(_))
+            ));
+        }
     }
 }

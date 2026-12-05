@@ -219,7 +219,7 @@ struct SetGraphCacheInner {
     /// Immutable snapshot; readers take a brief uncontended read lock,
     /// clone the `Arc`, and release before any await. Refreshes build a
     /// fresh snapshot and swap it in whole.
-    snapshot: RwLock<Arc<GraphSnapshot>>,
+    snapshot: SnapshotCell,
     /// Single-flight for refreshes: only one runs at a time; concurrent
     /// triggers are dropped (`try_lock`), which is self-healing — a
     /// still-stale snapshot fails the next op's epoch check and triggers
@@ -237,7 +237,7 @@ impl SetGraphCache {
     pub(super) fn new(repo: AccountSetRepo) -> Self {
         let inner = Arc::new(SetGraphCacheInner {
             repo,
-            snapshot: RwLock::new(Arc::new(GraphSnapshot::cold())),
+            snapshot: SnapshotCell::new(GraphSnapshot::cold()),
             refresh_lock: tokio::sync::Mutex::new(()),
         });
         // Belt-and-braces timer refresh. Holds only a Weak handle so the
@@ -702,11 +702,7 @@ impl SetGraphCache {
     }
 
     fn load(&self) -> Arc<GraphSnapshot> {
-        self.inner
-            .snapshot
-            .read()
-            .expect("set_graph_cache snapshot lock poisoned")
-            .clone()
+        self.inner.snapshot.load()
     }
 
     fn index_nodes(nodes: Vec<SetGraphNode>) -> IndexedNodes {
@@ -853,7 +849,11 @@ impl SetGraphCache {
         level = "debug",
         name = "cala_ledger.set_graph_cache.refresh",
         skip_all,
-        fields(epoch = tracing::field::Empty, sets = tracing::field::Empty)
+        fields(
+            epoch = tracing::field::Empty,
+            sets = tracing::field::Empty,
+            poisoned = tracing::field::Empty
+        )
     )]
     async fn refresh(inner: &SetGraphCacheInner) -> Result<(), CalaFault> {
         let Ok(_guard) = inner.refresh_lock.try_lock() else {
@@ -874,23 +874,118 @@ impl SetGraphCache {
         tracing::Span::current().record("epoch", new.epoch);
         tracing::Span::current().record("sets", new.meta.len());
 
-        let mut current = inner
-            .snapshot
-            .write()
-            .expect("set_graph_cache snapshot lock poisoned");
-        // Same-epoch reinstall is fine (the graph is identical modulo
-        // sets created since — a superset); an older epoch never
-        // overwrites a newer one.
+        inner.snapshot.install(new);
+        Ok(())
+    }
+}
+
+/// The installed snapshot behind its lock.
+///
+/// The lock is held only to clone or to replace the `Arc`, so the value
+/// under it is a whole snapshot at every instant, also when a thread
+/// panicked while holding it. A poisoned lock is therefore recovered and not
+/// propagated: the guard is taken from the poison error, a warning is
+/// emitted, and the poison is cleared so one incident warns once.
+struct SnapshotCell {
+    lock: RwLock<Arc<GraphSnapshot>>,
+}
+
+impl SnapshotCell {
+    fn new(snapshot: GraphSnapshot) -> Self {
+        Self {
+            lock: RwLock::new(Arc::new(snapshot)),
+        }
+    }
+
+    fn load(&self) -> Arc<GraphSnapshot> {
+        match self.lock.read() {
+            Ok(current) => Arc::clone(&current),
+            Err(poisoned) => {
+                let snapshot = Arc::clone(&poisoned.into_inner());
+                self.recovered_from_poison();
+                snapshot
+            }
+        }
+    }
+
+    /// Installs `new` unless a newer epoch is already installed. A
+    /// same-epoch reinstall is fine (the graph is identical modulo sets
+    /// created since — a superset); an older epoch never overwrites a newer
+    /// one.
+    fn install(&self, new: GraphSnapshot) {
+        let (mut current, was_poisoned) = match self.lock.write() {
+            Ok(current) => (current, false),
+            Err(poisoned) => (poisoned.into_inner(), true),
+        };
         if new.epoch >= current.epoch {
             *current = Arc::new(new);
         }
-        Ok(())
+        drop(current);
+        if was_poisoned {
+            self.recovered_from_poison();
+        }
+    }
+
+    /// Called with no guard held.
+    fn recovered_from_poison(&self) {
+        self.lock.clear_poison();
+        tracing::Span::current().record("poisoned", true);
+        tracing::warn!(
+            "set_graph_cache snapshot lock was poisoned by a panic; recovered the snapshot and cleared the poison"
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snapshot_at(epoch: i64) -> GraphSnapshot {
+        GraphSnapshot {
+            epoch,
+            ..GraphSnapshot::cold()
+        }
+    }
+
+    /// Poisons the cell's lock: a thread panics while holding the write
+    /// guard.
+    fn poison(cell: &Arc<SnapshotCell>) {
+        let held = Arc::clone(cell);
+        let panicked = std::thread::spawn(move || {
+            let _guard = held.lock.write().unwrap();
+            panic!("poison the snapshot lock");
+        })
+        .join();
+        assert!(panicked.is_err());
+        assert!(cell.lock.is_poisoned());
+    }
+
+    #[test]
+    fn load_recovers_the_snapshot_from_a_poisoned_lock() {
+        let cell = Arc::new(SnapshotCell::new(snapshot_at(7)));
+        poison(&cell);
+
+        assert_eq!(cell.load().epoch, 7);
+        assert!(!cell.lock.is_poisoned());
+        assert_eq!(cell.load().epoch, 7);
+    }
+
+    #[test]
+    fn install_recovers_from_a_poisoned_lock() {
+        let cell = Arc::new(SnapshotCell::new(snapshot_at(7)));
+        poison(&cell);
+
+        cell.install(snapshot_at(8));
+        assert!(!cell.lock.is_poisoned());
+        assert_eq!(cell.load().epoch, 8);
+    }
+
+    #[test]
+    fn install_never_replaces_a_newer_epoch() {
+        let cell = SnapshotCell::new(snapshot_at(7));
+        cell.install(snapshot_at(6));
+        assert_eq!(cell.load().epoch, 7);
+    }
 
     fn edge(account_set_id: AccountSetId, member_account_set_id: AccountSetId) -> SetMembership {
         SetMembership {

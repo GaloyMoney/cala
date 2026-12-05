@@ -39,7 +39,7 @@ mod currency;
 mod currency_table;
 mod decimal;
 mod decimal_amount;
-mod rejection;
+mod error;
 mod text;
 
 #[cfg(any(feature = "sqlx", test))]
@@ -53,5 +53,5 @@ pub use amount::*;
 pub use currency::*;
 pub use decimal::*;
 pub use decimal_amount::*;
+pub use error::*;
 pub use raw::Rounding;
-pub use rejection::*;
