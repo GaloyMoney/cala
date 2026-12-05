@@ -41,52 +41,49 @@ impl CelContext {
         Self::new_with_clock(Clock::handle().clone())
     }
 
-    // (default) The registrations keep their `expect`. Their names and
-    // functions are literals: `add_function` fails only for a name the cel
-    // environment declares as a built-in overload, which none of these is,
-    // so the outcome never depends on run-time input, and every test that
-    // evaluates an expression builds this context.
-    #[cfg_attr(
-        not(test),
-        expect(
-            clippy::expect_used,
-            reason = "CEL function registrations with literal names; add_function errors only on a built-in overload name"
-        )
-    )]
+    /// The names and functions registered are literals, and `add_function`
+    /// fails only for a name the cel environment declares as a built-in
+    /// overload, which none of them is: a failure cannot depend on run-time
+    /// input, and `every_function_registers` fails on one. Should one happen
+    /// all the same, it is logged as an error and the context is returned
+    /// without that function; an expression calling it is then rejected.
     pub fn new_with_clock(clock: ClockHandle) -> Self {
+        let (context, unregistered) = Self::build(clock);
+        for function in unregistered {
+            tracing::error!(function, "a CEL function could not be registered");
+        }
+        context
+    }
+
+    /// The context, and the names of the functions that failed to register.
+    fn build(clock: ClockHandle) -> (Self, Vec<&'static str>) {
         let mut inner = Context::default();
+        let mut unregistered = Vec::new();
+
+        macro_rules! register {
+            ($name:literal, $function:expr) => {
+                if inner.add_function($name, $function).is_err() {
+                    unregistered.push($name);
+                }
+            };
+        }
 
         let date_clock = clock.clone();
-        inner
-            .add_function("date", move |args| builtins::date(date_clock.clone(), args))
-            .expect("failed to register CEL function date");
-        inner
-            .add_function("uuid", builtins::uuid)
-            .expect("failed to register CEL function uuid");
-        inner
-            .add_function("decimal", builtins::decimal)
-            .expect("failed to register CEL function decimal");
-        inner
-            .add_function("decimal.Add", builtins::decimal_add)
-            .expect("failed to register CEL function decimal.Add");
-        inner
-            .add_function("decimal.Sub", builtins::decimal_sub)
-            .expect("failed to register CEL function decimal.Sub");
-        inner
-            .add_function("decimal.Mul", builtins::decimal_mul)
-            .expect("failed to register CEL function decimal.Mul");
-        inner
-            .add_function("decimal.Cmp", builtins::decimal_cmp)
-            .expect("failed to register CEL function decimal.Cmp");
-        inner
-            .add_function("format", builtins::timestamp_format)
-            .expect("failed to register CEL function format");
+        register!("date", move |args| builtins::date(date_clock.clone(), args));
+        register!("uuid", builtins::uuid);
+        register!("decimal", builtins::decimal);
+        register!("decimal.Add", builtins::decimal_add);
+        register!("decimal.Sub", builtins::decimal_sub);
+        register!("decimal.Mul", builtins::decimal_mul);
+        register!("decimal.Cmp", builtins::decimal_cmp);
+        register!("format", builtins::timestamp_format);
 
-        Self {
+        let context = Self {
             inner,
             clock,
             debug_vars: Vec::new(),
-        }
+        };
+        (context, unregistered)
     }
 }
 
@@ -102,5 +99,16 @@ impl std::fmt::Debug for CelContext {
             .field("debug_vars", &self.debug_vars)
             .field("clock", &self.clock)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_function_registers() {
+        let (_, unregistered) = CelContext::build(Clock::handle().clone());
+        assert!(unregistered.is_empty(), "unregistered: {unregistered:?}");
     }
 }
