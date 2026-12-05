@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_debug_struct_field4_finish": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      },
+      "vc_fmt_Leg": { "prover": "z3", "time": 0.01 }
+    }
+  }
+}

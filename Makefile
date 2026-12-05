@@ -66,8 +66,8 @@ check-event-schemas: event-schemas
 fuzz:
 	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
 
-# Creusot proofs of the cala-money and cala-ledger-kernel contracts
-# (cala-money/VERIFICATION.md, cala-ledger-kernel/VERIFICATION.md).
+# Creusot proofs of the cala-money and cala-core contracts
+# (cala-money/VERIFICATION.md, cala-core/VERIFICATION.md).
 # `creusot-prove` searches for proofs and rewrites why3find.proofs/. The time
 # budget is 5 s per goal: the bit-level lemmas behind `mul_wide` and `div_wide`
 # and the generated precision conversions need 1 to 3 s and are not split

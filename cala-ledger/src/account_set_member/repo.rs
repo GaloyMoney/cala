@@ -9,9 +9,7 @@ use crate::{
 use crate::account::error::InitialAccountSetNotFound;
 
 pub mod members_cursor {
-    use cala_types::account_set::{
-        AccountSetMember, AccountSetMemberByExternalId, AccountSetMemberId,
-    };
+    use crate::account_set::{AccountSetMember, AccountSetMemberByExternalId, AccountSetMemberId};
     use serde::{Deserialize, Serialize};
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -45,7 +43,7 @@ pub mod members_cursor {
     }
 }
 
-use cala_types::account_set::{AccountSetMember, AccountSetMemberByExternalId, AccountSetMemberId};
+use crate::account_set::{AccountSetMember, AccountSetMemberByExternalId, AccountSetMemberId};
 use members_cursor::*;
 
 /// `classid` namespace for the per-member advisory locks (2-arg form),

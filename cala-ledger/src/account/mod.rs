@@ -4,6 +4,7 @@ use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod entity;
 pub mod error;
 mod repo;
+mod values;
 
 use es_entity::{clock::ClockHandle, Ensured};
 use sqlx::PgPool;
@@ -20,6 +21,7 @@ pub use entity::*;
 use error::*;
 pub use repo::account_cursor::*;
 use repo::*;
+pub use values::*;
 
 /// What an account row is: a plain account, or the backing account of an
 /// account set.

@@ -1,16 +1,15 @@
 #![no_main]
 
-use cala_types::{
+use cala_ledger::{
     account::AccountValues,
     account_set::AccountSetValues,
     balance::{BalanceSnapshot, EffectiveBalanceSnapshot},
     entry::EntryValues,
     journal::JournalValues,
     outbox::OutboxEventPayload,
-    param::ParamDefinition,
     primitives::{Currency, Layer},
     transaction::TransactionValues,
-    tx_template::TxTemplateValues,
+    tx_template::{ParamDefinition, TxTemplateValues},
     velocity::{VelocityControlValues, VelocityLimitValues},
 };
 use libfuzzer_sys::fuzz_target;

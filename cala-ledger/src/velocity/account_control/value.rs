@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{field, Span};
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot,
     entry::EntryValues,
     velocity::{PartitionKey, VelocityEnforcement, Window},

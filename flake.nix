@@ -18,8 +18,8 @@
     process-compose-flake.url = "github:Platonic-Systems/process-compose-flake";
     # The Creusot verifier, release v0.15.0. Used by `devShells.creusot` and
     # `packages.cala-money-creusot`; see cala-money/VERIFICATION.md and
-    # cala-ledger-kernel/VERIFICATION.md. The version must match `creusot-std`
-    # in cala-money/Cargo.toml and cala-ledger-kernel/Cargo.toml.
+    # cala-core/VERIFICATION.md. The version must match `creusot-std`
+    # in cala-money/Cargo.toml and cala-core/Cargo.toml.
     creusot.url = "github:creusot-rs/creusot/fd4d85b2c237ef93147e99f6a0c04acfc89a6a17";
   };
   outputs = {
@@ -473,7 +473,7 @@
           inherit nix-deps-base;
 
           # Replays the committed Creusot proofs of cala-money and
-          # cala-ledger-kernel (their VERIFICATION.md files): fails if a
+          # cala-core (their VERIFICATION.md files): fails if a
           # contract no longer holds
           # or a certificate is missing. Dependencies come from the vendored
           # lockfile, so this needs no network. It is a package, not a check:
@@ -551,7 +551,7 @@
         };
 
         # `nix develop .#creusot -c cargo creusot` proves the cala-money and
-        # cala-ledger-kernel contracts (their VERIFICATION.md files). The `free` package bundles
+        # cala-core contracts (their VERIFICATION.md files). The `free` package bundles
         # cargo-creusot, its pinned nightly toolchain, Why3, why3find and the
         # SMT solvers; the default package needs the unfree Alt-Ergo 2.6.
         # cargo-creusot writes a why3.conf under $HOME, so HOME points into

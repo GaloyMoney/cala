@@ -1,8 +1,9 @@
 use es_entity::*;
 use serde::{Deserialize, Serialize};
 
-pub use cala_types::{account::*, primitives::AccountId, velocity::VelocityContextAccountValues};
+pub use crate::{primitives::AccountId, velocity::VelocityContextAccountValues};
 
+use super::values::*;
 use crate::primitives::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]

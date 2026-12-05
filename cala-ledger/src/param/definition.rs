@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub use cala_types::param::*;
+pub use super::values::*;
 use cel_interpreter::{CelConversionRejection, CelExpression, CelParseRejection};
 use es_entity::errlanes;
 
@@ -62,9 +62,9 @@ impl NewParamDefinition {
     }
 }
 
-impl From<NewParamDefinition> for cala_types::tx_template::ParamDefinition {
+impl From<NewParamDefinition> for ParamDefinition {
     fn from(param: NewParamDefinition) -> Self {
-        cala_types::tx_template::ParamDefinition {
+        ParamDefinition {
             name: param.name,
             r#type: param.r#type,
             default: param.default,

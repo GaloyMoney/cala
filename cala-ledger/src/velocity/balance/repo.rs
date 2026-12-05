@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 use std::collections::HashMap;
 
-use cala_types::{balance::BalanceSnapshot, velocity::Window};
+use crate::{balance::BalanceSnapshot, velocity::Window};
 
 use crate::primitives::*;
 

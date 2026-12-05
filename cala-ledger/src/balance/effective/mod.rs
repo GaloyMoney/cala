@@ -10,7 +10,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 
-use cala_types::{balance::EffectiveBalanceSnapshot, entry::EntryValues, primitives::*};
+use crate::{balance::EffectiveBalanceSnapshot, entry::EntryValues, primitives::*};
 
 use crate::primitives::JournalId;
 
@@ -581,7 +581,7 @@ mod __fuzz {
     //! Harness for the out-of-tree `effective_balance` fuzz target. Lives in
     //! this module so it can reach the `pub(super)` `EffectiveBalanceData`.
     use super::fold_oracle::{EffectiveBalanceData, SnapshotOrEntry};
-    use cala_types::{
+    use crate::{
         balance::BalanceSnapshot,
         entry::EntryValues,
         primitives::{AccountId, Currency, JournalId},

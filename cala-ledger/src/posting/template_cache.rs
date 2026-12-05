@@ -27,7 +27,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use cala_types::tx_template::TxTemplateValues;
+use crate::tx_template::TxTemplateValues;
 
 use crate::{
     primitives::TxTemplateId,

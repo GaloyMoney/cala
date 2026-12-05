@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     calculation::{CalculationBalanceId, Window},
     primitives::{AccountId, CalculationId, Currency, JournalId},
 };

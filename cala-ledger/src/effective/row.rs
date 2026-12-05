@@ -2,7 +2,7 @@ use cala_money::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fault, ResultExt};
 
-use cala_types::{
+use crate::{
     balance::{BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, Stamp},
     primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
 };
@@ -60,7 +60,7 @@ impl EffectiveRow {
             .classify::<crate::error::CouldNotDecodeStoredInteger>()?)
     }
 
-    /// The row as an effective snapshot. A row whose totals fail the kernel's
+    /// The row as an effective snapshot. A row whose totals fail `cala-core`'s
     /// invariant is a fatal fault: the write path never stores one.
     pub(crate) fn into_snapshot(self) -> Result<EffectiveBalanceSnapshot, Fault<lanes!(Fatal)>> {
         let effective = self.effective;

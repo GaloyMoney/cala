@@ -1,4 +1,5 @@
 pub mod definition;
+mod values;
 
 use cel_interpreter::{CelContext, CelConversionRejection, CelMap, CelValue};
 use es_entity::clock::ClockHandle;
@@ -6,7 +7,7 @@ use es_entity::errlanes;
 use std::collections::HashMap;
 use tracing::instrument;
 
-pub use cala_types::param::*;
+pub use values::*;
 
 /// Evaluating an omitted parameter's default and coercing it to its declared type.
 #[derive(Debug, errlanes::Rejection)]

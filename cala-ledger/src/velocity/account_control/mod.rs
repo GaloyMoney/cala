@@ -6,7 +6,7 @@ use cala_money::SignedDecimal;
 use es_entity::clock::ClockHandle;
 use sqlx::PgPool;
 
-use cala_types::velocity::{VelocityControlValues, VelocityLimitValues};
+use crate::velocity::{VelocityControlValues, VelocityLimitValues};
 
 use crate::{
     param::Params,
@@ -160,7 +160,7 @@ impl AccountControls {
 mod tests {
     use super::*;
     use crate::param::ParamDefaultRejection;
-    use cala_types::velocity::{BalanceLimit, Limit, ParamDataType, ParamDefinition};
+    use crate::velocity::{BalanceLimit, Limit, ParamDataType, ParamDefinition};
     use cel_interpreter::{CelConversionRejection, CelExecutionError, CoreTypeCoercion};
     use es_entity::{
         clock::Clock,
@@ -230,7 +230,7 @@ mod tests {
             evaluate(with_default, Params::new()),
             Err(AttachVelocityControlRejection::Default(
                 ParamDefaultRejection::Value(
-                    cala_types::param::ParamValueRejection::InvalidDecimal { .. }
+                    crate::param::ParamValueRejection::InvalidDecimal { .. }
                 )
             ))
         ));
@@ -243,7 +243,7 @@ mod tests {
             "CALA_VELOCITY_PARAMETER_INVALID"
         );
         assert!(matches!(&supplied, AttachVelocityControlRejection::Param(
-            cala_types::param::ParamValueRejection::InvalidDecimal { input, .. }
+            crate::param::ParamValueRejection::InvalidDecimal { input, .. }
         ) if input == "not a decimal"));
         assert!(supplied
             .source()

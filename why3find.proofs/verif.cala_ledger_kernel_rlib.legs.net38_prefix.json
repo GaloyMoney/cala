@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_net38_prefix": { "prover": "z3", "time": 0.012 } }
-  }
-}

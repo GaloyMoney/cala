@@ -4,8 +4,9 @@ use tracing::instrument;
 
 use es_entity::*;
 
+use super::values::*;
 pub use crate::dimension::NewPartitionKey;
-pub use cala_types::{calculation::*, primitives::*};
+pub use crate::primitives::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

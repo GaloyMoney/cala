@@ -19,10 +19,6 @@ uuid = { version = "1", features = ["v7"] }
 path = "../cala-cel-interpreter"
 package = "cala-cel-interpreter"
 
-[dependencies.cala-types]
-path = "../cala-ledger-core-types"
-package = "cala-ledger-core-types"
-
 # cala-ledger compiles without a database via the committed SQLx offline
 # cache, but requires SQLX_OFFLINE=true in the environment when building.
 # The `fuzz` feature exposes `cala_ledger::fuzz` (internal, `#[doc(hidden)]`

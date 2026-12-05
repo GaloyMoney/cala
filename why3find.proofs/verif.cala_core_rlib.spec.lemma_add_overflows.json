@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_add_overflows": { "prover": "cvc5", "time": 0.081 } }
+  }
+}

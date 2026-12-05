@@ -4,7 +4,7 @@ use es_entity::errlanes::{lanes, Fail, Fault};
 use sqlx::{FromRow, PgPool, Row};
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     calculation::{CalculationBalanceId, Window},
     primitives::{AccountId, BalanceId, CalculationId, EntryId, JournalId},
 };
@@ -662,7 +662,7 @@ impl CalculationEffectiveBalanceRepo {
             })
             .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
-        use cala_types::primitives::Layer;
+        use crate::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {
             deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
         };
@@ -802,7 +802,7 @@ mod tests {
     use chrono::{NaiveDate, Utc};
     use serde_json::json;
 
-    use cala_types::{
+    use crate::{
         calculation::{CalculationBalanceId, CalculationScope, Window},
         entry::EntryValues,
         primitives::*,

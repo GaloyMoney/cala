@@ -258,7 +258,7 @@ mod rejection_code_contracts {
         journal::error::*, ledger::error::*, posting::error::*, transaction::error::*,
         tx_template::error::*, velocity::error::*,
     };
-    use cala_types::{param::*, primitives::*};
+    use crate::{param::*, primitives::*};
     use cel_interpreter::*;
     use es_entity::errlanes::RejectionCode;
 
