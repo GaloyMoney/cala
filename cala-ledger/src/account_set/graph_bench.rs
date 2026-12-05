@@ -311,6 +311,7 @@ impl ExpandCase {
 pub struct DuplicatePathsCase {
     parents: HashMap<AccountSetId, Vec<AccountSetId>>,
     known: HashSet<AccountSetId>,
+    production: ProductionSnapshot,
     proposed: Vec<AccountMembership>,
     existing: Vec<AccountMembership>,
 }
@@ -353,9 +354,27 @@ impl DuplicatePathsCase {
                 account_id,
             });
         }
+        let journal_id = JournalId::from(source.uuid());
+        let plain = OracleSnapshot {
+            parents: parents.clone(),
+            children: HashMap::new(),
+            meta: known
+                .iter()
+                .map(|id| {
+                    (
+                        *id,
+                        OracleSetMeta {
+                            journal_id,
+                            eventually_consistent: false,
+                        },
+                    )
+                })
+                .collect(),
+        };
         Self {
             parents,
             known,
+            production: ProductionSnapshot::new(&plain),
             proposed,
             existing,
         }
@@ -375,11 +394,8 @@ impl DuplicatePathsCase {
     }
 
     pub fn production(&self) -> Option<bool> {
-        graph_validation::has_duplicate_account_membership_paths(
-            &self.proposed,
-            &self.existing,
-            |account_set_id| self.parents_of(account_set_id),
-        )
+        self.production
+            .has_duplicate_account_paths(&self.proposed, &self.existing)
     }
 
     pub fn oracle(&self) -> Option<bool> {
