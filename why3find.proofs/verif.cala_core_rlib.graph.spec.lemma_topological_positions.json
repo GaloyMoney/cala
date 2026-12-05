@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_topological_positions_N": {
+        "prover": "alt-ergo",
+        "time": 0.013
+      }
+    }
+  }
+}

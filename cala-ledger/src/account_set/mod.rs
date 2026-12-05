@@ -2,7 +2,14 @@ use crate::error::CalaFault;
 use es_entity::errlanes::{lanes, Fail, ResultExt, Transient, TransientKind};
 mod entity;
 pub mod error;
+#[cfg(feature = "fuzz")]
+#[doc(hidden)]
+pub mod graph_bench;
 mod graph_cache;
+#[cfg(test)]
+mod graph_differential_tests;
+#[cfg(any(test, feature = "fuzz"))]
+mod graph_oracle;
 mod graph_validation;
 mod repo;
 mod values;

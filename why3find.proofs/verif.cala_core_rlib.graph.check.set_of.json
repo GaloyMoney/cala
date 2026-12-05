@@ -1,0 +1,40 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "z3", "time": 0.005 },
+      "vc_get_N": { "prover": "z3", "time": 0.006 },
+      "vc_insert_N": { "prover": "z3", "time": 0.006 },
+      "vc_len_N": { "prover": "z3", "time": 0.006 },
+      "vc_new_N": { "prover": "z3", "time": 0.005 },
+      "vc_saturating_add": { "prover": "z3", "time": 0.006 },
+      "vc_set_of_N": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.014 },
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.014 },
+              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.019 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.022 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_copy_of_N": { "prover": "z3", "time": 0.02 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_get_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_len_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_push_N": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_saturating_add": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_with_capacity_N": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

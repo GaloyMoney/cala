@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_first_depth_overflow_N": { "prover": "z3", "time": 0.068 },
+      "vc_len_SetEdge_N": { "prover": "z3", "time": 0.007 },
+      "vc_prefix_depth_N": { "prover": "z3", "time": 0.006 },
+      "vc_saturating_add": { "prover": "z3", "time": 0.006 },
+      "vc_saturating_sub": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

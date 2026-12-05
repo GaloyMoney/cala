@@ -1,0 +1,20 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "z3", "time": 0.005 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.006 },
+      "vc_get_mut_A": { "prover": "z3", "time": 0.006 },
+      "vc_insert_A": { "prover": "z3", "time": 0.006 },
+      "vc_into_iter_ref_slice_AccountEdge_N_A": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_new_A": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_new_N": { "prover": "z3", "time": 0.006 },
+      "vc_next_Iter_AccountEdge_N_A": { "prover": "z3", "time": 0.006 },
+      "vc_push_back_N": { "prover": "z3", "time": 0.006 },
+      "vc_seeds_by_account_N": { "prover": "cvc5", "time": 0.046 }
+    }
+  }
+}

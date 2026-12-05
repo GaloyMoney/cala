@@ -1,5 +1,7 @@
+use cala_core::graph::{check_set_memberships, AccountEdge, MembershipRejection, SetEdge};
 use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind};
-use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(test)]
+use std::collections::{HashMap, HashSet};
 
 use crate::primitives::{AccountId, AccountSetId};
 
@@ -9,7 +11,7 @@ use super::error::AddSetMembersRejection;
 /// chain. Rejecting edges past this bound keeps the read-time ancestor
 /// walk cheap and terminating. Real hierarchies are <=10 deep; 16 leaves
 /// headroom.
-pub(super) const MAX_MEMBERSHIP_DEPTH: i32 = 16;
+const MAX_MEMBERSHIP_DEPTH: usize = 16;
 
 /// A directed hierarchy edge: `member_account_set_id` is a direct member of
 /// `account_set_id`.
@@ -31,6 +33,24 @@ impl From<(AccountSetId, AccountSetId)> for SetMembership {
         Self {
             account_set_id,
             member_account_set_id,
+        }
+    }
+}
+
+impl From<SetMembership> for SetEdge<AccountSetId> {
+    fn from(membership: SetMembership) -> Self {
+        Self {
+            container: membership.account_set_id,
+            member: membership.member_account_set_id,
+        }
+    }
+}
+
+impl From<SetEdge<AccountSetId>> for SetMembership {
+    fn from(edge: SetEdge<AccountSetId>) -> Self {
+        Self {
+            account_set_id: edge.container,
+            member_account_set_id: edge.member,
         }
     }
 }
@@ -58,314 +78,147 @@ impl From<(AccountSetId, AccountId)> for AccountMembership {
     }
 }
 
-/// Count containment paths from each account's proposed and existing direct
-/// memberships upward through `parents_of`.
-///
-/// `parents_of` answers every state the walk distinguishes: `None` for a set
-/// the graph view does not know (the caller falls back to SQL), `Some(&[])`
-/// for a known root, and `Some(parents)` otherwise. Returns `None` when any
-/// traversed set is unknown, `Some(true)` when some account reaches the same
-/// set twice, `Some(false)` when every path is unique.
+impl From<AccountMembership> for AccountEdge<AccountSetId, AccountId> {
+    fn from(membership: AccountMembership) -> Self {
+        Self {
+            container: membership.account_set_id,
+            account: membership.account_id,
+        }
+    }
+}
+
+/// The memberships as the edges `cala_core::graph` takes.
+pub(super) fn set_edges(memberships: &[SetMembership]) -> Vec<SetEdge<AccountSetId>> {
+    memberships.iter().copied().map(SetEdge::from).collect()
+}
+
+/// The memberships as the edges `cala_core::graph` takes.
+pub(super) fn account_edges(
+    memberships: &[AccountMembership],
+) -> Vec<AccountEdge<AccountSetId, AccountId>> {
+    memberships.iter().copied().map(AccountEdge::from).collect()
+}
+
+/// `cala_core::graph::has_duplicate_account_paths` over a graph given as a
+/// lookup, for the tests: `None` for a set the graph does not know,
+/// `Some(&[])` for a known root, and `Some(parents)` otherwise. The sets
+/// reachable from the memberships are collected into a `SetGraph` first.
+#[cfg(test)]
 pub(super) fn has_duplicate_account_membership_paths<'a>(
     proposed: &[AccountMembership],
     existing: &[AccountMembership],
     parents_of: impl Fn(&AccountSetId) -> Option<&'a [AccountSetId]>,
 ) -> Option<bool> {
-    let mut per_account: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
-    for membership in proposed.iter().chain(existing) {
-        per_account
-            .entry(membership.account_id)
-            .or_default()
-            .push(membership.account_set_id);
-    }
+    use cala_core::graph::{GraphView, SetGraph, SetMeta, SetNode};
 
-    for seeds in per_account.into_values() {
-        let mut path_counts: HashMap<AccountSetId, u32> = HashMap::new();
-        let mut queue: VecDeque<AccountSetId> = seeds.into();
-        while let Some(account_set_id) = queue.pop_front() {
-            let parents = parents_of(&account_set_id)?;
-            let count = path_counts.entry(account_set_id).or_default();
-            // Returns as soon as a count reaches 2.
-            *count = count.saturating_add(1);
-            if *count > 1 {
-                return Some(true);
-            }
-            queue.extend(parents);
+    let meta = SetMeta {
+        group: (),
+        lazy: false,
+    };
+    let mut pending: Vec<AccountSetId> = proposed
+        .iter()
+        .chain(existing)
+        .map(|membership| membership.account_set_id)
+        .collect();
+    let mut visited = HashSet::new();
+    let mut nodes = Vec::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(parents) = parents_of(&id) else {
+            continue;
+        };
+        if parents.is_empty() {
+            nodes.push(SetNode {
+                id,
+                meta,
+                parent: None,
+            });
+        }
+        for parent in parents {
+            nodes.push(SetNode {
+                id,
+                meta,
+                parent: Some(*parent),
+            });
+            pending.push(*parent);
         }
     }
-    Some(false)
+    let graph = SetGraph::from_nodes(&nodes);
+    cala_core::graph::has_duplicate_account_paths(
+        &account_edges(proposed),
+        &account_edges(existing),
+        GraphView {
+            base: &graph,
+            overlay: None,
+        },
+    )
 }
 
-/// The combined existing-plus-proposed set graph, indexed once.
+/// Check the combined existing-plus-proposed set graph, with the accounts
+/// its sets hold directly: no cycle, no set or account contained along two
+/// paths, bounded depth.
 ///
-/// Nodes are exactly the keys of `indegree`: every edge endpoint gets an entry
-/// (the member's is incremented, the container's defaulted), and isolated sets
-/// are added explicitly. That makes a separate node set redundant, so the cycle
-/// test is `order.len() != node_count()`.
-struct SetDag {
-    adjacency: HashMap<AccountSetId, Vec<AccountSetId>>,
-    indegree: HashMap<AccountSetId, usize>,
-}
-
-/// One Kahn pass over a [`SetDag`], yielding both products the validator needs:
-/// the topological order and each node's longest-path depth from a root.
-///
-/// These were previously two separate walks — one ordering, one measuring
-/// depth — computing the same recurrence with the same `max` merge. Producing
-/// them together is what keeps a single traversal implementation in the module.
-struct Traversal {
-    order: Vec<AccountSetId>,
-    depths: HashMap<AccountSetId, i32>,
-}
-
-impl Traversal {
-    fn max_depth(&self) -> i32 {
-        self.depths.values().copied().max().unwrap_or(0)
-    }
-}
-
-impl SetDag {
-    fn new<'a>(edges: impl IntoIterator<Item = &'a SetMembership>) -> Self {
-        let mut adjacency: HashMap<AccountSetId, Vec<AccountSetId>> = HashMap::new();
-        let mut indegree: HashMap<AccountSetId, usize> = HashMap::new();
-        for edge in edges {
-            adjacency
-                .entry(edge.account_set_id)
-                .or_default()
-                .push(edge.member_account_set_id);
-            // An indegree is at most the number of edges, the length of a
-            // slice, so the addition never saturates.
-            let degree = indegree.entry(edge.member_account_set_id).or_default();
-            *degree = degree.saturating_add(1);
-            indegree.entry(edge.account_set_id).or_default();
-        }
-        Self {
-            adjacency,
-            indegree,
-        }
-    }
-
-    /// Register a set that carries no edges of its own, so it still counts as
-    /// a node for the cycle test.
-    fn add_isolated(&mut self, account_set_id: AccountSetId) {
-        self.indegree.entry(account_set_id).or_default();
-    }
-
-    fn node_count(&self) -> usize {
-        self.indegree.len()
-    }
-
-    fn children(&self, account_set_id: &AccountSetId) -> &[AccountSetId] {
-        self.adjacency
-            .get(account_set_id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
-
-    /// Kahn's algorithm. `order` is shorter than [`Self::node_count`] exactly
-    /// when the graph contains a cycle (the nodes on it never reach indegree 0).
-    ///
-    /// Fails only if the indegree table does not cover the adjacency table,
-    /// which [`Self::new`] rules out.
-    fn try_traverse(&self) -> Result<Traversal, Fatal> {
-        // Cloned because the walk consumes indegrees and `&self` may be
-        // traversed more than once; O(V), dominated by the O(V + E) walk.
-        let mut remaining = self.indegree.clone();
-        let mut queue: VecDeque<AccountSetId> = remaining
-            .iter()
-            .filter_map(|(id, degree)| (*degree == 0).then_some(*id))
-            .collect();
-        let mut order = Vec::with_capacity(remaining.len());
-        let mut depths: HashMap<AccountSetId, i32> = HashMap::new();
-
-        while let Some(account_set_id) = queue.pop_front() {
-            order.push(account_set_id);
-            let parent_depth = *depths.get(&account_set_id).unwrap_or(&0);
-            // A saturated depth still exceeds every limit.
-            let child_depth = parent_depth.saturating_add(1);
-            for child in self.children(&account_set_id) {
-                depths
-                    .entry(*child)
-                    .and_modify(|depth| *depth = (*depth).max(child_depth))
-                    .or_insert(child_depth);
-                // Every child has an indegree, and it counts this edge.
-                let Some(degree) = remaining
-                    .get_mut(child)
-                    .and_then(|degree| Some((degree.checked_sub(1)?, degree)))
-                    .map(|(decremented, degree)| {
-                        *degree = decremented;
-                        decremented
-                    })
-                else {
-                    return Err(Fatal::new(FatalKind::Invariant)
-                        .with_context("an account-set graph edge is missing from its indegree"));
-                };
-                if degree == 0 {
-                    queue.push_back(*child);
-                }
-            }
-        }
-        Ok(Traversal { order, depths })
-    }
-
-    /// [`Self::try_traverse`] for the tests, which build every graph with
-    /// [`Self::new`].
-    #[cfg(test)]
-    fn traverse(&self) -> Traversal {
-        self.try_traverse().unwrap()
-    }
-
-    fn has_path(&self, from: AccountSetId, to: AccountSetId) -> bool {
-        let mut pending = vec![from];
-        let mut visited = HashSet::new();
-        while let Some(current) = pending.pop() {
-            if current == to {
-                return true;
-            }
-            if visited.insert(current) {
-                pending.extend(self.children(&current));
-            }
-        }
-        false
-    }
-}
-
+/// Only a proposed edge can be corrected by the caller, so a cycle or an
+/// excess depth is a rejection naming the first proposed edge responsible.
+/// A stored graph that is cyclic or too deep on its own is a fault.
 pub(super) fn validate_set_memberships(
     existing_edges: &[SetMembership],
     proposed_edges: &[SetMembership],
     account_members: &[AccountMembership],
 ) -> Result<(), Fail<AddSetMembersRejection, lanes!(Fatal)>> {
-    let mut dag = SetDag::new(existing_edges.iter().chain(proposed_edges));
-    for membership in account_members {
-        dag.add_isolated(membership.account_set_id);
-    }
-    let traversal = dag.try_traverse()?;
-
-    if traversal.order.len() != dag.node_count() {
-        // Only a cycle involving the proposed input can be corrected by
-        // this caller. An unrelated cycle in committed state is a fault.
-        let Some(edge) = proposed_edges
-            .iter()
-            .find(|edge| {
-                edge.account_set_id == edge.member_account_set_id
-                    || dag.has_path(edge.member_account_set_id, edge.account_set_id)
-            })
-            .copied()
-        else {
-            return Err(Fatal::new(FatalKind::CorruptState)
-                .with_context("cycle in the stored account-set graph")
-                .into());
-        };
-        return Err(AddSetMembersRejection::MembershipCycleDetected {
-            account_set_id: edge.account_set_id,
-            member_account_set_id: edge.member_account_set_id,
-        }
-        .into());
-    }
-
-    // In topological order, every parent's ancestor set is complete before
-    // its contribution reaches a child. An overlap means the child has two
-    // paths to the same ancestor. Hash-set union caps work at O(V^2) in the
-    // worst case instead of enumerating exponentially many paths.
-    let mut ancestors: HashMap<AccountSetId, HashSet<AccountSetId>> = HashMap::new();
-    for account_set_id in &traversal.order {
-        let mut contribution = ancestors.get(account_set_id).cloned().unwrap_or_default();
-        contribution.insert(*account_set_id);
-
-        for child in dag.children(account_set_id) {
-            let child_ancestors = ancestors.entry(*child).or_default();
-            if !child_ancestors.is_disjoint(&contribution) {
-                return Err(super::error::MemberAlreadyAdded.into());
+    let Err(rejection) = check_set_memberships(
+        &set_edges(existing_edges),
+        &set_edges(proposed_edges),
+        &account_edges(account_members),
+        MAX_MEMBERSHIP_DEPTH,
+    ) else {
+        return Ok(());
+    };
+    Err(match rejection {
+        MembershipRejection::Cycle { proposed } => {
+            let edge = proposed_edge(proposed_edges, proposed)?;
+            AddSetMembersRejection::MembershipCycleDetected {
+                account_set_id: edge.account_set_id,
+                member_account_set_id: edge.member_account_set_id,
             }
-            child_ancestors.extend(contribution.iter().copied());
+            .into()
         }
-    }
-
-    // Every containment an account gains, direct or inherited, must be
-    // reached exactly once. `AccountMembership` is the natural set element:
-    // a repeated insert *is* a duplicate containment path.
-    let mut account_paths = HashSet::new();
-    for membership in account_members {
-        if !account_paths.insert(*membership) {
-            return Err(super::error::MemberAlreadyAdded.into());
-        }
-        if let Some(containers) = ancestors.get(&membership.account_set_id) {
-            for container in containers {
-                if !account_paths.insert(AccountMembership {
-                    account_set_id: *container,
-                    account_id: membership.account_id,
-                }) {
-                    return Err(super::error::MemberAlreadyAdded.into());
-                }
+        MembershipRejection::DuplicatePath => super::error::MemberAlreadyAdded.into(),
+        MembershipRejection::DepthExceeded { proposed, depth } => {
+            let edge = proposed_edge(proposed_edges, proposed)?;
+            AddSetMembersRejection::MembershipDepthExceeded {
+                account_set_id: edge.account_set_id,
+                member_account_set_id: edge.member_account_set_id,
+                depth: reported_depth(depth)?,
+                max: reported_depth(MAX_MEMBERSHIP_DEPTH)?,
             }
+            .into()
         }
-    }
-
-    if traversal.max_depth() > MAX_MEMBERSHIP_DEPTH {
-        // Only a proposed edge can be corrected by this caller. A stored
-        // graph that is too deep on its own is a fault.
-        let Some((edge, depth)) = first_depth_overflow(existing_edges, proposed_edges)? else {
-            return Err(Fatal::new(FatalKind::CorruptState)
-                .with_context("the stored account-set graph exceeds the membership depth")
-                .into());
-        };
-        return Err(AddSetMembersRejection::MembershipDepthExceeded {
-            account_set_id: edge.account_set_id,
-            member_account_set_id: edge.member_account_set_id,
-            depth,
-            max: MAX_MEMBERSHIP_DEPTH,
-        }
-        .into());
-    }
-
-    Ok(())
+        MembershipRejection::StoredCycle => Fatal::new(FatalKind::CorruptState)
+            .with_context("cycle in the stored account-set graph")
+            .into(),
+        MembershipRejection::StoredDepthExceeded { .. } => Fatal::new(FatalKind::CorruptState)
+            .with_context("the stored account-set graph exceeds the membership depth")
+            .into(),
+    })
 }
 
-/// Find the first proposed edge whose inclusion makes the *combined*
-/// existing-plus-proposed graph exceed `MAX_MEMBERSHIP_DEPTH`. The returned
-/// depth is the maximum depth of that combined graph (not only the depth of
-/// the chain through the offending edge). The batch enforces a global depth
-/// bound so the read-time ancestor walk stays cheap and terminating; the
-/// reported `depth` therefore reflects the bound that was exceeded, and the
-/// returned index identifies the first edge responsible.
-///
-/// Each probe rebuilds the graph for its prefix, so this is O(E log P) — but it
-/// runs only once the batch is already being rejected, never on the accept
-/// path. Depth is monotone in the prefix length, which is what makes the binary
-/// search valid; maintaining depths incrementally instead would be O(P(V + E)),
-/// worse than this for exactly the large batches that would motivate it.
-///
-/// `None` when no proposed edge is responsible: the existing edges alone
-/// exceed the depth. The caller has established that all edges together do.
-fn first_depth_overflow(
-    existing_edges: &[SetMembership],
-    proposed_edges: &[SetMembership],
-) -> Result<Option<(SetMembership, i32)>, Fatal> {
-    let prefix_depth = |take: usize| {
-        let prefix = proposed_edges.get(..take).unwrap_or(proposed_edges);
-        SetDag::new(existing_edges.iter().chain(prefix))
-            .try_traverse()
-            .map(|traversal| traversal.max_depth())
-    };
-    if prefix_depth(0)? > MAX_MEMBERSHIP_DEPTH {
-        return Ok(None);
-    }
-    // The least `take` in `1..=len` whose prefix is too deep: the prefix of
-    // 0 is not, and the prefix of `len` is.
-    let mut low: usize = 1;
-    let mut high = proposed_edges.len();
-    while low < high {
-        let middle = low.midpoint(high);
-        if prefix_depth(middle)? > MAX_MEMBERSHIP_DEPTH {
-            high = middle;
-        } else {
-            low = middle.saturating_add(1);
-        }
-    }
-    let Some(edge) = proposed_edges.get(low.saturating_sub(1)) else {
-        return Ok(None);
-    };
-    Ok(Some((*edge, prefix_depth(low)?)))
+/// The proposed edge a rejection attributes itself to.
+fn proposed_edge(proposed_edges: &[SetMembership], index: usize) -> Result<SetMembership, Fatal> {
+    proposed_edges.get(index).copied().ok_or_else(|| {
+        Fatal::new(FatalKind::Invariant)
+            .with_context("an account-set graph rejection names no proposed membership")
+    })
+}
+
+/// A depth as the rejection carries it.
+fn reported_depth(depth: usize) -> Result<i32, Fatal> {
+    i32::try_from(depth).map_err(|_| {
+        Fatal::new(FatalKind::Invariant)
+            .with_context("an account-set graph depth exceeds the reported range")
+    })
 }
 
 #[cfg(test)]
@@ -388,73 +241,6 @@ mod tests {
             account_set_id,
             account_id,
         }
-    }
-
-    #[test]
-    fn dag_orders_parents_before_members() {
-        let [root, branch, leaf] = set_ids();
-        let dag = SetDag::new(&[edge(root, branch), edge(branch, leaf)]);
-
-        let order = dag.traverse().order;
-
-        let position = |id| order.iter().position(|other| *other == id).unwrap();
-        assert_eq!(order.len(), dag.node_count());
-        assert!(position(root) < position(branch));
-        assert!(position(branch) < position(leaf));
-    }
-
-    #[test]
-    fn dag_counts_isolated_sets_as_nodes() {
-        let [root, branch, lone] = set_ids();
-        let mut dag = SetDag::new(&[edge(root, branch)]);
-        assert_eq!(dag.node_count(), 2);
-
-        dag.add_isolated(lone);
-
-        assert_eq!(dag.node_count(), 3);
-        assert_eq!(dag.traverse().order.len(), 3);
-    }
-
-    #[test]
-    fn dag_leaves_a_cycles_nodes_out_of_the_order() {
-        let [a, b, c] = set_ids();
-        let dag = SetDag::new(&[edge(a, b), edge(b, c), edge(c, a)]);
-
-        // Every node on the cycle keeps a nonzero indegree, so none is emitted.
-        assert!(dag.traverse().order.len() < dag.node_count());
-    }
-
-    #[test]
-    fn dag_measures_the_longest_path_not_the_shortest() {
-        // root -> branch -> leaf is longer than the direct root -> leaf edge.
-        let [root, branch, leaf] = set_ids();
-        let dag = SetDag::new(&[edge(root, branch), edge(branch, leaf), edge(root, leaf)]);
-
-        assert_eq!(dag.traverse().max_depth(), 2);
-    }
-
-    #[test]
-    fn dag_max_depth_of_an_empty_graph_is_zero() {
-        assert_eq!(SetDag::new(&[]).traverse().max_depth(), 0);
-    }
-
-    #[test]
-    fn dag_finds_paths_only_downward() {
-        let [root, branch, leaf] = set_ids();
-        let dag = SetDag::new(&[edge(root, branch), edge(branch, leaf)]);
-
-        assert!(dag.has_path(root, leaf));
-        assert!(!dag.has_path(leaf, root));
-    }
-
-    #[test]
-    fn dag_traversal_is_repeatable() {
-        // `traverse` takes &self and must not consume the indegrees it walks.
-        let [root, branch] = set_ids();
-        let dag = SetDag::new(&[edge(root, branch)]);
-
-        assert_eq!(dag.traverse().order, dag.traverse().order);
-        assert_eq!(dag.traverse().max_depth(), 1);
     }
 
     #[test]

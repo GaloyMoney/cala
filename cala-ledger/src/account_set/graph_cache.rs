@@ -19,8 +19,9 @@
 //!
 //! Layering: `AccountSets` (service) calls this cache; this cache holds
 //! a handle on `AccountSetRepo` and orchestrates — ALL SQL lives in
-//! `repo.rs`, cache state and snapshot adaptation live here, and pure graph
-//! invariants live in `graph_validation.rs`. The call graph is strictly
+//! `repo.rs`, cache state and snapshot adaptation live here, and the pure graph
+//! rules and walks live in `cala_core::graph` (`graph_validation.rs` maps its
+//! verdicts to the ledger's rejections). The call graph is strictly
 //! service -> cache -> repo; the repo never calls back up into the cache.
 //!
 //! Why the split read is safe — the two inputs have opposite write
@@ -91,9 +92,15 @@
 //! no eviction needed.
 
 use crate::error::CalaFault;
+use cala_core::graph::{
+    expand_ancestors, has_duplicate_account_paths, lock_pairs, Expansion, GraphView, SetGraph,
+    SetMeta, SetNode,
+};
 use es_entity::errlanes::{lanes, Fail, ResultExt};
+#[cfg(test)]
+use std::collections::HashSet;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::HashMap,
     sync::{Arc, RwLock},
 };
 
@@ -102,8 +109,7 @@ use crate::primitives::{AccountId, AccountSetId, JournalId};
 use super::{
     error::{AddSetMembersRejection, MemberAlreadyAdded},
     graph_validation::{
-        has_duplicate_account_membership_paths, validate_set_memberships, AccountMembership,
-        SetMembership,
+        account_edges, set_edges, validate_set_memberships, AccountMembership, SetMembership,
     },
     repo::{AccountSetRepo, DirectMembershipProbe, SetGraphNode},
 };
@@ -119,85 +125,60 @@ const TIMER_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_se
 /// takes the op-local fallback (and triggers the installing refresh).
 const COLD_EPOCH: i64 = -1;
 
-#[derive(Debug, Clone, Copy)]
-struct SetMeta {
-    journal_id: JournalId,
-    eventually_consistent: bool,
-}
+/// The set graph as `cala_core::graph` indexes it: a set's group is its
+/// journal, and a lazy set is an eventually consistent one.
+type Graph = SetGraph<AccountSetId, JournalId>;
 
 #[derive(Debug)]
 struct GraphSnapshot {
     epoch: i64,
-    /// member set -> direct parent sets (upward edges). Sets with no
-    /// parents have no entry.
-    parents: HashMap<AccountSetId, Vec<AccountSetId>>,
-    /// parent set -> direct member sets (downward edges). Kept alongside
-    /// `parents` so batch validation can find affected components without
-    /// repeatedly inverting the snapshot.
-    children: HashMap<AccountSetId, Vec<AccountSetId>>,
-    /// Every set known at snapshot time. Also the known-set universe for
-    /// expansion: an id absent here forces the supplement/fallback path.
-    meta: HashMap<AccountSetId, SetMeta>,
+    /// Every set known at snapshot time, with the set->set edges indexed
+    /// both ways. Also the known-set universe for expansion: an id absent
+    /// here forces the supplement/fallback path.
+    graph: Graph,
 }
 
 impl GraphSnapshot {
     fn cold() -> Self {
         Self {
             epoch: COLD_EPOCH,
-            parents: HashMap::new(),
-            children: HashMap::new(),
-            meta: HashMap::new(),
+            graph: Graph::empty(),
+        }
+    }
+
+    /// The snapshot with `overlay` — the op-local supplement for set ids
+    /// unknown to it (sets created after the last refresh), never
+    /// installed — laid over it.
+    fn view<'a>(&'a self, overlay: Option<&'a Graph>) -> GraphView<'a, AccountSetId, JournalId> {
+        GraphView {
+            base: &self.graph,
+            overlay,
         }
     }
 
     fn edges_connected_to(&self, members: &[SetMembership]) -> Vec<SetMembership> {
-        let mut pending: Vec<_> = members
-            .iter()
-            .flat_map(|edge| [edge.account_set_id, edge.member_account_set_id])
-            .collect();
-        let mut visited = HashSet::new();
-        let mut edges = HashSet::new();
-        while let Some(account_set_id) = pending.pop() {
-            if !visited.insert(account_set_id) {
-                continue;
-            }
-            for parent_id in self.parents.get(&account_set_id).into_iter().flatten() {
-                edges.insert(SetMembership {
-                    account_set_id: *parent_id,
-                    member_account_set_id: account_set_id,
-                });
-                pending.push(*parent_id);
-            }
-            for member_id in self.children.get(&account_set_id).into_iter().flatten() {
-                edges.insert(SetMembership {
-                    account_set_id,
-                    member_account_set_id: *member_id,
-                });
-                pending.push(*member_id);
-            }
-        }
-        edges.into_iter().collect()
+        self.graph
+            .edges_connected_to(&set_edges(members))
+            .into_iter()
+            .map(SetMembership::from)
+            .collect()
     }
-}
 
-/// Op-local supplement for seed set ids unknown to the shared snapshot
-/// (sets created after the last refresh). Never installed.
-struct Overlay {
-    parents: HashMap<AccountSetId, Vec<AccountSetId>>,
-    meta: HashMap<AccountSetId, SetMeta>,
-}
-
-struct IndexedNodes {
-    parents: HashMap<AccountSetId, Vec<AccountSetId>>,
-    children: HashMap<AccountSetId, Vec<AccountSetId>>,
-    meta: HashMap<AccountSetId, SetMeta>,
-}
-
-/// In-memory ancestor expansion of probed seeds: every ancestor in the
-/// journal per account, plus the non-EC subset the posting path locks.
-struct Expansion {
-    mappings: HashMap<AccountId, Vec<AccountSetId>>,
-    non_ec: HashMap<AccountId, Vec<AccountSetId>>,
+    /// Whether some account reaches a set along two paths, walking up from
+    /// its `proposed` and `existing` direct memberships. `None` when a set
+    /// on the way is known to neither the snapshot nor the overlay.
+    fn has_duplicate_account_paths(
+        &self,
+        overlay: Option<&Graph>,
+        proposed: &[AccountMembership],
+        existing: &[AccountMembership],
+    ) -> Option<bool> {
+        has_duplicate_account_paths(
+            &account_edges(proposed),
+            &account_edges(existing),
+            self.view(overlay),
+        )
+    }
 }
 
 /// The per-process set-graph cache — an internal detail of the
@@ -473,29 +454,7 @@ impl SetGraphCache {
             )
             .await?;
 
-        // One lookup carries all three states the walk distinguishes: `None`
-        // for a set neither the snapshot nor the overlay knows (defer to SQL),
-        // `Some(&[])` for a known root, `Some(parents)` otherwise.
-        let parents_of = |set_id: &AccountSetId| -> Option<&[AccountSetId]> {
-            let known = snapshot.meta.contains_key(set_id)
-                || overlay
-                    .as_ref()
-                    .is_some_and(|overlay| overlay.meta.contains_key(set_id));
-            known.then(|| {
-                snapshot
-                    .parents
-                    .get(set_id)
-                    .or_else(|| {
-                        overlay
-                            .as_ref()
-                            .and_then(|overlay| overlay.parents.get(set_id))
-                    })
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-            })
-        };
-
-        match has_duplicate_account_membership_paths(members, &probe.seeds, parents_of) {
+        match snapshot.has_duplicate_account_paths(overlay.as_ref(), members, &probe.seeds) {
             Some(false) => {
                 span.record(
                     "path",
@@ -632,7 +591,7 @@ impl SetGraphCache {
                         "memory"
                     },
                 );
-                Ok(expansion.mappings)
+                Ok(expansion.kept)
             }
             None => {
                 span.record("path", "fallback_unknown");
@@ -654,24 +613,17 @@ impl SetGraphCache {
         seeds: &[AccountMembership],
     ) -> Result<HashMap<AccountId, Vec<AccountSetId>>, CalaFault> {
         let data = self.inner.repo.fetch_set_graph_in_op(op).await?;
-        let IndexedNodes {
-            parents,
-            children,
-            meta,
-        } = Self::index_nodes(data.nodes);
         let local = GraphSnapshot {
             epoch: data.epoch,
-            parents,
-            children,
-            meta,
+            graph: Self::index_nodes(data.nodes),
         };
         let seeds: Vec<AccountMembership> = seeds
             .iter()
-            .filter(|seed| local.meta.contains_key(&seed.account_set_id))
+            .filter(|seed| local.graph.meta(&seed.account_set_id).is_some())
             .copied()
             .collect();
         Ok(Self::expand_mappings(&local, None, journal_id, &seeds)
-            .map(|expansion| expansion.mappings)
+            .map(|expansion| expansion.kept)
             .unwrap_or_default())
     }
 
@@ -683,9 +635,9 @@ impl SetGraphCache {
         op: &mut impl es_entity::AtomicOperation,
         snapshot: &GraphSnapshot,
         set_ids: impl Iterator<Item = AccountSetId>,
-    ) -> Result<Option<Overlay>, CalaFault> {
+    ) -> Result<Option<Graph>, CalaFault> {
         let mut missing: Vec<AccountSetId> = set_ids
-            .filter(|set_id| !snapshot.meta.contains_key(set_id))
+            .filter(|set_id| snapshot.graph.meta(set_id).is_none())
             .collect();
         missing.sort_unstable();
         missing.dedup();
@@ -697,36 +649,26 @@ impl SetGraphCache {
             .repo
             .fetch_set_graph_nodes_in_op(op, &missing)
             .await?;
-        let IndexedNodes { parents, meta, .. } = Self::index_nodes(nodes);
-        Ok(Some(Overlay { parents, meta }))
+        Ok(Some(Self::index_nodes(nodes)))
     }
 
     fn load(&self) -> Arc<GraphSnapshot> {
         self.inner.snapshot.load()
     }
 
-    fn index_nodes(nodes: Vec<SetGraphNode>) -> IndexedNodes {
-        let mut parents: HashMap<AccountSetId, Vec<AccountSetId>> = HashMap::new();
-        let mut children: HashMap<AccountSetId, Vec<AccountSetId>> = HashMap::new();
-        let mut meta = HashMap::new();
-        for node in nodes {
-            meta.insert(
-                node.id,
-                SetMeta {
-                    journal_id: node.journal_id,
-                    eventually_consistent: node.eventually_consistent,
+    fn index_nodes(nodes: Vec<SetGraphNode>) -> Graph {
+        let nodes: Vec<SetNode<AccountSetId, JournalId>> = nodes
+            .into_iter()
+            .map(|node| SetNode {
+                id: node.id,
+                meta: SetMeta {
+                    group: node.journal_id,
+                    lazy: node.eventually_consistent,
                 },
-            );
-            if let Some(parent_id) = node.parent_id {
-                parents.entry(node.id).or_default().push(parent_id);
-                children.entry(parent_id).or_default().push(node.id);
-            }
-        }
-        IndexedNodes {
-            parents,
-            children,
-            meta,
-        }
+                parent: node.parent_id,
+            })
+            .collect();
+        Graph::from_nodes(&nodes)
     }
 
     /// The posting path's expansion: [`Self::expand_mappings`] plus the
@@ -738,7 +680,7 @@ impl SetGraphCache {
     #[allow(clippy::type_complexity)]
     fn expand<'c>(
         snapshot: &GraphSnapshot,
-        overlay: Option<&Overlay>,
+        overlay: Option<&Graph>,
         journal_id: JournalId,
         seeds: &[AccountMembership],
         (entry_account_ids, entry_currencies): &(Vec<AccountId>, Vec<&'c str>),
@@ -746,90 +688,26 @@ impl SetGraphCache {
         HashMap<AccountId, Vec<AccountSetId>>,
         (Vec<AccountSetId>, Vec<&'c str>),
     )> {
-        let Expansion { mappings, non_ec } =
+        let Expansion { kept, strict } =
             Self::expand_mappings(snapshot, overlay, journal_id, seeds)?;
-
-        let mut lock_pairs: Vec<(AccountSetId, &str)> = entry_account_ids
-            .iter()
-            .zip(entry_currencies.iter())
-            .flat_map(|(account_id, currency)| {
-                non_ec
-                    .get(account_id)
-                    .into_iter()
-                    .flatten()
-                    .map(move |set_id| (*set_id, *currency))
-            })
-            .collect();
-        lock_pairs.sort_unstable();
-        lock_pairs.dedup();
-
-        Some((mappings, lock_pairs.into_iter().unzip()))
+        let lock_pairs = lock_pairs(&strict, entry_account_ids, entry_currencies);
+        Some((kept, lock_pairs.into_iter().unzip()))
     }
 
     /// In-memory BFS expansion of the probed seeds over snapshot +
     /// overlay. Mirrors the walk SQL exactly: ancestors are walked
     /// across ALL journals (a set in another journal is walked
     /// *through*), and only sets whose `journal_id` matches are included
-    /// in the result. Returns `None` if any set id is unknown.
+    /// in the result: `kept` holds every such ancestor per account,
+    /// `strict` the non-EC subset the posting path locks. Returns `None`
+    /// if any set id is unknown.
     fn expand_mappings(
         snapshot: &GraphSnapshot,
-        overlay: Option<&Overlay>,
+        overlay: Option<&Graph>,
         journal_id: JournalId,
         seeds: &[AccountMembership],
-    ) -> Option<Expansion> {
-        let meta_of = |set_id: &AccountSetId| -> Option<SetMeta> {
-            snapshot
-                .meta
-                .get(set_id)
-                .or_else(|| overlay.and_then(|o| o.meta.get(set_id)))
-                .copied()
-        };
-        let parents_of = |set_id: &AccountSetId| -> &[AccountSetId] {
-            snapshot
-                .parents
-                .get(set_id)
-                .or_else(|| overlay.and_then(|o| o.parents.get(set_id)))
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-        };
-
-        let mut per_account: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
-        for seed in seeds {
-            per_account
-                .entry(seed.account_id)
-                .or_default()
-                .push(seed.account_set_id);
-        }
-
-        let mut mappings = HashMap::new();
-        let mut non_ec: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
-        for (account_id, seed_sets) in per_account {
-            let mut visited: HashSet<AccountSetId> = HashSet::new();
-            let mut queue: VecDeque<AccountSetId> = seed_sets.into();
-            let mut ancestors = Vec::new();
-            let mut non_ec_ancestors = Vec::new();
-            while let Some(set_id) = queue.pop_front() {
-                if !visited.insert(set_id) {
-                    continue;
-                }
-                let meta = meta_of(&set_id)?;
-                if meta.journal_id == journal_id {
-                    ancestors.push(set_id);
-                    if !meta.eventually_consistent {
-                        non_ec_ancestors.push(set_id);
-                    }
-                }
-                queue.extend(parents_of(&set_id));
-            }
-            if !non_ec_ancestors.is_empty() {
-                non_ec.insert(account_id, non_ec_ancestors);
-            }
-            if !ancestors.is_empty() {
-                mappings.insert(account_id, ancestors);
-            }
-        }
-
-        Some(Expansion { mappings, non_ec })
+    ) -> Option<Expansion<AccountSetId, AccountId>> {
+        expand_ancestors(&account_edges(seeds), snapshot.view(overlay), &journal_id)
     }
 
     fn spawn_refresh(&self) {
@@ -860,19 +738,12 @@ impl SetGraphCache {
             return Ok(());
         };
         let data = inner.repo.fetch_set_graph().await?;
-        let IndexedNodes {
-            parents,
-            children,
-            meta,
-        } = Self::index_nodes(data.nodes);
         let new = GraphSnapshot {
             epoch: data.epoch,
-            parents,
-            children,
-            meta,
+            graph: Self::index_nodes(data.nodes),
         };
         tracing::Span::current().record("epoch", new.epoch);
-        tracing::Span::current().record("sets", new.meta.len());
+        tracing::Span::current().record("sets", new.graph.len());
 
         inner.snapshot.install(new);
         Ok(())
@@ -994,10 +865,21 @@ mod tests {
         }
     }
 
-    fn meta(journal_id: JournalId, eventually_consistent: bool) -> SetMeta {
-        SetMeta {
-            journal_id,
-            eventually_consistent,
+    /// A snapshot holding exactly `edges`; every member set is known.
+    fn snapshot_of(edges: &[SetMembership]) -> GraphSnapshot {
+        let journal_id = JournalId::new();
+        let nodes = edges
+            .iter()
+            .map(|edge| SetGraphNode {
+                id: edge.member_account_set_id,
+                journal_id,
+                eventually_consistent: false,
+                parent_id: Some(edge.account_set_id),
+            })
+            .collect();
+        GraphSnapshot {
+            epoch: 1,
+            graph: SetGraphCache::index_nodes(nodes),
         }
     }
 
@@ -1032,13 +914,7 @@ mod tests {
         fn snapshot(&self) -> GraphSnapshot {
             GraphSnapshot {
                 epoch: 1,
-                parents: HashMap::from([(self.leaf, vec![self.mid]), (self.mid, vec![self.root])]),
-                children: HashMap::new(),
-                meta: HashMap::from([
-                    (self.leaf, meta(self.journal, true)),
-                    (self.mid, meta(JournalId::new(), false)),
-                    (self.root, meta(self.journal, false)),
-                ]),
+                graph: SetGraphCache::index_nodes(self.nodes()),
             }
         }
 
@@ -1068,13 +944,13 @@ mod tests {
             ]
         }
 
-        fn assert_expansion(&self, expansion: Expansion) {
+        fn assert_expansion(&self, expansion: Expansion<AccountSetId, AccountId>) {
             assert_eq!(
-                expansion.mappings,
+                expansion.kept,
                 HashMap::from([(self.account, vec![self.leaf, self.root])])
             );
             assert_eq!(
-                expansion.non_ec,
+                expansion.strict,
                 HashMap::from([(self.account, vec![self.root])])
             );
         }
@@ -1092,8 +968,12 @@ mod tests {
     #[test]
     fn expansion_defers_when_a_set_is_unknown() {
         let chain = Chain::new();
-        let mut snapshot = chain.snapshot();
-        snapshot.meta.remove(&chain.root);
+        let mut nodes = chain.nodes();
+        nodes.retain(|node| node.id != chain.root);
+        let snapshot = GraphSnapshot {
+            epoch: 1,
+            graph: SetGraphCache::index_nodes(nodes),
+        };
         assert!(
             SetGraphCache::expand_mappings(&snapshot, None, chain.journal, &chain.seeds())
                 .is_none()
@@ -1103,16 +983,9 @@ mod tests {
     #[test]
     fn op_local_graph_expands_like_the_snapshot() {
         let chain = Chain::new();
-        let IndexedNodes {
-            parents,
-            children,
-            meta,
-        } = SetGraphCache::index_nodes(chain.nodes());
         let local = GraphSnapshot {
             epoch: 7,
-            parents,
-            children,
-            meta,
+            graph: SetGraphCache::index_nodes(chain.nodes()),
         };
         let expansion = SetGraphCache::expand_mappings(&local, None, chain.journal, &chain.seeds())
             .expect("the flat read carries every edge endpoint");
@@ -1127,20 +1000,11 @@ mod tests {
         let proposed_leaf = AccountSetId::new();
         let unrelated_root = AccountSetId::new();
         let unrelated_leaf = AccountSetId::new();
-        let snapshot = GraphSnapshot {
-            epoch: 1,
-            parents: HashMap::from([
-                (branch, vec![root]),
-                (leaf, vec![branch]),
-                (unrelated_leaf, vec![unrelated_root]),
-            ]),
-            children: HashMap::from([
-                (root, vec![branch]),
-                (branch, vec![leaf]),
-                (unrelated_root, vec![unrelated_leaf]),
-            ]),
-            meta: HashMap::new(),
-        };
+        let snapshot = snapshot_of(&[
+            edge(root, branch),
+            edge(branch, leaf),
+            edge(unrelated_root, unrelated_leaf),
+        ]);
 
         let edges: HashSet<_> = snapshot
             .edges_connected_to(&[edge(branch, proposed_leaf)])
@@ -1161,20 +1025,11 @@ mod tests {
         let right_leaf = AccountSetId::new();
         let unrelated_root = AccountSetId::new();
         let unrelated_leaf = AccountSetId::new();
-        let snapshot = GraphSnapshot {
-            epoch: 1,
-            parents: HashMap::from([
-                (left_leaf, vec![left_root]),
-                (right_leaf, vec![right_root]),
-                (unrelated_leaf, vec![unrelated_root]),
-            ]),
-            children: HashMap::from([
-                (left_root, vec![left_leaf]),
-                (right_root, vec![right_leaf]),
-                (unrelated_root, vec![unrelated_leaf]),
-            ]),
-            meta: HashMap::new(),
-        };
+        let snapshot = snapshot_of(&[
+            edge(left_root, left_leaf),
+            edge(right_root, right_leaf),
+            edge(unrelated_root, unrelated_leaf),
+        ]);
 
         let edges: HashSet<_> = snapshot
             .edges_connected_to(&[edge(left_leaf, right_root)])
@@ -1185,5 +1040,141 @@ mod tests {
             edges,
             HashSet::from([edge(left_root, left_leaf), edge(right_root, right_leaf)])
         );
+    }
+}
+
+/// The cache's pure functions, reachable over the oracle's plain input
+/// types. Compiled only for the differential tests and the `fuzz`-feature
+/// benchmark harness; it adds no behaviour, only a way in.
+#[cfg(any(test, feature = "fuzz"))]
+pub(super) mod pure {
+    use std::collections::HashMap;
+
+    use crate::{
+        account_set::{
+            graph_oracle::{
+                OracleExpanded, OracleExpansion, OracleOverlay, OracleSetMeta, OracleSnapshot,
+            },
+            graph_validation::{AccountMembership, SetMembership},
+        },
+        primitives::{AccountSetId, JournalId},
+    };
+
+    use super::{Expansion, Graph, GraphSnapshot, SetGraphCache, SetGraphNode};
+
+    /// A production `GraphSnapshot` built from the oracle's plain one.
+    pub(in crate::account_set) struct ProductionSnapshot(GraphSnapshot);
+
+    /// A production overlay graph built from the oracle's plain one.
+    pub(in crate::account_set) struct ProductionOverlay(Graph);
+
+    /// The graph of the sets in `meta` and their upward edges in `parents`,
+    /// indexed as the stored graph read is: one row per upward edge, a
+    /// parentless row for a set with none. The rows carry a set's meta with
+    /// its edges, so the upward edges of a set without meta are left out.
+    fn graph_of(
+        parents: &HashMap<AccountSetId, Vec<AccountSetId>>,
+        meta: &HashMap<AccountSetId, OracleSetMeta>,
+    ) -> Graph {
+        let mut nodes = Vec::new();
+        for (id, meta) in meta {
+            let node = |parent_id| SetGraphNode {
+                id: *id,
+                journal_id: meta.journal_id,
+                eventually_consistent: meta.eventually_consistent,
+                parent_id,
+            };
+            match parents.get(id) {
+                Some(parents) if !parents.is_empty() => {
+                    nodes.extend(parents.iter().map(|parent| node(Some(*parent))));
+                }
+                _ => nodes.push(node(None)),
+            }
+        }
+        SetGraphCache::index_nodes(nodes)
+    }
+
+    impl ProductionOverlay {
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "only the differential tests pass an overlay; the benchmarks do not"
+            )
+        )]
+        pub(in crate::account_set) fn new(plain: &OracleOverlay) -> Self {
+            Self(graph_of(&plain.parents, &plain.meta))
+        }
+    }
+
+    impl ProductionSnapshot {
+        /// The downward edges are indexed from the upward ones; the plain
+        /// snapshot's `children` is not read.
+        pub(in crate::account_set) fn new(plain: &OracleSnapshot) -> Self {
+            Self(GraphSnapshot {
+                epoch: 0,
+                graph: graph_of(&plain.parents, &plain.meta),
+            })
+        }
+
+        /// Production `GraphSnapshot::has_duplicate_account_paths`.
+        #[cfg_attr(
+            not(feature = "fuzz"),
+            expect(
+                dead_code,
+                reason = "only the benchmarks use it; the differential tests give the graph as a lookup"
+            )
+        )]
+        pub(in crate::account_set) fn has_duplicate_account_paths(
+            &self,
+            proposed: &[AccountMembership],
+            existing: &[AccountMembership],
+        ) -> Option<bool> {
+            self.0.has_duplicate_account_paths(None, proposed, existing)
+        }
+
+        /// Production `GraphSnapshot::edges_connected_to`.
+        pub(in crate::account_set) fn edges_connected_to(
+            &self,
+            members: &[SetMembership],
+        ) -> Vec<SetMembership> {
+            self.0.edges_connected_to(members)
+        }
+
+        /// Production `SetGraphCache::expand_mappings`.
+        pub(in crate::account_set) fn expand_mappings(
+            &self,
+            overlay: Option<&ProductionOverlay>,
+            journal_id: JournalId,
+            seeds: &[AccountMembership],
+        ) -> Option<OracleExpansion> {
+            let Expansion { kept, strict } = SetGraphCache::expand_mappings(
+                &self.0,
+                overlay.map(|overlay| &overlay.0),
+                journal_id,
+                seeds,
+            )?;
+            Some(OracleExpansion {
+                mappings: kept,
+                non_ec: strict,
+            })
+        }
+
+        /// Production `SetGraphCache::expand`.
+        pub(in crate::account_set) fn expand<'c>(
+            &self,
+            overlay: Option<&ProductionOverlay>,
+            journal_id: JournalId,
+            seeds: &[AccountMembership],
+            entry_pairs: &(Vec<crate::primitives::AccountId>, Vec<&'c str>),
+        ) -> Option<OracleExpanded<'c>> {
+            SetGraphCache::expand(
+                &self.0,
+                overlay.map(|overlay| &overlay.0),
+                journal_id,
+                seeds,
+                entry_pairs,
+            )
+        }
     }
 }

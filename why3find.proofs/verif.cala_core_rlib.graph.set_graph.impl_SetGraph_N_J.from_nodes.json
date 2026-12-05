@@ -1,0 +1,18 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.006 },
+      "vc_empty_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_from_nodes_N": { "prover": "z3", "time": 0.014 },
+      "vc_insert_N": { "prover": "z3", "time": 0.006 },
+      "vc_into_iter_ref_slice_SetNode_N_J": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_next_Iter_SetNode_N_J": { "prover": "z3", "time": 0.007 },
+      "vc_push_to_N": { "prover": "z3", "time": 0.007 }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_back_path_N": { "prover": "cvc5", "time": 0.277 } }
+  }
+}

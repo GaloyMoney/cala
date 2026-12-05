@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_recorded_clash_N": { "prover": "z3", "time": 0.029 }
+    }
+  }
+}

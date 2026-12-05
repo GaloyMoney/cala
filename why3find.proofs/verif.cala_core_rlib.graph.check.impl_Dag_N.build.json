@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_edges_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_add_node_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_build_N": { "prover": "z3", "time": 0.023 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_get_AccountEdge_N_A": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_len_AccountEdge_N_A": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_new_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_saturating_add": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

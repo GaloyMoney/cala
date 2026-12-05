@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_accounts_unique_N": { "prover": "cvc5", "time": 0.068 }
+    }
+  }
+}

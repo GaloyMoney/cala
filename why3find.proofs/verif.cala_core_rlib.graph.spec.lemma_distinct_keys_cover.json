@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_distinct_keys_cover_N": {
+        "prover": "alt-ergo",
+        "time": 0.027
+      }
+    }
+  }
+}
