@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use cel_interpreter::{CelResult, CelType, CelValue, ExternalTypeCoercion};
-
 es_entity::entity_id! { AccountId }
 impl From<AccountId> for cel_interpreter::CelValue {
     fn from(id: AccountId) -> Self {
@@ -59,52 +57,9 @@ impl From<AccountSetId> for AccountId {
     }
 }
 
-#[derive(
-    Default,
-    Debug,
-    Serialize,
-    Deserialize,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    sqlx::Type,
-    strum::Display,
-    strum::EnumString,
-)]
-#[sqlx(type_name = "DebitOrCredit", rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub enum DebitOrCredit {
-    Debit,
-    #[default]
-    Credit,
-}
-
-impl TryFrom<CelResult<'_>> for DebitOrCredit {
-    type Error = ExternalTypeCoercion;
-
-    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
-        match val {
-            CelValue::String(v) if v.as_ref() == "DEBIT" => Ok(DebitOrCredit::Debit),
-            CelValue::String(v) if v.as_ref() == "CREDIT" => Ok(DebitOrCredit::Credit),
-            v => Err(ExternalTypeCoercion(
-                format!("{expr:?}"),
-                CelType::from(&v),
-                "DebitOrCredit",
-            )),
-        }
-    }
-}
-
-impl From<DebitOrCredit> for CelValue {
-    fn from(v: DebitOrCredit) -> Self {
-        match v {
-            DebitOrCredit::Debit => "DEBIT".into(),
-            DebitOrCredit::Credit => "CREDIT".into(),
-        }
-    }
-}
+/// Defined in `cala-ledger-kernel`; the CEL conversions live in
+/// `cel-interpreter`.
+pub use cala_ledger_kernel::{DebitOrCredit, Layer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BalanceRollup {
@@ -126,48 +81,11 @@ pub enum Status {
     Locked,
 }
 
-#[derive(Default, Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
-#[sqlx(type_name = "Layer", rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub enum Layer {
-    #[default]
-    Settled,
-    Pending,
-    Encumbrance,
-}
-
 #[derive(es_entity::errlanes::Rejection, Debug)]
 pub enum ParseLayerError {
     #[rejection(code = "CALA_UNKNOWN_LAYER")]
     #[error("CalaCoreTypeError - UnknownLayer: {0:?}")]
     UnknownLayer(String),
-}
-
-impl TryFrom<CelResult<'_>> for Layer {
-    type Error = ExternalTypeCoercion;
-
-    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
-        match val {
-            CelValue::String(v) if v.as_ref() == "SETTLED" => Ok(Layer::Settled),
-            CelValue::String(v) if v.as_ref() == "PENDING" => Ok(Layer::Pending),
-            CelValue::String(v) if v.as_ref() == "ENCUMBRANCE" => Ok(Layer::Encumbrance),
-            v => Err(ExternalTypeCoercion(
-                format!("{expr:?}"),
-                CelType::from(&v),
-                "Layer",
-            )),
-        }
-    }
-}
-
-impl From<Layer> for CelValue {
-    fn from(l: Layer) -> Self {
-        match l {
-            Layer::Settled => "SETTLED".into(),
-            Layer::Pending => "PENDING".into(),
-            Layer::Encumbrance => "ENCUMBRANCE".into(),
-        }
-    }
 }
 
 /// A currency code: one of the ISO 4217 and crypto codes in `cala-money`'s

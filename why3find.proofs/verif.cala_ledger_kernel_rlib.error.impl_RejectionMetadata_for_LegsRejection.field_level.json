@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_field_level_LegsRejection": { "prover": "z3", "time": 0.004 }
+    }
+  }
+}

@@ -37,6 +37,8 @@ fuzz_target!(|data: &[u8]| {
     roundtrip!(AccountValues);
     roundtrip!(AccountSetValues);
     roundtrip!(JournalValues);
+    // Deserialising a snapshot rejects totals whose derived values do not
+    // fit; that is a normal outcome, like any other decode error.
     roundtrip!(BalanceSnapshot);
     roundtrip!(EffectiveBalanceSnapshot);
     roundtrip!(OutboxEventPayload);

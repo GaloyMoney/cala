@@ -72,7 +72,7 @@ async fn velocity_rows(
     account_id: AccountId,
 ) -> anyhow::Result<Vec<(i32, String)>> {
     Ok(sqlx::query_as::<_, (i32, String)>(
-        "SELECT version, (values->'settled'->>'dr_balance') \
+        "SELECT version, (values->'totals'->>'settled_dr') \
          FROM cala_velocity_balance_history \
          WHERE journal_id = $1 AND account_id = $2 ORDER BY version",
     )
@@ -109,12 +109,12 @@ async fn batch_of_postings_on_overlapping_accounts_chains_balances() -> anyhow::
         .find(journal.id(), sender.id(), "BTC".parse().unwrap())
         .await?;
     assert_eq!(
-        balance.details.settled.dr_balance,
+        balance.totals().dr(Layer::Settled).value(),
         dec_int(5 * BTC_PER_POSTING)
     );
     // Five postings x two BTC entries against this account: the snapshot chain
     // advanced once per entry, not once for the batch.
-    assert_eq!(balance.details.version, 5);
+    assert_eq!(balance.snapshot.version(), 5);
 
     // Every posting's entries are readable and attached to their transaction.
     for tx in posted.iter() {
@@ -180,13 +180,13 @@ async fn batch_result_matches_the_same_postings_run_one_at_a_time() -> anyhow::R
             .find(journal.id(), looped_sender.id(), currency)
             .await?;
         assert_eq!(
-            batched.details.settled.dr_balance,
-            looped.details.settled.dr_balance
+            batched.totals().dr(Layer::Settled).value(),
+            looped.totals().dr(Layer::Settled).value()
         );
-        assert_eq!(batched.details.version, looped.details.version);
+        assert_eq!(batched.snapshot.version(), looped.snapshot.version());
         assert_eq!(
-            batched.details.pending.dr_balance,
-            looped.details.pending.dr_balance
+            batched.totals().dr(Layer::Pending).value(),
+            looped.totals().dr(Layer::Pending).value()
         );
     }
     Ok(())
@@ -232,10 +232,13 @@ async fn batch_spans_journals_and_templates() -> anyhow::Result<()> {
         .find(journal_b.id(), sender.id(), btc)
         .await?;
     assert_eq!(
-        in_a.details.settled.dr_balance,
+        in_a.totals().dr(Layer::Settled).value(),
         dec_int(2 * BTC_PER_POSTING)
     );
-    assert_eq!(in_b.details.settled.dr_balance, dec_int(BTC_PER_POSTING));
+    assert_eq!(
+        in_b.totals().dr(Layer::Settled).value(),
+        dec_int(BTC_PER_POSTING)
+    );
     Ok(())
 }
 
@@ -433,8 +436,8 @@ async fn concurrent_overlapping_batches_do_not_deadlock() -> anyhow::Result<()> 
     let mut total_cr = dec("0");
     for account_id in accounts {
         let balance = cala.balances().find(journal.id(), account_id, btc).await?;
-        total_dr = total_dr.checked_add(balance.details.settled.dr_balance)?;
-        total_cr = total_cr.checked_add(balance.details.settled.cr_balance)?;
+        total_dr = total_dr.checked_add(balance.totals().dr(Layer::Settled).value())?;
+        total_cr = total_cr.checked_add(balance.totals().cr(Layer::Settled).value())?;
     }
     assert_eq!(total_dr, total_cr);
     assert_eq!(total_dr, dec_int(6 * 4 * 3 * BTC_PER_POSTING));
@@ -862,8 +865,14 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         .balances()
         .find(journal_b.id(), set_b.id(), btc)
         .await?;
-    assert_eq!(a_in_a.details.settled.dr_balance, dec_int(BTC_PER_POSTING));
-    assert_eq!(b_in_b.details.settled.dr_balance, dec_int(BTC_PER_POSTING));
+    assert_eq!(
+        a_in_a.totals().dr(Layer::Settled).value(),
+        dec_int(BTC_PER_POSTING)
+    );
+    assert_eq!(
+        b_in_b.totals().dr(Layer::Settled).value(),
+        dec_int(BTC_PER_POSTING)
+    );
 
     // ...and nothing at all in the other journal.
     for (journal_id, set_id, label) in [
@@ -874,7 +883,7 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         assert!(
             stray.is_err(),
             "{label} must have no balance row, got {:?}",
-            stray.ok().map(|b| b.details.settled.dr_balance)
+            stray.ok().map(|b| b.totals().dr(Layer::Settled).value())
         );
     }
     Ok(())

@@ -109,7 +109,9 @@ impl Setup {
             .balances()
             .find(self.journal_id, self.recipient, Currency::USD)
             .await?
-            .settled())
+            .balances()
+            .settled()
+            .value())
     }
 }
 

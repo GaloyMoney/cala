@@ -48,7 +48,9 @@ use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 
 pub use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
+    balance::{
+        BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, NetBalances, Stamp,
+    },
     journal::JournalValues,
 };
 use cala_types::{entry::EntryValues, primitives::*};
@@ -362,12 +364,13 @@ impl Balances {
                 tx.entries.iter().copied(),
                 &ec_mappings,
                 &ec_leaves,
-            );
+            )
+            .narrow_rejected()?;
             for snapshot in new_balances.iter() {
                 // Per pair the highest version lands last, so last-write-wins
                 // leaves the map at each pair's latest snapshot.
                 current_balances.insert(
-                    (snapshot.account_id, snapshot.currency),
+                    (snapshot.account_id(), snapshot.currency()),
                     Some(snapshot.clone()),
                 );
             }

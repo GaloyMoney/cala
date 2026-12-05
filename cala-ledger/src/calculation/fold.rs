@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::Rejection;
+use es_entity::errlanes::{Rejection, ResultExt};
 use std::collections::{HashMap, HashSet};
 
 use cala_types::{
@@ -220,13 +220,15 @@ impl Calculations {
                         }
                         let ctx = ctx.get_or_insert_with(|| eval.context_for_entry(target, entry));
                         match evaluate(calculation, ctx, transaction) {
-                            Ok(Some((window, effective))) => deltas.push_keyed(
-                                (calculation.id, window),
-                                target,
-                                effective,
-                                tx_index,
-                                entry,
-                            ),
+                            Ok(Some((window, effective))) => deltas
+                                .push_keyed(
+                                    (calculation.id, window),
+                                    target,
+                                    effective,
+                                    tx_index,
+                                    entry,
+                                )
+                                .narrow_rejected()?,
                             Ok(None) => {}
                             Err(error) => {
                                 stats.evaluation_errors += 1;

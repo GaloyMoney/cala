@@ -84,7 +84,10 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use es_entity::AtomicOperation;
 
+use crate::balance::FoldFail;
 use cala_types::{balance::BalanceSnapshot, entry::EntryValues};
+
+use crate::effective::delta::DateDelta;
 
 use crate::{
     account_set::AccountSets,
@@ -358,7 +361,13 @@ impl Postings {
             hydrated.push(transaction);
         }
 
-        let snapshots = self.fold_balances(&hydrated, &entry_values, &read, &mappings, now);
+        // Both folds run before the first write: a total that does not fit
+        // rejects the batch.
+        let snapshots =
+            Self::fold_balances(&hydrated, &entry_values, &read, &mappings, now).lift()?;
+        let effective_deltas = self
+            .effective_deltas(&hydrated, &entry_values, &read, &mappings)
+            .lift()?;
 
         // Velocity for the whole batch: one lock, one read, one write — or
         // nothing at all, when no limit's window matches (the common case for
@@ -380,8 +389,12 @@ impl Postings {
             .await
             .classify::<error::PostWrite>()?;
 
-        self.update_effective_balances(db, &hydrated, &entry_values, &read, &mappings, now)
-            .await?;
+        for (journal_id, deltas) in effective_deltas {
+            self.balances
+                .effective()
+                .update_cumulative_balances_in_op(db, journal_id, &deltas, now)
+                .await?;
+        }
 
         // ---- publish ----------------------------------------------------
         // Per posting: the transaction event, then its entry events — the
@@ -639,13 +652,12 @@ impl Postings {
     /// flow out of the inline write, and it is the same filter the
     /// pre-consolidation balance read applied.
     fn fold_balances(
-        &self,
         transactions: &[Transaction],
         entry_values: &[Vec<EntryValues>],
         read: &PostingState,
         mappings: &AncestorMappings,
         now: DateTime<Utc>,
-    ) -> Vec<BalanceSnapshot> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut journals: Vec<JournalId> =
             Self::dedup(transactions.iter().map(|tx| tx.values().journal_id));
         journals.sort_unstable();
@@ -697,38 +709,38 @@ impl Postings {
 
             all.extend(crate::balance::Snapshots::from_entries(
                 now, current, &entries, mappings,
-            ));
+            )?);
         }
-        all
+        Ok(all)
     }
 
     // ------------------------------------------------------------------
     // velocity + effective balances
     // ------------------------------------------------------------------
 
-    /// Maintain cumulative-effective balances for the batch, one pass per
+    /// The cumulative-effective deltas for the batch, one set per
     /// `(journal, effective date)` group.
     ///
     /// Each group's entries are folded in memory into one delta per
-    /// `(account, currency)` at the group's date, and applied by a set-based
-    /// statement pair that adds the delta to the date's row (creating it from
-    /// its predecessor if needed) and to every later row of the pair — see
-    /// `EffectiveBalanceRepo::apply_deltas_in_op`. No stored balance row is
-    /// loaded into the application, however far back the posting is dated.
+    /// `(account, currency)` at the group's date. The caller applies each set
+    /// with a set-based statement pair that adds the delta to the date's row
+    /// (creating it from its predecessor if needed) and to every later row of
+    /// the pair — see `EffectiveBalanceRepo::apply_deltas_in_op`. No stored
+    /// balance row is loaded into the application, however far back the
+    /// posting is dated.
     ///
-    /// Groups run in ascending date order so a batch spanning dates behaves like
-    /// the same postings submitted oldest-first. In the overwhelmingly common
-    /// case — every posting on today's date, one journal — this is a single
-    /// pass for the whole batch.
-    async fn update_effective_balances(
+    /// Groups are returned in ascending date order so a batch spanning dates
+    /// behaves like the same postings submitted oldest-first. In the
+    /// overwhelmingly common case — every posting on today's date, one
+    /// journal — this is a single group for the whole batch.
+    fn effective_deltas(
         &self,
-        db: &mut impl AtomicOperation,
         transactions: &[Transaction],
         entry_values: &[Vec<EntryValues>],
         read: &PostingState,
         mappings: &AncestorMappings,
-        now: DateTime<Utc>,
-    ) -> Result<(), CalaFault> {
+    ) -> Result<Vec<(JournalId, Vec<DateDelta>)>, FoldFail> {
+        let mut ret = Vec::new();
         let mut groups: Vec<((JournalId, chrono::NaiveDate), Vec<EntryValues>)> = Vec::new();
         for (transaction, entries) in transactions.iter().zip(entry_values) {
             let journal_id = transaction.values().journal_id;
@@ -771,20 +783,13 @@ impl Postings {
             if involved.is_empty() {
                 continue;
             }
-            self.balances
+            let deltas = self
+                .balances
                 .effective()
-                .update_cumulative_balances_in_op(
-                    db,
-                    journal_id,
-                    entries,
-                    effective,
-                    now,
-                    mappings.clone(),
-                    involved,
-                )
-                .await?;
+                .cumulative_deltas(&entries, effective, mappings, &involved)?;
+            ret.push((journal_id, deltas));
         }
-        Ok(())
+        Ok(ret)
     }
 
     // ------------------------------------------------------------------

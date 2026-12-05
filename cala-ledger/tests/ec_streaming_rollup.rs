@@ -29,7 +29,7 @@ use cala_ledger::{
     journal::NewJournal,
     money::SignedDecimal,
     posting::{PostingRejection, ValidatePostingRejection},
-    primitives::BalanceRollup,
+    primitives::{BalanceRollup, Layer},
     tx_template::Params,
     AccountId, CalaLedger, CalaLedgerConfig, Currency, JournalId, TransactionId,
 };
@@ -193,7 +193,7 @@ async fn assert_member_sum(
             .find(fixture.journal_id, m.id(), currency)
             .await
         {
-            Ok(b) => sum = sum.checked_add(b.settled())?,
+            Ok(b) => sum = sum.checked_add(b.balances().settled().value())?,
             Err(cala_ledger::errlanes::Fail::Rejected(BalanceNotFound(..))) => {}
             Err(e) => return Err(e.into()),
         }
@@ -358,9 +358,13 @@ async fn streaming_rollup_matches_inline_set_history() -> anyhow::Result<()> {
         .balances()
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
-    assert_eq!(ec_bal.settled(), inline_bal.settled());
     assert_eq!(
-        ec_bal.details.version, inline_bal.details.version,
+        ec_bal.balances().settled().value(),
+        inline_bal.balances().settled().value()
+    );
+    assert_eq!(
+        ec_bal.snapshot.version(),
+        inline_bal.snapshot.version(),
         "EC set must have the same per-event version count as the inline set",
     );
     Ok(())
@@ -691,7 +695,7 @@ async fn synchronous_plain_account_is_readable_immediately() -> anyhow::Result<(
         .balances()
         .find(fixture.journal_id, recipient, usd)
         .await?;
-    assert_eq!(bal.settled(), expected);
+    assert_eq!(bal.balances().settled().value(), expected);
     Ok(())
 }
 
@@ -742,7 +746,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.settled(),
+        bal.balances().settled().value(),
         expected,
         "EC set balance must be complete immediately after the fence",
     );
@@ -754,7 +758,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find_cumulative(fixture.journal_id, ec_set.id(), usd, today)
         .await?;
     assert_eq!(
-        effective.settled(),
+        effective.balances().settled().value(),
         expected,
         "cumulative-effective EC balance must be complete immediately after the fence",
     );
@@ -793,7 +797,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.settled(),
+        bal.balances().settled().value(),
         expected,
         "second fence must reflect the second backlog immediately",
     );
@@ -910,7 +914,7 @@ async fn await_frontier_waits_for_a_previously_captured_sequence() -> anyhow::Re
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.settled(),
+        bal.balances().settled().value(),
         expected,
         "EC set balance must be complete once the captured frontier is reached",
     );
@@ -1047,8 +1051,16 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
             .effective()
             .find_cumulative(fixture.journal_id, inline_set.id(), usd, date)
             .await?;
-        assert_eq!(ec_bal.settled(), inline_bal.settled(), "settled at {date}");
-        assert_eq!(ec_bal.pending(), inline_bal.pending(), "pending at {date}");
+        assert_eq!(
+            ec_bal.balances().settled().value(),
+            inline_bal.balances().settled().value(),
+            "settled at {date}"
+        );
+        assert_eq!(
+            ec_bal.balances().pending().value(),
+            inline_bal.balances().pending().value(),
+            "pending at {date}"
+        );
     }
 
     let ec_range = fixture
@@ -1076,7 +1088,8 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
         )
         .await?;
     assert_eq!(
-        ec_range.period.details.version, inline_range.period.details.version,
+        ec_range.period.snapshot.version(),
+        inline_range.period.snapshot.version(),
         "version count over the backdated range must match the inline oracle",
     );
 
@@ -1288,32 +1301,36 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         let inline = effective
             .find_cumulative(fixture.journal_id, inline_set.id(), usd, date)
             .await?
-            .details
+            .snapshot
             .clone();
         let ec = effective
             .find_cumulative(fixture.journal_id, ec_set.id(), usd, date)
             .await?
-            .details
+            .snapshot
             .clone();
         // `modified_at` legitimately differs between the two paths (each
         // stamps its own write time); everything else must agree.
-        for (layer, ec_layer, inline_layer) in [
-            ("settled", &ec.settled, &inline.settled),
-            ("pending", &ec.pending, &inline.pending),
-            ("encumbrance", &ec.encumbrance, &inline.encumbrance),
+        for (name, layer) in [
+            ("settled", Layer::Settled),
+            ("pending", Layer::Pending),
+            ("encumbrance", Layer::Encumbrance),
         ] {
             assert_eq!(
-                (ec_layer.dr_balance, ec_layer.cr_balance),
-                (inline_layer.dr_balance, inline_layer.cr_balance),
-                "{layer} amounts on {date}"
+                (ec.totals().dr(layer).value(), ec.totals().cr(layer).value()),
+                (
+                    inline.totals().dr(layer).value(),
+                    inline.totals().cr(layer).value()
+                ),
+                "{name} amounts on {date}"
             );
             assert_eq!(
-                ec_layer.entry_id, inline_layer.entry_id,
-                "{layer} entry_id on {date}"
+                ec.stamp(layer).entry_id,
+                inline.stamp(layer).entry_id,
+                "{name} entry_id on {date}"
             );
         }
-        assert_eq!(ec.entry_id, inline.entry_id, "entry_id on {date}");
-        assert_eq!(ec.version, inline.version, "version on {date}");
+        assert_eq!(ec.entry_id(), inline.entry_id(), "entry_id on {date}");
+        assert_eq!(ec.version(), inline.version(), "version on {date}");
     }
 
     // Range entry counts are derived from `all_time_version`, so they check
@@ -1337,9 +1354,9 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         )
         .await?;
     assert_eq!(
-        ec_range.period.details.version,
-        inline_range.period.details.version
+        ec_range.period.snapshot.version(),
+        inline_range.period.snapshot.version()
     );
-    assert_eq!(ec_range.period.details.version, total as u32);
+    assert_eq!(ec_range.period.snapshot.version(), total as u32);
     Ok(())
 }

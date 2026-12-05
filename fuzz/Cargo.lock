@@ -295,6 +295,7 @@ name = "cala-cel-interpreter"
 version = "0.37.1-dev"
 dependencies = [
  "cached",
+ "cala-ledger-kernel",
  "cala-money",
  "cel",
  "chrono",
@@ -328,6 +329,7 @@ dependencies = [
  "cached",
  "cala-cel-interpreter",
  "cala-ledger-core-types",
+ "cala-ledger-kernel",
  "cala-money",
  "chrono",
  "es-entity",
@@ -349,6 +351,7 @@ name = "cala-ledger-core-types"
 version = "0.37.1-dev"
 dependencies = [
  "cala-cel-interpreter",
+ "cala-ledger-kernel",
  "cala-money",
  "chrono",
  "es-entity",
@@ -357,6 +360,17 @@ dependencies = [
  "sqlx",
  "strum",
  "uuid",
+]
+
+[[package]]
+name = "cala-ledger-kernel"
+version = "0.37.1-dev"
+dependencies = [
+ "cala-money",
+ "creusot-std",
+ "serde",
+ "sqlx",
+ "strum",
 ]
 
 [[package]]

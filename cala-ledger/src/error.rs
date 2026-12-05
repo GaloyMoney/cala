@@ -21,6 +21,22 @@ pub(crate) struct CouldNotDecodeStored(#[source] serde_json::Error);
 #[error("could not decode stored ledger currency")]
 pub(crate) struct CouldNotDecodeCurrency(#[source] cala_money::ParseMoneyRejection);
 
+/// A stored balance whose derived values do not fit. The write path refuses to
+/// store such a balance, so reading one means the database holds a balance
+/// cala could not have written.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not derive a stored ledger balance")]
+pub(crate) struct CouldNotDeriveStoredBalance(#[source] cala_money::Overflow);
+
+/// The difference of two stored balances of one account does not fit, or they
+/// are in different currencies. Either way the database holds balances cala
+/// could not have written.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not take the difference of two stored ledger balances")]
+pub(crate) struct CouldNotDiffStoredBalances(#[source] cala_money::AmountRejection);
+
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]
 #[error("could not serialize a ledger value")]

@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_check_balanced": { "prover": "alt-ergo", "time": 0.974 },
+      "vc_elim_Err": { "prover": "z3", "time": 0.009 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.013 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.01 },
+      "vc_get_Leg": { "prover": "z3", "time": 0.01 },
+      "vc_group_total": { "prover": "z3", "time": 0.013 },
+      "vc_is_zero": { "prover": "z3", "time": 0.009 },
+      "vc_len_Leg": { "prover": "z3", "time": 0.008 }
+    }
+  }
+}

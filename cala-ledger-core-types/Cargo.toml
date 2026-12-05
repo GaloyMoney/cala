@@ -9,10 +9,11 @@ license = "Apache-2.0"
 [features]
 
 fail-on-warnings = []
-json-schema = ["es-entity/json-schema", "dep:schemars", "cel-interpreter/json-schema", "cala-money/json-schema"]
+json-schema = ["es-entity/json-schema", "dep:schemars", "cel-interpreter/json-schema", "cala-money/json-schema", "cala-ledger-kernel/json-schema"]
 
 [dependencies]
 cala-money = { workspace = true, features = ["serde", "sqlx"] }
+cala-ledger-kernel = { workspace = true, features = ["serde", "sqlx", "strum"] }
 cel-interpreter = { workspace = true }
 es-entity = { workspace = true }
 
