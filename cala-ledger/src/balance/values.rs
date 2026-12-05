@@ -96,7 +96,7 @@ pub struct BalanceSnapshot {
 impl BalanceSnapshot {
     /// A snapshot of `totals`. `last` is the entry that produced this
     /// version; `layers` the entry that last changed each layer.
-    pub fn new(
+    pub(crate) fn new(
         journal_id: JournalId,
         account_id: AccountId,
         version: u64,
@@ -118,7 +118,7 @@ impl BalanceSnapshot {
 
     /// A snapshot at version 0 with every total zero, each layer and the
     /// snapshot itself stamped with `entry_id` at `time`.
-    pub fn zero(
+    pub(crate) fn zero(
         journal_id: JournalId,
         account_id: AccountId,
         currency: Currency,
@@ -205,7 +205,7 @@ impl BalanceSnapshot {
     /// too large for this balance. Two failures are fatal, because no caller
     /// input causes them: an `amount` in another currency, and a version
     /// counter that cannot be incremented.
-    pub fn apply_entry(
+    pub(crate) fn apply_entry(
         self,
         time: DateTime<Utc>,
         entry_id: EntryId,
@@ -238,12 +238,12 @@ impl BalanceSnapshot {
     }
 
     /// The same snapshot holding `totals`.
-    pub fn with_totals(self, totals: BalanceTotals) -> Self {
+    pub(crate) fn with_totals(self, totals: BalanceTotals) -> Self {
         Self { totals, ..self }
     }
 
     /// The same snapshot at `version`.
-    pub fn with_version(self, version: u64) -> Self {
+    pub(crate) fn with_version(self, version: u64) -> Self {
         Self { version, ..self }
     }
 }
