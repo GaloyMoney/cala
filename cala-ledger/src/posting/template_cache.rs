@@ -170,11 +170,15 @@ impl TemplateCache {
         Ok(resolved)
     }
 
+    // A poisoned lock still holds a complete value: the cache holds an `Arc`
+    // snapshot that `install` replaces in one assignment, so a panic while the
+    // lock was held cannot leave a half-written map behind. The guard is
+    // recovered instead of propagating the poison.
     fn load(&self) -> Arc<HashMap<String, ResolvedTemplate>> {
         self.inner
             .snapshot
             .read()
-            .expect("template cache poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -183,7 +187,7 @@ impl TemplateCache {
             .inner
             .snapshot
             .write()
-            .expect("template cache poisoned");
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut next = HashMap::clone(&guard);
         for (code, template) in resolved {
             next.insert(code.clone(), template.clone());

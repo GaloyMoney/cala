@@ -36,7 +36,7 @@ mod cel {
             let mut map = CelMap::new();
             map.insert("id", entry.id);
             map.insert("entryType", entry.entry_type.clone());
-            map.insert("sequence", CelValue::UInt(entry.sequence as u64));
+            map.insert("sequence", CelValue::UInt(u64::from(entry.sequence)));
             map.insert("layer", entry.layer);
             map.insert("direction", entry.direction);
             map.insert("units", entry.units);

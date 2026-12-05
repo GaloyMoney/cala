@@ -3,10 +3,12 @@
   "proofs": {
     "Coma": {
       "vc_checked_add": { "prover": "z3", "time": 0.01 },
+      "vc_checked_add'0": { "prover": "z3", "time": 0.008 },
       "vc_checked_sub": { "prover": "z3", "time": 0.013 },
       "vc_elim_Err": { "prover": "z3", "time": 0.007 },
       "vc_elim_Ok": { "prover": "z3", "time": 0.01 },
       "vc_elim_Some": { "prover": "z3", "time": 0.009 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.008 },
       "vc_get_Leg": { "prover": "z3", "time": 0.009 },
       "vc_group_total": { "prover": "cvc4", "time": 1.4 },
       "vc_len_Leg": { "prover": "z3", "time": 0.01 },

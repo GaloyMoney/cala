@@ -46,6 +46,13 @@ impl Entry {
         self.values
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_first_persisted_at()

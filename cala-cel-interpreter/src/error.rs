@@ -26,6 +26,11 @@ pub enum CelParseRejection {
     #[rejection(code = "CEL_EXPRESSION_TOO_LARGE")]
     #[error("Expression is too large: {0} bytes")]
     ExpressionTooLarge(usize),
+    /// The dedicated compile thread could not be started. Not cached: the
+    /// next attempt to compile the same expression tries again.
+    #[rejection(code = "CEL_COMPILER_UNAVAILABLE")]
+    #[error("The expression compiler could not be started")]
+    CompilerUnavailable(#[source] std::sync::Arc<std::io::Error>),
 }
 
 impl CelConversionRejection {

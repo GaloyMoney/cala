@@ -86,7 +86,7 @@ impl LayerStamps {
 pub struct BalanceSnapshot {
     journal_id: JournalId,
     account_id: AccountId,
-    version: u32,
+    version: u64,
     created_at: DateTime<Utc>,
     last: Stamp,
     totals: BalanceTotals,
@@ -99,7 +99,7 @@ impl BalanceSnapshot {
     pub fn new(
         journal_id: JournalId,
         account_id: AccountId,
-        version: u32,
+        version: u64,
         created_at: DateTime<Utc>,
         last: Stamp,
         totals: BalanceTotals,
@@ -150,7 +150,7 @@ impl BalanceSnapshot {
     }
 
     /// The number of entries applied.
-    pub fn version(&self) -> u32 {
+    pub fn version(&self) -> u64 {
         self.version
     }
 
@@ -243,7 +243,7 @@ impl BalanceSnapshot {
     }
 
     /// The same snapshot at `version`.
-    pub fn with_version(self, version: u32) -> Self {
+    pub fn with_version(self, version: u64) -> Self {
         Self { version, ..self }
     }
 }
@@ -253,7 +253,7 @@ impl BalanceSnapshot {
 pub struct EffectiveBalanceSnapshot {
     pub effective: NaiveDate,
     /// Entries folded into the series since its first row.
-    pub all_time_version: u32,
+    pub all_time_version: u64,
     pub snapshot: BalanceSnapshot,
 }
 

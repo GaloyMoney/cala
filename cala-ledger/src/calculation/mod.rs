@@ -417,8 +417,8 @@ impl Calculations {
                 }
                 .into());
             }
-            tokio::time::sleep(delay.min(timeout - elapsed)).await;
-            delay = (delay * 2).min(Duration::from_millis(250));
+            tokio::time::sleep(delay.min(timeout.saturating_sub(elapsed))).await;
+            delay = delay.saturating_mul(2).min(Duration::from_millis(250));
         }
     }
 

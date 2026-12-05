@@ -27,62 +27,45 @@ pub enum ParamDataType {
 impl ParamDataType {
     pub fn coerce_value(&self, value: CelValue) -> Result<CelValue, ParamValueRejection> {
         use cel_interpreter::CelType::*;
-        match CelType::from(&value) {
-            UInt if *self == ParamDataType::Integer => Ok(value),
-            Int if *self == ParamDataType::Integer => Ok(value),
-            String if *self == ParamDataType::String => Ok(value),
-            Map if *self == ParamDataType::Json => Ok(value),
-            Date if *self == ParamDataType::Date => Ok(value),
-            Timestamp if *self == ParamDataType::Timestamp => Ok(value),
-            Timestamp if *self == ParamDataType::Date => {
-                if let CelValue::Timestamp(ts) = value {
-                    Ok(CelValue::Date(ts.date_naive()))
-                } else {
-                    unreachable!()
-                }
-            }
-            Uuid if *self == ParamDataType::Uuid => Ok(value),
-            Decimal if *self == ParamDataType::Decimal => Ok(value),
-            Bool if *self == ParamDataType::Boolean => Ok(value),
-
+        match (self, value) {
             // Coercions
-            String if *self == ParamDataType::Uuid => {
-                if let CelValue::String(s) = value {
-                    let uuid = s.parse().map_err(|e| ParamValueRejection::InvalidUuid {
-                        input: s.to_string(),
-                        source: e,
-                    })?;
-                    Ok(CelValue::Uuid(uuid))
-                } else {
-                    unreachable!()
-                }
+            (ParamDataType::Date, CelValue::Timestamp(ts)) => Ok(CelValue::Date(ts.date_naive())),
+            (ParamDataType::Uuid, CelValue::String(s)) => {
+                let uuid = s.parse().map_err(|e| ParamValueRejection::InvalidUuid {
+                    input: s.to_string(),
+                    source: e,
+                })?;
+                Ok(CelValue::Uuid(uuid))
             }
-            String if *self == ParamDataType::Decimal => {
-                if let CelValue::String(s) = value {
-                    let decimal = s.parse().map_err(|e| ParamValueRejection::InvalidDecimal {
-                        input: s.to_string(),
-                        source: e,
-                    })?;
-                    Ok(CelValue::Decimal(decimal))
-                } else {
-                    unreachable!()
-                }
+            (ParamDataType::Decimal, CelValue::String(s)) => {
+                let decimal = s.parse().map_err(|e| ParamValueRejection::InvalidDecimal {
+                    input: s.to_string(),
+                    source: e,
+                })?;
+                Ok(CelValue::Decimal(decimal))
             }
-            String if *self == ParamDataType::Date => {
-                if let CelValue::String(s) = value {
-                    let date = s.parse().map_err(|e| ParamValueRejection::InvalidDate {
-                        input: s.to_string(),
-                        source: e,
-                    })?;
-                    Ok(CelValue::Date(date))
-                } else {
-                    unreachable!()
-                }
+            (ParamDataType::Date, CelValue::String(s)) => {
+                let date = s.parse().map_err(|e| ParamValueRejection::InvalidDate {
+                    input: s.to_string(),
+                    source: e,
+                })?;
+                Ok(CelValue::Date(date))
             }
-            _ => Err(ParamValueRejection::TypeMismatch {
-                expected: self.clone(),
-                actual: CelType::from(&value),
-            }),
+            (_, value) => match CelType::from(&value) {
+                UInt if *self == ParamDataType::Integer => Ok(value),
+                Int if *self == ParamDataType::Integer => Ok(value),
+                String if *self == ParamDataType::String => Ok(value),
+                Map if *self == ParamDataType::Json => Ok(value),
+                Date if *self == ParamDataType::Date => Ok(value),
+                Timestamp if *self == ParamDataType::Timestamp => Ok(value),
+                Uuid if *self == ParamDataType::Uuid => Ok(value),
+                Decimal if *self == ParamDataType::Decimal => Ok(value),
+                Bool if *self == ParamDataType::Boolean => Ok(value),
+                actual => Err(ParamValueRejection::TypeMismatch {
+                    expected: self.clone(),
+                    actual,
+                }),
+            },
         }
     }
 }

@@ -3,7 +3,8 @@
   "proofs": {
     "Coma": {
       "vc_from_SignedDecimal": { "prover": "alt-ergo", "time": 0.016 },
-      "vc_from_parts": { "prover": "alt-ergo", "time": 0.008 }
+      "vc_from_parts": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_unsigned_abs": { "prover": "alt-ergo", "time": 0.006 }
     }
   }
 }

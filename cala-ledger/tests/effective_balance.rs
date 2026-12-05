@@ -1772,7 +1772,7 @@ impl BackdatingFixture {
     async fn btc_rows(
         &self,
         account_id: AccountId,
-    ) -> anyhow::Result<Vec<(NaiveDate, i32, i32, money::SignedDecimal)>> {
+    ) -> anyhow::Result<Vec<(NaiveDate, i64, i64, money::SignedDecimal)>> {
         Ok(sqlx::query_as(
             "SELECT effective, version, all_time_version, settled_dr_balance \
              FROM cala_cumulative_effective_balances \

@@ -2,6 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_abs_diff'0": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
       "vc_mul_div": { "prover": "alt-ergo", "time": 0.006 },
       "vc_pow10": { "prover": "alt-ergo", "time": 0.006 },
@@ -11,17 +12,15 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "cvc5", "time": 0.199 },
-              { "prover": "cvc5", "time": 0.027 },
               { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.019 },
-              { "prover": "alt-ergo", "time": 0.032 },
+              { "prover": "cvc4", "time": 0.156 },
+              { "prover": "cvc5", "time": 0.025 },
+              { "prover": "cvc5", "time": 0.014 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.015 },
+              { "prover": "alt-ergo", "time": 0.03 },
               { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.007 }
+              { "prover": "alt-ergo", "time": 0.006 }
             ]
           }
         ]

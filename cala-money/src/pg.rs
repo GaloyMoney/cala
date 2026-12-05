@@ -16,6 +16,10 @@ use crate::raw;
 /// plus up to 3 of padding to align the point to a group boundary.
 pub(crate) const MAX_GROUPS: usize = 12;
 
+/// The most digit groups a received `NUMERIC` may carry: `MAX_GROUPS` plus
+/// room for zero groups below the display scale, which are accepted.
+const MAX_READ_GROUPS: usize = MAX_GROUPS + 8;
+
 const SIGN_POSITIVE: u16 = 0x0000;
 const SIGN_NEGATIVE: u16 = 0x4000;
 
@@ -56,13 +60,14 @@ pub(crate) struct NumericParts {
     pub scale: u16,
     /// The groups, most significant first; `len` of them are used.
     pub groups: [i16; MAX_GROUPS],
-    pub len: usize,
+    /// At most `MAX_GROUPS`; a `u8` so the header field holds it exactly.
+    pub len: u8,
 }
 
 impl NumericParts {
     /// The groups in use.
     pub fn groups(&self) -> &[i16] {
-        self.groups.get(..self.len).unwrap_or(&[])
+        self.groups.get(..usize::from(self.len)).unwrap_or(&[])
     }
 
     /// The binary encoding: header and groups, big-endian.
@@ -72,8 +77,7 @@ impl NumericParts {
         } else {
             SIGN_POSITIVE
         };
-        // `len <= MAX_GROUPS`, so it fits in a `u16`.
-        out.extend_from_slice(&(self.len as u16).to_be_bytes());
+        out.extend_from_slice(&u16::from(self.len).to_be_bytes());
         out.extend_from_slice(&self.weight.to_be_bytes());
         out.extend_from_slice(&sign.to_be_bytes());
         out.extend_from_slice(&self.scale.to_be_bytes());
@@ -88,70 +92,107 @@ impl NumericParts {
 /// Zero has no groups and keeps its scale. Otherwise the groups are the
 /// digits of the value with the point on a group boundary, without leading or
 /// trailing zero groups, which is what Postgres itself sends.
-pub(crate) fn encode(negative: bool, units: u128, exponent: u8) -> NumericParts {
+///
+/// `Overflow` is unreachable for `exponent <= 38`, which every `Decimal`
+/// has: at most `MAX_GROUPS` groups are produced. It is returned instead of
+/// panicking should that bound ever be broken.
+pub(crate) fn try_encode(
+    negative: bool,
+    units: u128,
+    exponent: u8,
+) -> Result<NumericParts, NumericError> {
     let mut parts = NumericParts {
         negative: false,
         weight: 0,
-        scale: exponent as u16,
+        scale: u16::from(exponent),
         groups: [0; MAX_GROUPS],
         len: 0,
     };
     if units == 0 {
-        return parts;
+        return Ok(parts);
     }
     parts.negative = negative;
 
     // Groups from the least significant: first the fractional part, padded on
     // the right to a whole group, then the integer part.
     let (mut whole, mut fraction) = raw::narrow(units, exponent).unwrap_or((units, 0));
-    let mut reversed = [0i16; MAX_GROUPS];
-    let mut count = 0;
-    let mut fraction_digits = exponent as u32;
+    let mut reversed = GroupStack::default();
+    let mut fraction_digits = u32::from(exponent);
     if fraction_digits > 0 {
-        let lead = match fraction_digits % 4 {
-            0 => 4,
-            n => n,
+        // The digits of the lowest group; `4 - lead` zeros pad it on the right.
+        let (lead, pad) = match fraction_digits % 4 {
+            0 => (4, 0),
+            1 => (1, 3),
+            2 => (2, 2),
+            _ => (3, 1),
         };
         let lead_pow = 10u128.pow(lead);
-        let low = fraction % lead_pow;
-        fraction /= lead_pow;
-        reversed[count] = (low * 10u128.pow(4 - lead)) as i16;
-        count += 1;
-        fraction_digits -= lead;
+        let low = fraction.checked_rem(lead_pow);
+        fraction = fraction
+            .checked_div(lead_pow)
+            .ok_or(NumericError::Overflow)?;
+        reversed.push(low.and_then(|low| low.checked_mul(10u128.pow(pad))))?;
+        fraction_digits = fraction_digits.saturating_sub(lead);
         while fraction_digits > 0 {
-            reversed[count] = (fraction % 10_000) as i16;
+            reversed.push(Some(fraction % 10_000))?;
             fraction /= 10_000;
-            count += 1;
-            fraction_digits -= 4;
+            fraction_digits = fraction_digits.saturating_sub(4);
         }
     }
-    let fraction_groups = count;
+    let fraction_groups = reversed.len;
     while whole > 0 {
-        reversed[count] = (whole % 10_000) as i16;
+        reversed.push(Some(whole % 10_000))?;
         whole /= 10_000;
-        count += 1;
     }
-    let integer_groups = count - fraction_groups;
+    let used = reversed
+        .groups
+        .get(..reversed.len)
+        .ok_or(NumericError::Overflow)?;
+    let integer_groups = used.len().saturating_sub(fraction_groups);
 
-    // Most significant first, without leading zero groups.
-    let mut leading_zeros = 0;
-    while leading_zeros < count && reversed[count - 1 - leading_zeros] == 0 {
-        leading_zeros += 1;
+    // Most significant first, without leading zero groups (the top of `used`)
+    // and trailing zero groups (its bottom).
+    let leading_zeros = used.iter().rev().take_while(|&&group| group == 0).count();
+    let trailing_zeros = used.iter().take_while(|&&group| group == 0).count();
+    let significant = used
+        .get(trailing_zeros..used.len().saturating_sub(leading_zeros))
+        .unwrap_or(&[]);
+    for (slot, &group) in parts.groups.iter_mut().zip(significant.iter().rev()) {
+        *slot = group;
     }
-    let mut len = 0;
-    let mut i = count - leading_zeros;
-    while i > 0 {
-        i -= 1;
-        parts.groups[len] = reversed[i];
-        len += 1;
+    parts.len = u8::try_from(significant.len()).map_err(|_| NumericError::Overflow)?;
+    // weight = integer_groups - 1 - leading_zeros, all below MAX_GROUPS.
+    let integer_groups = i16::try_from(integer_groups).map_err(|_| NumericError::Overflow)?;
+    let leading_zeros = i16::try_from(leading_zeros).map_err(|_| NumericError::Overflow)?;
+    parts.weight = integer_groups
+        .checked_sub(1)
+        .and_then(|weight| weight.checked_sub(leading_zeros))
+        .ok_or(NumericError::Overflow)?;
+    Ok(parts)
+}
+
+/// The digit groups of `try_encode`, least significant first.
+#[derive(Default)]
+struct GroupStack {
+    groups: [i16; MAX_GROUPS],
+    len: usize,
+}
+
+impl GroupStack {
+    /// Pushes a group in `0..10000`; `None` (a product that overflowed), a
+    /// group out of range or a full stack is `Overflow`.
+    fn push(&mut self, group: Option<u128>) -> Result<(), NumericError> {
+        let group = group
+            .and_then(|group| i16::try_from(group).ok())
+            .ok_or(NumericError::Overflow)?;
+        let slot = self
+            .groups
+            .get_mut(self.len)
+            .ok_or(NumericError::Overflow)?;
+        *slot = group;
+        self.len = self.len.checked_add(1).ok_or(NumericError::Overflow)?;
+        Ok(())
     }
-    // Without trailing zero groups.
-    while len > 0 && parts.groups[len - 1] == 0 {
-        len -= 1;
-    }
-    parts.len = len;
-    parts.weight = integer_groups as i16 - 1 - leading_zeros as i16;
-    parts
 }
 
 /// Reads a value from the binary layout: `(negative, units, exponent)` with the
@@ -162,7 +203,7 @@ pub(crate) fn decode(
     scale: u16,
     groups: &[i16],
 ) -> Result<(bool, u128, u8), NumericError> {
-    if scale > raw::MAX_DIGITS as u16 {
+    if scale > u16::from(raw::MAX_DIGITS) {
         return Err(NumericError::ScaleTooLarge);
     }
     let mut units: u128 = 0;
@@ -170,53 +211,64 @@ pub(crate) fn decode(
         if !(0..10_000).contains(&group) {
             return Err(NumericError::Malformed);
         }
-        // This group is worth `group * 10^power` units.
-        let power = 4 * (weight as i64 - i as i64) + scale as i64;
+        // `0 <= group < 10000`.
+        let group = u128::try_from(group).map_err(|_| NumericError::Malformed)?;
+        // This group is worth `group * 10^power` units, with
+        // `power = 4 * (weight - i) + scale`.
+        let i = i64::try_from(i).map_err(|_| NumericError::Malformed)?;
+        let power = i64::from(weight)
+            .checked_sub(i)
+            .and_then(|groups| groups.checked_mul(4))
+            .and_then(|digits| digits.checked_add(i64::from(scale)))
+            .ok_or(NumericError::Overflow)?;
         let value = if power >= 0 {
             if group == 0 {
                 0
             } else {
                 let power = u8::try_from(power).map_err(|_| NumericError::Overflow)?;
-                raw::widen(group as u128, power).ok_or(NumericError::Overflow)?
+                raw::widen(group, power).ok_or(NumericError::Overflow)?
             }
         } else {
             // Digits below the display scale must be zero.
-            let divisor = 10u128.pow((-power).min(4) as u32);
-            if !(group as u128).is_multiple_of(divisor) {
+            let below =
+                u32::try_from(power.unsigned_abs().min(4)).map_err(|_| NumericError::Malformed)?;
+            let divisor = 10u128.pow(below);
+            if !group.is_multiple_of(divisor) {
                 return Err(NumericError::Malformed);
             }
-            group as u128 / divisor
+            group.checked_div(divisor).ok_or(NumericError::Malformed)?
         };
         units = raw::checked_add(units, value).ok_or(NumericError::Overflow)?;
     }
     // `scale <= 38`.
-    Ok((negative && units != 0, units, scale as u8))
+    let scale = u8::try_from(scale).map_err(|_| NumericError::ScaleTooLarge)?;
+    Ok((negative && units != 0, units, scale))
 }
 
 /// Reads the binary payload of a `NUMERIC`.
 pub(crate) fn decode_binary(bytes: &[u8]) -> Result<(bool, u128, u8), NumericError> {
-    let field = |at: usize| -> Result<u16, NumericError> {
-        match bytes.get(at..at + 2) {
-            Some(&[hi, lo]) => Ok(u16::from_be_bytes([hi, lo])),
-            _ => Err(NumericError::Malformed),
-        }
+    let (header, payload) = match bytes.split_first_chunk::<8>() {
+        Some((header, payload)) => (header, payload),
+        None => return Err(NumericError::Malformed),
     };
-    let count = field(0)? as usize;
-    let weight = field(2)? as i16;
-    let sign = field(4)?;
-    let scale = field(6)?;
+    let [c0, c1, w0, w1, s0, s1, d0, d1] = *header;
+    let count = usize::from(u16::from_be_bytes([c0, c1]));
+    let weight = i16::from_be_bytes([w0, w1]);
+    let sign = u16::from_be_bytes([s0, s1]);
+    let scale = u16::from_be_bytes([d0, d1]);
     let negative = match sign {
         SIGN_POSITIVE => false,
         SIGN_NEGATIVE => true,
         0xC000 | 0xD000 | 0xF000 => return Err(NumericError::NotANumber),
         _ => return Err(NumericError::Malformed),
     };
-    if bytes.len() != 8 + 2 * count || count > MAX_GROUPS + 8 {
+    let (chunks, rest) = payload.as_chunks::<2>();
+    if !rest.is_empty() || chunks.len() != count || count > MAX_READ_GROUPS {
         return Err(NumericError::Malformed);
     }
-    let mut groups = [0i16; MAX_GROUPS + 8];
-    for (i, group) in groups.iter_mut().enumerate().take(count) {
-        *group = field(8 + 2 * i)? as i16;
+    let mut groups = [0i16; MAX_READ_GROUPS];
+    for (group, &[hi, lo]) in groups.iter_mut().zip(chunks) {
+        *group = i16::from_be_bytes([hi, lo]);
     }
     decode(negative, weight, scale, groups.get(..count).unwrap_or(&[]))
 }
@@ -230,7 +282,7 @@ mod glue {
     };
     use sqlx::{Decode, Encode, Type};
 
-    use super::{NumericError, decode_binary, encode};
+    use super::{NumericError, decode_binary, try_encode};
     use crate::{Decimal, SignedDecimal, text::parse_decimal};
 
     fn decode_value(value: PgValueRef<'_>) -> Result<(bool, u128, u8), BoxDynError> {
@@ -254,7 +306,7 @@ mod glue {
 
     impl Encode<'_, Postgres> for Decimal {
         fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-            encode(false, self.units(), self.exponent()).write(buf);
+            try_encode(false, self.units(), self.exponent())?.write(buf);
             Ok(IsNull::No)
         }
     }
@@ -285,7 +337,7 @@ mod glue {
 
     impl Encode<'_, Postgres> for SignedDecimal {
         fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-            encode(self.is_negative(), self.units(), self.exponent()).write(buf);
+            try_encode(self.is_negative(), self.units(), self.exponent())?.write(buf);
             Ok(IsNull::No)
         }
     }
@@ -304,6 +356,10 @@ mod glue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode(negative: bool, units: u128, exponent: u8) -> NumericParts {
+        try_encode(negative, units, exponent).expect("exponent <= 38 encodes")
+    }
 
     fn bytes(negative: bool, units: u128, exponent: u8) -> Vec<u8> {
         let mut out = Vec::new();

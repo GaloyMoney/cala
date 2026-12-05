@@ -295,8 +295,8 @@ type Row = (
     SignedDecimal,
     SignedDecimal,
     SignedDecimal,
-    i32,
-    i32,
+    i64,
+    i64,
 );
 
 async fn base_rows(f: &Fixture, account_id: AccountId) -> anyhow::Result<Vec<Row>> {

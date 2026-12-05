@@ -33,6 +33,13 @@ impl VelocityControl {
         &self.values
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_first_persisted_at()
@@ -63,7 +70,7 @@ pub struct NewVelocityControl {
     pub(super) name: String,
     description: String,
     enforcement: NewVelocityEnforcement,
-    condition: Option<String>,
+    condition: Option<CelExpression>,
 }
 
 #[bon::bon]
@@ -76,7 +83,7 @@ impl NewVelocityControl {
         #[builder(into, default)] enforcement: NewVelocityEnforcement,
         #[builder(into)] condition: Option<String>,
     ) -> Result<Self, CelParseRejection> {
-        validate_optional_expression(&condition)?;
+        let condition = condition.map(CelExpression::try_from).transpose()?;
         Ok(Self {
             id,
             name,
@@ -102,20 +109,11 @@ impl IntoEvents<VelocityControlEvent> for NewVelocityControl {
                     name: self.name,
                     description: self.description,
                     enforcement: self.enforcement.action.into(),
-                    condition: self
-                        .condition
-                        .map(|expr| CelExpression::try_from(expr).expect("already validated")),
+                    condition: self.condition,
                 },
             }],
         )
     }
-}
-
-fn validate_optional_expression(expr: &Option<String>) -> Result<(), CelParseRejection> {
-    if let Some(expr) = expr {
-        CelExpression::try_from(expr.as_str())?;
-    }
-    Ok(())
 }
 
 #[derive(bon::Builder, Debug, Clone, Default)]

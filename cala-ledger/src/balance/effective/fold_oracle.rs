@@ -10,6 +10,7 @@
 
 use cala_money::Overflow;
 use chrono::{DateTime, NaiveDate, Utc};
+use es_entity::errlanes::{Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
 
 use std::cmp::Ordering;
@@ -57,7 +58,7 @@ struct Row {
     journal_id: JournalId,
     account_id: AccountId,
     currency: Currency,
-    version: u32,
+    version: u64,
     created_at: DateTime<Utc>,
     modified_at: DateTime<Utc>,
     entry_id: EntryId,
@@ -140,22 +141,29 @@ impl SnapshotOrEntry<'_> {
         }
     }
 
-    fn snapshot(&self) -> (BalanceSnapshot, NaiveDate) {
+    /// The snapshot of a `Snapshot` update; `None` for an entry.
+    fn as_snapshot(&self) -> Option<(BalanceSnapshot, NaiveDate)> {
         match self {
-            Self::Snapshot { values, effective } => (values.clone(), *effective),
-            _ => unimplemented!(),
+            Self::Snapshot { values, effective } => Some((values.clone(), *effective)),
+            Self::Entry { .. } => None,
         }
     }
 
-    fn entry(&self) -> (&EntryValues, NaiveDate, DateTime<Utc>) {
+    #[cfg(test)]
+    fn snapshot(&self) -> (BalanceSnapshot, NaiveDate) {
+        self.as_snapshot().expect("a snapshot update")
+    }
+
+    /// The entry of an `Entry` update; `None` for a snapshot.
+    fn entry(&self) -> Option<(&EntryValues, NaiveDate, DateTime<Utc>)> {
         match self {
             Self::Entry {
                 entry,
                 effective,
                 created_at,
                 ..
-            } => (entry, *effective, *created_at),
-            _ => unimplemented!(),
+            } => Some((entry, *effective, *created_at)),
+            Self::Snapshot { .. } => None,
         }
     }
 }
@@ -165,7 +173,7 @@ pub(super) struct EffectiveBalanceData<'a> {
     account_id: AccountId,
     currency: Currency,
     last_snapshot: Option<(NaiveDate, BalanceSnapshot)>,
-    latest_all_time_version: u32,
+    latest_all_time_version: u64,
     updates: Vec<SnapshotOrEntry<'a>>,
 }
 
@@ -174,7 +182,7 @@ impl<'a> EffectiveBalanceData<'a> {
         account_id: AccountId,
         currency: Currency,
         last_snapshot: Option<(NaiveDate, BalanceSnapshot)>,
-        latest_all_time_version: u32,
+        latest_all_time_version: u64,
         updates: Vec<SnapshotOrEntry<'a>>,
     ) -> Self {
         Self {
@@ -190,25 +198,30 @@ impl<'a> EffectiveBalanceData<'a> {
         self,
         journal_id: JournalId,
     ) -> impl Iterator<Item = EffectiveBalanceSnapshot> + use<'a> {
-        self.updates
-            .into_iter()
-            .enumerate()
-            .map(move |(idx, update)| {
-                let (snapshot, effective) = update.snapshot();
+        // A version that does not fit ends the series early; the oracle's
+        // callers compare whole series, so a short one fails the comparison.
+        self.updates.into_iter().scan(
+            self.latest_all_time_version,
+            move |all_time_version, update| {
+                *all_time_version = all_time_version.checked_add(1)?;
+                // After `re_calculate_snapshots` every update is a snapshot.
+                let (snapshot, effective) = update.as_snapshot()?;
                 // The row is stamped with the caller's journal and this
                 // pair's account and currency, whatever the snapshot held.
                 let mut row = Row::of(&snapshot);
                 row.journal_id = journal_id;
                 row.account_id = self.account_id;
                 row.currency = self.currency;
-                EffectiveBalanceSnapshot {
+                Some(EffectiveBalanceSnapshot {
                     effective,
-                    all_time_version: idx as u32 + 1 + self.latest_all_time_version,
-                    snapshot: row
-                        .snapshot()
-                        .expect("whether totals fit does not depend on their currency"),
-                }
-            })
+                    all_time_version: *all_time_version,
+                    // Whether totals fit does not depend on their currency,
+                    // so rebuilding the snapshot does not fail; if it did, the
+                    // series would end early, as above.
+                    snapshot: row.snapshot().ok()?,
+                })
+            },
+        )
     }
 
     #[cfg(test)]
@@ -240,13 +253,12 @@ impl<'a> EffectiveBalanceData<'a> {
         &mut self,
         rewritten_at: DateTime<Utc>,
     ) -> Result<(), crate::balance::FoldFail> {
-        // Nothing to recompute when there are no updates and no prior
-        // snapshot to carry forward (the seeding path below indexes
-        // `self.updates[0]`, which would otherwise panic).
-        if self.updates.is_empty() {
-            return Ok(());
-        }
         self.updates.sort();
+        // Nothing to recompute when there are no updates and no prior
+        // snapshot to carry forward.
+        let Some(earliest) = self.updates.first() else {
+            return Ok(());
+        };
         let (mut last_balance, mut last_effective) = match self.last_snapshot.take() {
             Some((snapshot_date, snapshot)) => (snapshot, snapshot_date),
             None => {
@@ -255,11 +267,15 @@ impl<'a> EffectiveBalanceData<'a> {
                 // every deleted row is strictly later than it, and the sort
                 // places same-date entries after same-date snapshots.
                 debug_assert!(
-                    matches!(self.updates[0], SnapshotOrEntry::Entry { .. }),
+                    matches!(earliest, SnapshotOrEntry::Entry { .. }),
                     "seeding without a prior snapshot requires the earliest \
                      update to be a batch entry, not a pre-existing row",
                 );
-                let (entry, effective, created_at) = self.updates[0].entry();
+                let Some((entry, effective, created_at)) = earliest.entry() else {
+                    return Err(Fatal::new(FatalKind::Invariant)
+                        .with_context("effective fold seeded from a stored row")
+                        .into());
+                };
                 (
                     Self::first_snapshot(created_at, self.account_id, entry),
                     effective,
@@ -309,7 +325,13 @@ impl<'a> EffectiveBalanceData<'a> {
                     values: stored,
                 } => {
                     last_effective = *effective;
-                    let diff_snapshot = diff_snapshot.as_mut().expect("diff must be initialized");
+                    // A rewritten row always follows the entry that seeded
+                    // the diff: the sort places entries before later rows.
+                    let Some(diff_snapshot) = diff_snapshot.as_mut() else {
+                        return Err(Fatal::new(FatalKind::Invariant)
+                            .with_context("rewritten effective row precedes every entry")
+                            .into());
+                    };
                     let mut diff = Row::of(diff_snapshot);
                     let mut row = Row::of(stored);
                     let values = &mut row;
@@ -717,7 +739,7 @@ mod tests {
         let next_day = NaiveDate::from_ymd_opt(2023, 10, 2).unwrap();
 
         let mut old_versions = Vec::new();
-        for v in 1..=3u32 {
+        for v in 1..=3u64 {
             let snap = random_snapshot().with_version(v);
             old_versions.push(SnapshotOrEntry::Snapshot {
                 effective: next_day,
@@ -740,7 +762,7 @@ mod tests {
         assert_eq!(data.updates.len(), 5);
         let (_, effective0) = data.updates[0].snapshot();
         assert_eq!(effective0, day, "the seeding entry comes first");
-        for (idx, expected_version) in (1..=3u32).enumerate() {
+        for (idx, expected_version) in (1..=3u64).enumerate() {
             let (snapshot, effective) = data.updates[idx + 1].snapshot();
             assert_eq!(effective, next_day);
             assert_eq!(

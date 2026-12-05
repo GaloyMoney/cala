@@ -1357,6 +1357,6 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
         ec_range.period.snapshot.version(),
         inline_range.period.snapshot.version()
     );
-    assert_eq!(ec_range.period.snapshot.version(), total as u32);
+    assert_eq!(ec_range.period.snapshot.version(), total as u64);
     Ok(())
 }

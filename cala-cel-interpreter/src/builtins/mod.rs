@@ -6,7 +6,7 @@ use cel::{
     objects::Value,
     ExecutionError,
 };
-use chrono::{FixedOffset, NaiveDate, TimeZone, Utc};
+use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
 use es_entity::clock::ClockHandle;
 
 use crate::value::{CelDecimal, CelUuid};
@@ -30,12 +30,8 @@ pub(crate) fn date(clock: ClockHandle, Arguments(args): Arguments) -> Result<Val
         }
     };
 
-    let dt = date.and_hms_opt(0, 0, 0).expect("midnight is valid");
-    Ok(Value::Timestamp(
-        FixedOffset::east_opt(0)
-            .expect("UTC offset is valid")
-            .from_utc_datetime(&dt),
-    ))
+    let dt = date.and_time(NaiveTime::MIN);
+    Ok(Value::Timestamp(Utc.from_utc_datetime(&dt).fixed_offset()))
 }
 
 pub(crate) fn uuid(Arguments(args): Arguments) -> Result<Value> {
