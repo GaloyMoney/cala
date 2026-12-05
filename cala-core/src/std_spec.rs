@@ -17,7 +17,11 @@ use std::{
     hash::{BuildHasher, Hash, RandomState},
 };
 
-use creusot_std::{logic::FSet, macros::*, model::DeepModel};
+use creusot_std::{
+    logic::{FSet, Int, Mapping, OrdLogic},
+    macros::*,
+    model::DeepModel,
+};
 
 extern_spec! {
     impl<K: DeepModel, V> HashMap<K, V, RandomState> {
@@ -54,6 +58,33 @@ extern_spec! {
     impl<K: DeepModel, V, S, A: Allocator> HashMap<K, V, S, A> {
         #[ensures(result@ == self@.len())]
         fn len(&self) -> usize;
+    }
+
+    impl<T> [T] {
+        // The result holds the same elements, in the order of their models.
+        #[ensures((^self)@.permutation_of(self@))]
+        #[ensures((^self).deep_model().sorted())]
+        fn sort_unstable(&mut self)
+        where
+            T: Ord + DeepModel,
+            T::DeepModelTy: OrdLogic;
+    }
+
+    impl<T: PartialEq + DeepModel, A: Allocator> Vec<T, A> {
+        // No two neighbours of the result are equal; the result is a
+        // subsequence of the input; every element of the input equals one
+        // of the result.
+        #[ensures(forall<i: Int> 0 <= i && i + 1 < (^self)@.len()
+            ==> (^self)@[i].deep_model() != (^self)@[i + 1].deep_model())]
+        #[ensures(exists<at: Mapping<Int, Int>>
+            (forall<i: Int> 0 <= i && i < (^self)@.len()
+                ==> 0 <= at.get(i) && at.get(i) < self@.len() && (^self)@[i] == self@[at.get(i)])
+            && (forall<i: Int, j: Int> 0 <= i && i < j && j < (^self)@.len()
+                ==> at.get(i) < at.get(j)))]
+        #[ensures(forall<i: Int> 0 <= i && i < self@.len()
+            ==> exists<j: Int> 0 <= j && j < (^self)@.len()
+                && (^self)@[j].deep_model() == self@[i].deep_model())]
+        fn dedup(&mut self);
     }
 
     impl<T: DeepModel> HashSet<T, RandomState> {

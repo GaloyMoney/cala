@@ -8,10 +8,14 @@
 //! types: a node is any [`Id`].
 
 mod check;
+mod expand;
+mod set_graph;
 
 use std::hash::Hash;
 
 pub use check::check_set_memberships;
+pub use expand::{Expansion, expand_ancestors, has_duplicate_account_paths, lock_pairs};
+pub use set_graph::{GraphView, SetGraph, SetMeta, SetNode};
 
 /// A node identifier: a set or an account.
 ///
@@ -26,6 +30,24 @@ impl<T: Copy + Eq + Hash> Id for T {}
 pub trait Id: Copy + Eq + Hash + creusot_std::model::DeepModel {}
 #[cfg(creusot)]
 impl<T: Copy + Eq + Hash + creusot_std::model::DeepModel> Id for T {}
+
+/// An identifier with a total order. Under Creusot its `Ord` agrees with the
+/// order of its logical model (creusot-std's contract of `Ord`).
+#[cfg(not(creusot))]
+pub trait OrdId: Id + Ord {}
+#[cfg(not(creusot))]
+impl<T: Id + Ord> OrdId for T {}
+
+#[cfg(creusot)]
+pub trait OrdId:
+    Id + Ord + creusot_std::model::DeepModel<DeepModelTy: creusot_std::logic::OrdLogic>
+{
+}
+#[cfg(creusot)]
+impl<T: Id + Ord + creusot_std::model::DeepModel<DeepModelTy: creusot_std::logic::OrdLogic>> OrdId
+    for T
+{
+}
 
 /// `member` is a direct member of `container`; both are sets.
 #[derive(Clone, Copy, Debug)]
@@ -57,3 +79,6 @@ pub enum MembershipRejection {
     /// The existing edges alone are deeper than allowed.
     StoredDepthExceeded { depth: u32 },
 }
+
+#[cfg(test)]
+mod tests;
