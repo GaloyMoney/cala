@@ -1187,3 +1187,112 @@ mod tests {
         );
     }
 }
+
+/// The cache's three pure functions, reachable over the oracle's plain input
+/// types. Compiled only for the differential tests and the `fuzz`-feature
+/// benchmark harness; it adds no behaviour, only a way in.
+#[cfg(any(test, feature = "fuzz"))]
+pub(super) mod pure {
+    use crate::{
+        account_set::{
+            graph_oracle::{OracleExpanded, OracleExpansion, OracleOverlay, OracleSnapshot},
+            graph_validation::{AccountMembership, SetMembership},
+        },
+        primitives::JournalId,
+    };
+
+    use super::{Expansion, GraphSnapshot, Overlay, SetGraphCache, SetMeta};
+
+    /// A production `GraphSnapshot` built from the oracle's plain one.
+    pub(in crate::account_set) struct ProductionSnapshot(GraphSnapshot);
+
+    /// A production `Overlay` built from the oracle's plain one.
+    pub(in crate::account_set) struct ProductionOverlay(Overlay);
+
+    fn meta_of(
+        meta: &std::collections::HashMap<
+            crate::primitives::AccountSetId,
+            crate::account_set::graph_oracle::OracleSetMeta,
+        >,
+    ) -> std::collections::HashMap<crate::primitives::AccountSetId, SetMeta> {
+        meta.iter()
+            .map(|(id, meta)| {
+                (
+                    *id,
+                    SetMeta {
+                        journal_id: meta.journal_id,
+                        eventually_consistent: meta.eventually_consistent,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    impl ProductionOverlay {
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "only the differential tests pass an overlay; the benchmarks do not"
+            )
+        )]
+        pub(in crate::account_set) fn new(plain: &OracleOverlay) -> Self {
+            Self(Overlay {
+                parents: plain.parents.clone(),
+                meta: meta_of(&plain.meta),
+            })
+        }
+    }
+
+    impl ProductionSnapshot {
+        pub(in crate::account_set) fn new(plain: &OracleSnapshot) -> Self {
+            Self(GraphSnapshot {
+                epoch: 0,
+                parents: plain.parents.clone(),
+                children: plain.children.clone(),
+                meta: meta_of(&plain.meta),
+            })
+        }
+
+        /// Production `GraphSnapshot::edges_connected_to`.
+        pub(in crate::account_set) fn edges_connected_to(
+            &self,
+            members: &[SetMembership],
+        ) -> Vec<SetMembership> {
+            self.0.edges_connected_to(members)
+        }
+
+        /// Production `SetGraphCache::expand_mappings`.
+        pub(in crate::account_set) fn expand_mappings(
+            &self,
+            overlay: Option<&ProductionOverlay>,
+            journal_id: JournalId,
+            seeds: &[AccountMembership],
+        ) -> Option<OracleExpansion> {
+            let Expansion { mappings, non_ec } = SetGraphCache::expand_mappings(
+                &self.0,
+                overlay.map(|overlay| &overlay.0),
+                journal_id,
+                seeds,
+            )?;
+            Some(OracleExpansion { mappings, non_ec })
+        }
+
+        /// Production `SetGraphCache::expand`.
+        pub(in crate::account_set) fn expand<'c>(
+            &self,
+            overlay: Option<&ProductionOverlay>,
+            journal_id: JournalId,
+            seeds: &[AccountMembership],
+            entry_pairs: &(Vec<crate::primitives::AccountId>, Vec<&'c str>),
+        ) -> Option<OracleExpanded<'c>> {
+            SetGraphCache::expand(
+                &self.0,
+                overlay.map(|overlay| &overlay.0),
+                journal_id,
+                seeds,
+                entry_pairs,
+            )
+        }
+    }
+}
