@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_ranked_acyclic_N": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 use super::*;
 
-const MAX: u32 = 16;
+const MAX: usize = 16;
 
 fn edge(container: u32, member: u32) -> SetEdge<u32> {
     SetEdge { container, member }

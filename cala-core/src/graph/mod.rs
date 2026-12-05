@@ -10,6 +10,10 @@
 mod check;
 mod expand;
 mod set_graph;
+/// Logic functions and lemmas of the contracts. Exists only under
+/// `cfg(creusot)`.
+#[cfg(creusot)]
+pub mod spec;
 
 use std::hash::Hash;
 
@@ -73,11 +77,11 @@ pub enum MembershipRejection {
     DuplicatePath,
     /// With `proposed[proposed]` the graph becomes deeper than allowed;
     /// `depth` is the depth of the whole graph.
-    DepthExceeded { proposed: usize, depth: u32 },
+    DepthExceeded { proposed: usize, depth: usize },
     /// The graph has a cycle that no proposed edge is on.
     StoredCycle,
     /// The existing edges alone are deeper than allowed.
-    StoredDepthExceeded { depth: u32 },
+    StoredDepthExceeded { depth: usize },
 }
 
 #[cfg(test)]

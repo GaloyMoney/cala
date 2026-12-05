@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_tracks_push_N": { "prover": "z3", "time": 0.011 } }
+  }
+}

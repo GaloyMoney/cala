@@ -4,8 +4,8 @@
     "Coma": {
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
       "vc_get_mut_N": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_insert_N": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_new_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_insert_N": { "prover": "z3", "time": 0.005 },
+      "vc_new_N": { "prover": "z3", "time": 0.006 },
       "vc_push_N": { "prover": "alt-ergo", "time": 0.006 },
       "vc_push_child_N": { "prover": "z3", "time": 0.009 }
     }
