@@ -15,11 +15,13 @@ macro_rules! proof_assert {
 #[cfg(creusot)]
 pub mod spec;
 
+mod error;
 mod fit;
 mod legs;
 mod primitives;
 mod totals;
 
+pub use error::*;
 pub use legs::*;
 pub use primitives::*;
 pub use totals::{BalanceTotals, NetBalances};
