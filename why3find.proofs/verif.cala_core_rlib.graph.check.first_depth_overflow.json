@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_first_depth_overflow_N": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_len_SetEdge_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_prefix_depth_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_saturating_add": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_saturating_sub": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_count_N": { "prover": "alt-ergo", "time": 0.015 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_get_mut_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_insert_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_saturating_add": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

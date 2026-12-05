@@ -1,0 +1,47 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_edges_N": { "prover": "z3", "time": 0.006 },
+      "vc_check_set_memberships_N": { "prover": "cvc4", "time": 1.8 },
+      "vc_count_N": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.008 },
+      "vc_elim_Some'1": { "prover": "z3", "time": 0.008 },
+      "vc_elim_Some'2": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some'3": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some'4": { "prover": "z3", "time": 0.008 },
+      "vc_eq_N": { "prover": "z3", "time": 0.007 },
+      "vc_first_depth_overflow_N": { "prover": "z3", "time": 0.007 },
+      "vc_get_N": { "prover": "z3", "time": 0.006 },
+      "vc_get_N'0": { "prover": "z3", "time": 0.008 },
+      "vc_get_mut_N": { "prover": "z3", "time": 0.008 },
+      "vc_has_path_N": { "prover": "z3", "time": 0.007 },
+      "vc_insert_N": { "prover": "z3", "time": 0.008 },
+      "vc_insert_N'0": { "prover": "z3", "time": 0.007 },
+      "vc_insert_tup2_N_A": { "prover": "z3", "time": 0.008 },
+      "vc_into_iter_Iter_N": { "prover": "z3", "time": 0.007 },
+      "vc_into_iter_ref_Vec_N_Global": { "prover": "z3", "time": 0.007 },
+      "vc_into_iter_ref_slice_AccountEdge_N_A": {
+        "prover": "z3",
+        "time": 0.005
+      },
+      "vc_into_iter_ref_slice_SetEdge_N": { "prover": "z3", "time": 0.008 },
+      "vc_iter_N": { "prover": "z3", "time": 0.007 },
+      "vc_len_N": { "prover": "z3", "time": 0.006 },
+      "vc_len_N'0": { "prover": "z3", "time": 0.005 },
+      "vc_new_N": { "prover": "z3", "time": 0.005 },
+      "vc_new_N'0": { "prover": "z3", "time": 0.007 },
+      "vc_new_N'1": { "prover": "z3", "time": 0.006 },
+      "vc_new_N'2": { "prover": "z3", "time": 0.007 },
+      "vc_new_tup2_N_A": { "prover": "z3", "time": 0.009 },
+      "vc_next_Iter_AccountEdge_N_A": { "prover": "z3", "time": 0.005 },
+      "vc_next_Iter_N": { "prover": "z3", "time": 0.006 },
+      "vc_next_Iter_N'0": { "prover": "z3", "time": 0.009 },
+      "vc_next_Iter_SetEdge_N": { "prover": "z3", "time": 0.005 },
+      "vc_push_N": { "prover": "z3", "time": 0.007 },
+      "vc_saturating_add": { "prover": "z3", "time": 0.007 },
+      "vc_traverse_N": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

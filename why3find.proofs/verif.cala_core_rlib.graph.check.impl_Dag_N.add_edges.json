@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_edges_N": { "prover": "cvc5", "time": 0.034 },
+      "vc_count_N": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.006 },
+      "vc_into_iter_ref_slice_SetEdge_N": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_next_Iter_SetEdge_N": { "prover": "z3", "time": 0.005 },
+      "vc_push_child_N": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

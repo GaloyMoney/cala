@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_edges_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_get_SetEdge_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_new_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_prefix_depth_N": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_traverse_N": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

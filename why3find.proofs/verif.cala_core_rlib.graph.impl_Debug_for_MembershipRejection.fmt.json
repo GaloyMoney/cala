@@ -1,0 +1,20 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_debug_struct_field1_finish": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_debug_struct_field2_finish": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      },
+      "vc_elim_Cycle": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_DepthExceeded": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_StoredDepthExceeded": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_fmt_MembershipRejection": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_write_str": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}
