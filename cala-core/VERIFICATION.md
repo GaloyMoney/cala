@@ -2,8 +2,7 @@
 
 Everything in `cala-core` is proved by Creusot; nothing unproved belongs here.
 The graph module's proofs rest on nine assumed contracts of the standard
-library, and five of its functions are proved only not to panic; see "The
-membership graph".
+library; see "The membership graph".
 
 `cala-core` holds the rules that decide whether money is right: the
 double-entry check, the arithmetic of a balance, and the rules of the
@@ -157,8 +156,8 @@ with `match`, so no proof depends on `PartialEq`.
 | `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
 | `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
 
-Totals: 174 certificate files for `cala-core`, 97 of them for the graph
-module (1605 in `why3find.proofs/` with `cala-money`'s).
+Totals: 222 certificate files for `cala-core`, 145 of them for the graph
+module (1653 in `why3find.proofs/` with `cala-money`'s).
 
 ## The membership graph
 
@@ -212,13 +211,79 @@ How it is proved:
 - **Depth attribution.** A graph with fewer proposed edges is no deeper, which
   justifies the binary search.
 
-### The other graph functions
+### The stored graph
 
-`SetGraph::from_nodes`, `edges_connected_to`, `has_duplicate_account_paths`,
-`expand_ancestors` and `lock_pairs` are proved **not to panic or overflow**,
-for all inputs. They have no functional contract yet: what they return is
-tested (the unit tests here and the ledger's comparison with its previous
-implementation), not proved.
+A `SetGraph` is described by what its accessors return: `parents(n)`,
+`children(n)` and `meta(n)`. Its edges are the pairs `(c, m)` with `c` listed
+in `parents(m)`. The type's invariant is that the two indexes agree: `c` is
+in `parents(m)` exactly when `m` is in `children(c)`. The definitions are in
+`graph/set_spec.rs`.
+
+| Function | Proved to hold |
+|---|---|
+| `SetGraph::from_nodes(rows)` | `parents(n)` is the parents named by the rows of `n`, in row order; `children(n)` is the sets whose rows name `n`, in row order; `meta(n)` is the meta of the last row of `n`, `None` when it has none |
+| `SetGraph::empty()` | every list is empty; no set has a meta |
+| `parents`, `children`, `meta`, `len`, `is_empty` | the stored list, meta or count |
+| `edges_connected_to(seeds)` | no edge is returned twice; `(c, m)` is returned exactly when it is an edge and `c` or `m` is in the component of an end of a seed |
+| `GraphView::parents(n)`, `meta(n)` | the base graph's answer when it has one, else the overlay's |
+
+Two sets are in the same component when a walk joins them: a sequence of sets,
+each joined to the next by an edge taken in either direction. A set is in its
+own component, so the ends of a seed that has no edge count.
+
+`edges_connected_to` is proved as a closed-set argument. Every set waiting to
+be visited is in a seed's component. When none waits, the visited sets hold
+the ends of every seed and both ends of every edge they hold one end of, so
+they are exactly those components, and every edge at a visited set was taken.
+An edge is skipped at its second end only when its first end, already visited,
+took it.
+
+### The walks up from an account
+
+A climb from a list of starting sets is a sequence of integers: the position
+of a start, then, for each step up, the position of the container taken in
+`parents` of the set it leaves. A set is above the starts when a climb ends at
+it. Two climbs are the same only when they take the same entries, so a set
+listed twice gives two climbs. For an account, the starts are its direct sets
+in seed order (`direct_of`). The definitions are in `graph/expand_spec.rs`.
+
+| Function | Proved to hold |
+|---|---|
+| `expand_ancestors(seeds, view, group)` | `None` exactly when, for some account, a set above its direct sets has no meta. `Some`: for every account, `kept` lists, each once, exactly the sets above its direct sets (those included) whose meta is of `group`; `strict` lists, each once, exactly those of them that are not lazy. Order is not specified |
+| `has_duplicate_account_paths(proposed, existing, view)` | `Some(false)` exactly when, for every account, every set above its direct sets has a meta and no two climbs end at the same set. `Some(true)` implies some account has two climbs to one set. `None` implies some account has a set above it without a meta. When both hold, either is returned |
+| `lock_pairs(strict, accounts, keys)` | the result increases strictly (sorted, no pair twice); `(n, key)` is in it exactly when some entry `i`, below both lengths, has `keys[i] == key` and `n` in the list of `accounts[i]` |
+
+How they are proved:
+
+- **`expand_ancestors`** is a closed-set argument per account: every set in
+  the queue is above the starts, and when the queue is empty the visited sets
+  hold the starts and the parents of every set they hold.
+- **`has_duplicate_account_paths`** does not skip a set it has seen, so every
+  entry of the queue stands for one climb. The proof keeps that climb for each
+  entry and the climb recorded for each reached set, and shows that every
+  climb either is the one recorded for its set or begins with a climb in the
+  queue. A set taken off the queue that was reached before has two climbs.
+  When the queue is empty every climb is the one recorded for its set.
+- **`lock_pairs`**: the pairs collected are the specified ones; sorting keeps
+  them, and de-duplication of a sorted list leaves it strictly increasing.
+- **The loop over accounts** uses Creusot's contract for iterating a
+  `HashMap`: every key is produced. The result does not depend on the order.
+
+### Termination
+
+Every loop of the graph module has a variant, and it is proved to decrease.
+The searches (`traverse`, `reaches`, `edges_connected_to`, the two account
+walks) measure the nodes of a finite set that they have not visited yet: the
+nodes counted, the members of the edges, the sets that have a list, or the
+sets that have a meta.
+
+A whole function cannot be declared terminating when it calls a `HashMap` or
+`HashSet` operation, or `==` on a generic identifier: Creusot rejects the call
+("called program function ... in program (terminates) context"), because
+those contracts do not say the operation returns, and whether it does depends
+on the identifier's `Hash` and `Eq`. So termination is proved loop by loop,
+given that each call returns. `copy_of`, which calls neither, is declared
+terminating and proved.
 
 ### Assumed contracts of the standard library
 
@@ -256,6 +321,12 @@ change reverted.
 | 2 | the depth limit is off by one (`> max_depth + 1`) | `vc_check_set_memberships` (46/47): `Ok` no longer implies the depth bound |
 | 3 | a set found twice above another is not rejected | `vc_append_new` (36/38) |
 | 4 | `Cycle` names proposed edge 0 instead of the one found | `vc_check_set_memberships` (46/47) |
+| 5 | `edges_connected_to` does not walk down to the children | `vc_edges_connected_to` (191/192) |
+| 6 | the account walk keeps a set that is not of the group (`\|\| !meta.lazy`) | `vc_sets_above` (89/90) |
+| 7 | the duplicate-path walk does not check that a set is known | `vc_reaches_twice` (55/56) |
+| 8 | (added) `from_nodes` lists the parent under the set in `children` | `vc_from_nodes` (39/40) |
+| 9 | (added) `lock_pairs` does not de-duplicate | `vc_lock_pairs` (43/44) |
+| 10 | (added) the duplicate-path walk goes on past a set reached twice | `vc_reaches_twice` (64/65) |
 
 ## Mutation checks
 
@@ -304,9 +375,11 @@ for the prover configuration, the why3find cache and how to see open goals.
 - The proofs rest on Creusot, Why3 and the SMT solvers, on Creusot's
   specifications of the standard library, and on `cala-money`'s contracts.
 - The graph proofs also rest on the nine assumed contracts above.
-- The graph functions other than `check_set_memberships` are proved not to
-  panic; their results are tested, not proved.
-- Termination is not proved for the graph functions' searches.
+- Termination of the graph functions is proved loop by loop, not as a
+  property of each function; see "Termination".
+- The contracts of the walks are stated over what a `SetGraph` or a
+  `GraphView` returns. That a view built by the ledger holds the rows of the
+  database is the ledger's concern and is not proved.
 - The ledger's adapter (`cala-ledger/src/account_set/graph_validation.rs`,
   `graph_cache.rs`) is not proved: it converts identifiers and maps the
   results to the ledger's rejections and faults.
