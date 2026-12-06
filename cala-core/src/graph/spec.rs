@@ -6,7 +6,7 @@
 //! logical models throughout.
 
 use creusot_std::{
-    logic::{FMap, Int, Mapping, Seq, such_that, try_such_that},
+    logic::{FMap, FSet, Int, Mapping, Seq, such_that, try_such_that},
     macros::*,
 };
 
@@ -1195,4 +1195,39 @@ pub fn lemma_upto<N: Id>(existing: Seq<SetEdge<N>>, proposed: Seq<SetEdge<N>>, j
     proof_assert!(forall<i: Int> existing.len() <= i && i < existing.len() + j
         ==> upto(existing, proposed, j)[i] == proposed[i - existing.len()]
             && upto(existing, proposed, k)[i] == proposed[i - existing.len()]);
+}
+
+/// A set inside another has no more elements. The searches measure their
+/// progress by the nodes of a finite set they have not visited yet.
+#[logic]
+#[requires(forall<x: T> s.contains(&x) ==> u.contains(&x))]
+#[ensures(s.len() <= u.len())]
+pub fn lemma_subset_len<T>(s: FSet<T>, u: FSet<T>) {
+    proof_assert!(s.is_subset(u));
+}
+
+/// The members of the first `n` edges.
+#[logic(open)]
+#[variant(n)]
+pub fn targets<N: Id>(e: Seq<SetEdge<N>>, n: Int) -> FSet<N::DeepModelTy> {
+    pearlite! {
+        if n <= 0 {
+            FSet::empty()
+        } else {
+            targets(e, n - 1).add(dst(e, n - 1))
+        }
+    }
+}
+
+/// The member of each of the first `n` edges is among their members.
+#[logic]
+#[requires(0 <= i && i < n)]
+#[ensures(targets(e, n).contains(&dst(e, i)))]
+#[variant(n)]
+pub fn lemma_targets<N: Id>(e: Seq<SetEdge<N>>, n: Int, i: Int) {
+    pearlite! {
+        if i < n - 1 {
+            lemma_targets(e, n - 1, i)
+        }
+    }
 }

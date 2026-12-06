@@ -111,6 +111,8 @@ fn reaches_twice<N: Id, J: Id>(mut queue: VecDeque<N>, view: GraphView<'_, N, J>
     #[cfg_attr(creusot, invariant(forall<s: N::DeepModelTy> reached@.contains(&s)
         ==> climbs(*up, *starts, via.get(s)) && top(*up, *starts, via.get(s)) == s
             && known.get(s) != None))]
+    // Every turn that goes on reaches a known set not reached before.
+    #[cfg_attr(creusot, variant(view.known_sets().len() - reached@.len()))]
     // Not `while let`: the proof names the queue as it is before the pop.
     #[allow(clippy::while_let_loop)]
     loop {
@@ -125,6 +127,10 @@ fn reaches_twice<N: Id, J: Id>(mut queue: VecDeque<N>, view: GraphView<'_, N, J>
         let Some(set) = queue.pop_front() else {
             break;
         };
+        proof_assert!({
+            lemma_subset_len(reached@, view.known_sets());
+            true
+        });
         proof_assert!(set == queue0[0]);
         proof_assert!(
             climbs(*up, *starts, routes0[0]) && top(*up, *starts, routes0[0]) == set.deep_model()
@@ -224,6 +230,7 @@ pub fn has_duplicate_account_paths<N: Id, A: Id, J: Id>(
     #[cfg_attr(creusot, invariant(forall<i: Int> 0 <= i && i < produced.len()
         ==> all_known(*up, *known, direct_of(*all, produced[i].0.deep_model()))
             && !twice(*up, direct_of(*all, produced[i].0.deep_model()))))]
+    #[cfg_attr(creusot, variant(by0.len() - produced.len()))]
     // Only the proof names the account.
     #[cfg_attr(not(creusot), allow(unused_variables))]
     for (account, queue) in by_account {
@@ -301,6 +308,9 @@ fn sets_above<N: Id, J: Id>(
     #[cfg_attr(creusot, invariant(distinct(strict@)))]
     #[cfg_attr(creusot, invariant(forall<s: N::DeepModelTy> has(strict@, s)
         == (visited@.contains(&s) && in_strict(known.get(s), *g))))]
+    // A turn that goes on visits a known set not visited before, or only
+    // takes one off the queue.
+    #[cfg_attr(creusot, variant((view.known_sets().len() - visited@.len(), queue@.len())))]
     // Not `while let`: the proof names the queue as it is before the pop.
     #[allow(clippy::while_let_loop)]
     loop {
@@ -312,6 +322,7 @@ fn sets_above<N: Id, J: Id>(
         proof_assert!(set == queue0[0]);
         proof_assert!({
             lemma_has_tail(*queue0);
+            lemma_subset_len(visited@, view.known_sets());
             true
         });
         if !visited.insert(set) {
@@ -421,6 +432,7 @@ pub fn expand_ancestors<N: Id, A: Id, J: Id>(
         ==> strict_ok(*up, *known, direct_of(seeds@, a), *g, list_at(strict@, a))))]
     #[cfg_attr(creusot, invariant(forall<a: A::DeepModelTy> by0.lookup(a) == None
         ==> kept@.lookup(a) == None && strict@.lookup(a) == None))]
+    #[cfg_attr(creusot, variant(by0.len() - produced.len()))]
     for (account, queue) in by_account {
         proof_assert!(by0.lookup(account.deep_model()) == Some(queue));
         proof_assert!(queue@ == direct_of(seeds@, account.deep_model()));

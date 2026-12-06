@@ -3,7 +3,7 @@
 //! executable. See `VERIFICATION.md`.
 
 use creusot_std::{
-    logic::{FMap, Int, Mapping, Seq, such_that},
+    logic::{FMap, FSet, Int, Mapping, Seq, such_that},
     macros::*,
 };
 
@@ -287,6 +287,35 @@ pub fn lemma_touched_closed<N: Id>(
         lemma_walk_closed(edge, inside, w);
         inside.get(w[w.len() - 1])
     });
+}
+
+/// The ends of the first `n` seeds.
+#[logic(open)]
+#[variant(n)]
+pub fn seed_ends<N: Id>(seeds: Seq<SetEdge<N>>, n: Int) -> FSet<N::DeepModelTy> {
+    pearlite! {
+        if n <= 0 {
+            FSet::empty()
+        } else {
+            seed_ends(seeds, n - 1)
+                .add(seeds[n - 1].container.deep_model())
+                .add(seeds[n - 1].member.deep_model())
+        }
+    }
+}
+
+/// Both ends of each of the first `n` seeds are among their ends.
+#[logic]
+#[requires(0 <= s && s < n)]
+#[ensures(seed_ends(seeds, n).contains(&seeds[s].container.deep_model()))]
+#[ensures(seed_ends(seeds, n).contains(&seeds[s].member.deep_model()))]
+#[variant(n)]
+pub fn lemma_seed_ends<N: Id>(seeds: Seq<SetEdge<N>>, n: Int, s: Int) {
+    pearlite! {
+        if s < n - 1 {
+            lemma_seed_ends(seeds, n - 1, s)
+        }
+    }
 }
 
 /// Some element of `s` is the edge from `c` down to `m`.

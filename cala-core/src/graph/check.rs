@@ -680,6 +680,10 @@ impl<N: Id> Dag<N> {
     fn reaches(&self, from: N, to: N) -> bool {
         #[cfg(creusot)]
         let e = snapshot!(*self.edges);
+        // Every node the search can visit: `from` and the members of the
+        // edges.
+        #[cfg(creusot)]
+        let universe = snapshot!(targets(*e, e.len()).add(from.deep_model()));
         let mut pending = Vec::new();
         pending.push(from);
         let mut visited: HashSet<N> = HashSet::new();
@@ -697,6 +701,12 @@ impl<N: Id> Dag<N> {
             ==> visited@.contains(&dst(*e, i)) || has(pending@, dst(*e, i))))]
         #[cfg_attr(creusot, invariant(visited@.contains(&from.deep_model())
             || has(pending@, from.deep_model())))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+            ==> universe.contains(&m)))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> visited@.contains(&m)
+            ==> universe.contains(&m)))]
+        // A turn visits a new node, or only takes one off the stack.
+        #[cfg_attr(creusot, variant((universe.len() - visited@.len(), pending@.len())))]
         // Not `while let`: the proof names the stack as it is before the pop.
         #[allow(clippy::while_let_loop)]
         loop {
@@ -707,6 +717,7 @@ impl<N: Id> Dag<N> {
             };
             proof_assert!({
                 lemma_has_init(*pending0);
+                lemma_subset_len(visited@, *universe);
                 true
             });
             proof_assert!(current == pending0[pending0.len() - 1]);
@@ -736,6 +747,8 @@ impl<N: Id> Dag<N> {
                     ==> visited@.contains(&dst(*e, i)) || has(pending@, dst(*e, i))))]
                 #[cfg_attr(creusot, invariant(visited@.contains(&from.deep_model())
                     || has(pending@, from.deep_model())))]
+                #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+                    ==> universe.contains(&m)))]
                 #[cfg_attr(creusot, variant(members@.len() - k@))]
                 while k < members.len() {
                     let Some(member) = members.get(k) else {
@@ -743,6 +756,10 @@ impl<N: Id> Dag<N> {
                     };
                     #[cfg(creusot)]
                     let i = snapshot!(self.slots.get((current.deep_model(), k@)));
+                    proof_assert!({
+                        lemma_targets(*e, e.len(), *i);
+                        universe.contains(&member.deep_model())
+                    });
                     proof_assert!(
                         0 <= *i
                             && *i < e.len()
@@ -782,6 +799,7 @@ impl<N: Id> Dag<N> {
                     pending.push(*member);
                     proof_assert!({
                         lemma_has_snoc(*pending1, *member);
+                        lemma_has_snoc_inv(*pending1, *member);
                         true
                     });
                     proof_assert!(forall<k: Int> 0 <= k && k < pending1.len()
@@ -864,6 +882,7 @@ fn with_ancestors<N: Id>(lists: &HashMap<N, Vec<N>>, node: N) -> Vec<N> {
 
 /// A copy of `sets`.
 #[cfg_attr(creusot, ensures(result@ == sets@))]
+#[cfg_attr(creusot, check(terminates))]
 fn copy_of<N: Id>(sets: &[N]) -> Vec<N> {
     let mut copy = Vec::with_capacity(sets.len());
     let mut r: usize = 0;

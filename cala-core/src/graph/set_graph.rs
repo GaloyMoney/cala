@@ -13,7 +13,7 @@ use super::{set_spec::*, spec::*};
 #[cfg(creusot)]
 use creusot_std::{
     invariant::Invariant,
-    logic::{Int, Mapping, Seq},
+    logic::{FSet, Int, Mapping, Seq},
     macros::*,
     model::DeepModel,
 };
@@ -221,9 +221,17 @@ impl<N: Id, J: Id> SetGraph<N, J> {
     pub fn edges_connected_to(&self, seeds: &[SetEdge<N>]) -> Vec<SetEdge<N>> {
         #[cfg(creusot)]
         let rel = snapshot!(self.edges());
+        // Every set the walk can visit: the ends of the seeds and the sets
+        // that have a list.
+        #[cfg(creusot)]
+        let universe = snapshot!(seed_ends(seeds@, seeds@.len())
+            .union(self.parents@.keys())
+            .union(self.children@.keys()));
         let mut pending: Vec<N> = Vec::new();
         let mut s: usize = 0;
         #[cfg_attr(creusot, invariant(s@ <= seeds@.len()))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+            ==> universe.contains(&m)))]
         #[cfg_attr(creusot, invariant(forall<k: Int> 0 <= k && k < pending@.len()
             ==> touched(*rel, seeds@, pending@[k].deep_model())))]
         #[cfg_attr(creusot, invariant(forall<j: Int> 0 <= j && j < s@
@@ -236,12 +244,19 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                 true
             });
             proof_assert!({
+                lemma_seed_ends(seeds@, seeds@.len(), s@);
+                universe.contains(&seed.container.deep_model())
+                    && universe.contains(&seed.member.deep_model())
+            });
+            proof_assert!({
                 lemma_has_snoc(pending@, seed.container);
+                lemma_has_snoc_inv(pending@, seed.container);
                 true
             });
             pending.push(seed.container);
             proof_assert!({
                 lemma_has_snoc(pending@, seed.member);
+                lemma_has_snoc_inv(pending@, seed.member);
                 true
             });
             pending.push(seed.member);
@@ -277,6 +292,12 @@ impl<N: Id, J: Id> SetGraph<N, J> {
             visited@.contains(&x)
             ==> (rel.get((x, y)) ==> has_edge(edges@, x, y))
                 && (rel.get((y, x)) ==> has_edge(edges@, y, x))))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+            ==> universe.contains(&m)))]
+        #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> visited@.contains(&m)
+            ==> universe.contains(&m)))]
+        // A turn visits a new set, or only takes one off the stack.
+        #[cfg_attr(creusot, variant((universe.len() - visited@.len(), pending@.len())))]
         // Not `while let`: the proof names the stack as it is before the pop.
         #[allow(clippy::while_let_loop)]
         loop {
@@ -287,6 +308,7 @@ impl<N: Id, J: Id> SetGraph<N, J> {
             };
             proof_assert!({
                 lemma_has_init(*pending0);
+                lemma_subset_len(visited@, *universe);
                 true
             });
             proof_assert!(set == pending0[pending0.len() - 1]);
@@ -322,9 +344,15 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                 ==> has_edge(edges@, parents@[k].deep_model(), set.deep_model())
                     && (visited@.contains(&parents@[k].deep_model())
                         || has(pending@, parents@[k].deep_model()))))]
+            #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+                ==> universe.contains(&m)))]
             #[cfg_attr(creusot, variant(parents@.len() - i@))]
             while let Some(parent) = parents.get(i) {
                 proof_assert!(rel.get((parent.deep_model(), set.deep_model())));
+                // A parent has a list of children: `set` is in it.
+                proof_assert!(has(list_at(self.children@, parent.deep_model()), set.deep_model())
+                    && self.children@.lookup(parent.deep_model()) != None
+                    && universe.contains(&parent.deep_model()));
                 proof_assert!({
                     lemma_touched_step(*rel, seeds@, set.deep_model(), parent.deep_model());
                     touched(*rel, seeds@, parent.deep_model())
@@ -347,6 +375,7 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                     }
                     proof_assert!({
                         lemma_has_snoc(pending@, *parent);
+                        lemma_has_snoc_inv(pending@, *parent);
                         true
                     });
                     pending.push(*parent);
@@ -385,10 +414,15 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                 ==> has_edge(edges@, set.deep_model(), children@[k].deep_model())
                     && (visited@.contains(&children@[k].deep_model())
                         || has(pending@, children@[k].deep_model()))))]
+            #[cfg_attr(creusot, invariant(forall<m: N::DeepModelTy> has(pending@, m)
+                ==> universe.contains(&m)))]
             #[cfg_attr(creusot, variant(children@.len() - i@))]
             while let Some(member) = children.get(i) {
                 proof_assert!(has(list_at(self.children@, set.deep_model()), member.deep_model()));
                 proof_assert!(rel.get((set.deep_model(), member.deep_model())));
+                // A member has a list of parents: `set` is in it.
+                proof_assert!(self.parents@.lookup(member.deep_model()) != None
+                    && universe.contains(&member.deep_model()));
                 proof_assert!({
                     lemma_touched_step(*rel, seeds@, set.deep_model(), member.deep_model());
                     touched(*rel, seeds@, member.deep_model())
@@ -411,6 +445,7 @@ impl<N: Id, J: Id> SetGraph<N, J> {
                     }
                     proof_assert!({
                         lemma_has_snoc(pending@, *member);
+                        lemma_has_snoc_inv(pending@, *member);
                         true
                     });
                     pending.push(*member);
@@ -459,6 +494,19 @@ impl<'a, N: Id, J> GraphView<'a, N, J> {
                     Some(overlay) => list_at(overlay.parents@, n),
                     None => Seq::empty(),
                 },
+            }
+        }
+    }
+
+    /// A finite set that holds every set `meta` knows. The walks measure
+    /// their progress by the known sets they have not visited yet.
+    #[logic]
+    #[ensures(forall<n: N::DeepModelTy> self.metas().get(n) != None ==> result.contains(&n))]
+    pub fn known_sets(self) -> FSet<N::DeepModelTy> {
+        pearlite! {
+            match self.overlay {
+                Some(overlay) => self.base.meta@.keys().union(overlay.meta@.keys()),
+                None => self.base.meta@.keys(),
             }
         }
     }
