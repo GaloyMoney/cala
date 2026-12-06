@@ -9,7 +9,15 @@
 
 mod check;
 mod expand;
+/// Logic functions and lemmas for the walks up from an account. Exists only
+/// under `cfg(creusot)`.
+#[cfg(creusot)]
+pub mod expand_spec;
 mod set_graph;
+/// Logic functions and lemmas for the stored graph and the walks over it.
+/// Exists only under `cfg(creusot)`.
+#[cfg(creusot)]
+pub mod set_spec;
 /// Logic functions and lemmas of the contracts. Exists only under
 /// `cfg(creusot)`.
 #[cfg(creusot)]

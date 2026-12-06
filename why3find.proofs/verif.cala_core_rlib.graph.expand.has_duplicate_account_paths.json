@@ -2,37 +2,60 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_collect_seeds_N": { "prover": "z3", "time": 0.005 },
       "vc_elim_Some": { "prover": "z3", "time": 0.006 },
       "vc_elim_Some'0": { "prover": "z3", "time": 0.006 },
-      "vc_elim_Some'1": { "prover": "z3", "time": 0.007 },
-      "vc_elim_Some'2": { "prover": "z3", "time": 0.009 },
-      "vc_elim_Some'3": { "prover": "z3", "time": 0.007 },
-      "vc_get_mut_A": { "prover": "z3", "time": 0.006 },
-      "vc_has_duplicate_account_paths_N": { "prover": "cvc5", "time": 0.185 },
-      "vc_insert_A": { "prover": "z3", "time": 0.005 },
-      "vc_insert_N": { "prover": "z3", "time": 0.007 },
+      "vc_has_duplicate_account_paths_N": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.03 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.025 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.023 },
+              { "prover": "z3", "time": 0.038 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.73 },
+              { "prover": "z3", "time": 2.5 },
+              { "prover": "cvc5", "time": 0.069 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "cvc5", "time": 0.103 },
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.038 },
+              { "prover": "z3", "time": 0.042 },
+              { "prover": "z3", "time": 0.03 }
+            ]
+          }
+        ]
+      },
       "vc_into_iter_HashMap_A_VecDeque_N_Global_RandomState_Global": {
         "prover": "z3",
         "time": 0.006
       },
-      "vc_into_iter_ref_slice_AccountEdge_N_A": {
-        "prover": "z3",
-        "time": 0.006
-      },
-      "vc_into_iter_ref_slice_N": { "prover": "z3", "time": 0.009 },
-      "vc_is_none_ref_SetMeta_J": { "prover": "z3", "time": 0.006 },
-      "vc_meta_N": { "prover": "z3", "time": 0.007 },
-      "vc_new_N": { "prover": "z3", "time": 0.006 },
-      "vc_new_N'0": { "prover": "z3", "time": 0.008 },
       "vc_next_IntoIter_A_VecDeque_N_Global_Global": {
         "prover": "z3",
         "time": 0.007
       },
-      "vc_next_Iter_AccountEdge_N_A": { "prover": "z3", "time": 0.006 },
-      "vc_next_Iter_N": { "prover": "z3", "time": 0.007 },
-      "vc_parents_N": { "prover": "z3", "time": 0.009 },
-      "vc_pop_front_N": { "prover": "z3", "time": 0.007 },
-      "vc_push_back_N": { "prover": "z3", "time": 0.006 },
+      "vc_reaches_twice_N": { "prover": "z3", "time": 0.004 },
       "vc_seeds_by_account_N": { "prover": "z3", "time": 0.006 }
     }
   }

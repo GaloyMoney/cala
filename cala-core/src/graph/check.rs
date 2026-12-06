@@ -426,6 +426,8 @@ impl<N: Id> Dag<N> {
         #[cfg_attr(creusot, invariant(max_depth@ == 0
             || (path_to(*e, *deepest, dst(*e, deepest[deepest.len() - 1]))
                 && deepest.len() == max_depth@)))]
+        // Every turn adds a node to the order, which lists nodes once.
+        #[cfg_attr(creusot, variant(node_count@ - order@.len()))]
         // Not `while let`: the proof names the queue as it is before the pop.
         #[allow(clippy::while_let_loop)]
         loop {
@@ -434,6 +436,10 @@ impl<N: Id> Dag<N> {
             let Some(node) = queue.pop_front() else {
                 break;
             };
+            proof_assert!({
+                lemma_distinct_keys_missing(remaining@, order@);
+                order@.len() <= node_count@
+            });
             proof_assert!({
                 lemma_distinct_tail(*queue0);
                 true
@@ -639,8 +645,12 @@ impl<N: Id> Dag<N> {
             ==> ranked(*e, |m: N::DeepModelTy| depth_of(depths@, m)));
         proof_assert!(complete ==> {
             lemma_ranked_depth::<N>(*e, |m: N::DeepModelTy| depth_of(depths@, m), max_depth@);
-            is_depth(*e, max_depth@)
+            depth_at_most(*e, max_depth@)
         });
+        proof_assert!(max_depth@ == 0
+            || (path(*e, *deepest, src(*e, deepest[0]), dst(*e, deepest[deepest.len() - 1]))
+                && deepest.len() == max_depth@));
+        proof_assert!(complete ==> is_depth(*e, max_depth@));
         proof_assert!(!complete ==> {
             lemma_distinct_keys_missing(remaining@, order@);
             exists<x: N::DeepModelTy> remaining@.lookup(x) != None && !has(order@, x)

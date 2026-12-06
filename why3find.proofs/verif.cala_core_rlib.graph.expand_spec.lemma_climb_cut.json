@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_climb_cut_N": { "prover": "cvc5", "time": 0.056 } }
+  }
+}

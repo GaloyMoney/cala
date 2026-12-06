@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_climb_closed_N": { "prover": "alt-ergo", "time": 0.009 }
+    }
+  }
+}

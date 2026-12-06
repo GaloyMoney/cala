@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_direct_concat_N": { "prover": "cvc4", "time": 0.512 }
+    }
+  }
+}
