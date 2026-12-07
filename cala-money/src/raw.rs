@@ -88,6 +88,7 @@ const POWERS_OF_TEN: [u128; 39] = [
 
 /// How a division result is rounded, for a non-negative value.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 pub enum Rounding {
     /// Round down (`floor`).
     TowardZero,

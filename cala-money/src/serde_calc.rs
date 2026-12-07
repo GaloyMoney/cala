@@ -17,7 +17,8 @@
 //!
 //! [`integer_units`] and [`signed_integer_units`] write an amount as a JSON
 //! integer instead, for `#[serde(with = "...")]` on a field whose readers
-//! expect a number.
+//! expect a number. [`decimal_number`] and [`signed_decimal_number`] read a
+//! decimal from a JSON float as well, for a field filled by an outside feed.
 //!
 //! Error messages name what was expected, never the input.
 
@@ -266,6 +267,58 @@ pub mod integer_units {
     }
 }
 
+/// A [`Decimal`] that may arrive as a JSON number with a fraction, for
+/// `#[serde(with = "cala_money::decimal_number")]` on a field read from an
+/// outside source, such as a price feed that sends `"rate": 1.178`.
+///
+/// Reading accepts what `Decimal` accepts and also a float, taken at its
+/// shortest decimal text. A float is binary: a sender's `0.1` is whatever
+/// float is nearest, so use this only where the sender gives no string.
+/// Writing is that of `Decimal`: a string.
+pub mod decimal_number {
+    use super::*;
+    use crate::serde_impls::DecimalVisitor;
+
+    /// Writes the decimal as a string.
+    pub fn serialize<S: Serializer>(value: &Decimal, serializer: S) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Reads the decimal from a string, a JSON integer or a JSON float.
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
+        deserializer.deserialize_any(DecimalVisitor {
+            floats: true,
+            target: core::marker::PhantomData,
+        })
+    }
+}
+
+/// A [`SignedDecimal`](crate::SignedDecimal) that may arrive as a JSON number
+/// with a fraction, for `#[serde(with = "cala_money::signed_decimal_number")]`.
+/// As [`decimal_number`], with a sign.
+pub mod signed_decimal_number {
+    use super::*;
+    use crate::{SignedDecimal, serde_impls::DecimalVisitor};
+
+    /// Writes the decimal as a string.
+    pub fn serialize<S: Serializer>(
+        value: &SignedDecimal,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Reads the decimal from a string, a JSON integer or a JSON float.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<SignedDecimal, D::Error> {
+        deserializer.deserialize_any(DecimalVisitor {
+            floats: true,
+            target: core::marker::PhantomData,
+        })
+    }
+}
+
 /// A [`SignedAmount`](crate::SignedAmount) as a JSON integer, for
 /// `#[serde(with = "cala_money::signed_integer_units")]`. As
 /// [`integer_units`], with a sign.
@@ -453,5 +506,43 @@ mod tests {
                 "delta": "-340282366920938463463374607431768211455"
             })
         );
+    }
+
+    #[test]
+    fn decimal_number_reads_a_float() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Tick {
+            #[serde(with = "crate::decimal_number")]
+            rate: Decimal,
+            #[serde(with = "crate::signed_decimal_number")]
+            change: crate::SignedDecimal,
+        }
+
+        // The Frankfurter shape: `"rate":1.178`.
+        let tick: Tick = serde_json::from_str(r#"{"rate":1.178,"change":-0.0125}"#).unwrap();
+        assert_eq!(tick.rate.units(), 1178);
+        assert_eq!(tick.rate.exponent(), 3);
+        assert!(tick.change.is_negative());
+        assert_eq!(tick.change.units(), 125);
+        assert_eq!(tick.change.exponent(), 4);
+        // Written back as strings.
+        assert_eq!(
+            serde_json::to_value(&tick).unwrap(),
+            json!({"rate": "1.178", "change": "-0.0125"})
+        );
+
+        // Strings and integers still read; a small float has no exponent form.
+        let tick: Tick = serde_json::from_str(r#"{"rate":"67890.51","change":3}"#).unwrap();
+        assert_eq!(tick.rate.units(), 6_789_051);
+        assert_eq!(tick.change.units(), 3);
+        let tick: Tick = serde_json::from_str(r#"{"rate":1.5e-5,"change":0}"#).unwrap();
+        assert_eq!(tick.rate.units(), 15);
+        assert_eq!(tick.rate.exponent(), 6);
+
+        // A negative float is not a `Decimal`; a float too large is rejected.
+        assert!(serde_json::from_str::<Tick>(r#"{"rate":-1.5,"change":0}"#).is_err());
+        assert!(serde_json::from_str::<Tick>(r#"{"rate":1e300,"change":0}"#).is_err());
+        // Without the attribute a float is still rejected.
+        assert!(serde_json::from_value::<Decimal>(json!(1.5)).is_err());
     }
 }

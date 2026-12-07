@@ -45,7 +45,14 @@ Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
 `pg_units.rs` (`sqlx`). They are covered by unit tests and, for `pg.rs`, by
 database integration tests in `cala-ledger/tests/money_numeric.rs`.
 `pg_units.rs` (`BIGINT` for unit amounts) has no database test yet: cala
-itself stores no unit amount in a column.
+itself stores no unit amount in a column. Neither has the `CurrencyCode`
+text adapter in `pg.rs`.
+
+Also outside the run, under `cfg(not(creusot))`: `std_traits.rs` (`Default`,
+`Hash` and `Display` for the value types) and the derived `PartialEq`, `Eq`
+and `Hash` of `Rounding`. They have no arithmetic and no contract. `Hash` of
+a decimal hashes its normal form, so it agrees with `==`; a unit test checks
+that on equal values of different exponents.
 
 In a normal build, `CurrencyCode` uses the standard `PartialEq`, `Ord` and
 `Hash` derives, and the currency markers derive `Clone`, `Copy` and `Debug`.
