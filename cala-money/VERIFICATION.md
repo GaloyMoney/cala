@@ -329,6 +329,25 @@ fifteen proofs failed:
 | X25 | `interest_due`: ignores what was posted | `Amount::interest_due` |
 | X26 | `NonZeroAmount::new`: rejects one instead of zero | `NonZeroAmount::new` |
 
+A third batch, for the one amount type and the rate arithmetic: twelve bugs
+applied together, one in each of twelve functions. Exactly these twelve
+proofs failed, each at the mutated function, and nothing else.
+
+| Id | Mutation | Failed |
+|---|---|---|
+| X27 | `signed_diff`: the sign test is reversed | `Amount::signed_diff` |
+| X28 | `units_to_i64`: rejects `i64::MAX` itself | `amount::units_to_i64` |
+| X29 | `cmp_signed_units`: two negatives compare as two positives | `amount::cmp_signed_units` |
+| X30 | `Ratio::cmp_ratio`: compares `num * den` of each side | `Ratio::cmp_ratio` |
+| X31 | `Ratio::checked_add`: the left product uses its own denominator | `Ratio::checked_add` |
+| X32 | signed `split_share`: the part is never negative | `SignedAmount::split_share` |
+| X33 | `Rate::checked_mul_ratio`: the base is multiplied by the numerator | `Rate::checked_mul_ratio` |
+| X34 | `AnyRate::convert_units`: the denominator is scaled by the quote exponent | `AnyRate::convert_units` |
+| X35 | `AnyRate::try_into_static`: a mismatch needs both currencies to differ | `AnyRate::try_into_static` |
+| X36 | `InterestAccrual::add`: the rate is not scaled to the accrual's precision | `InterestAccrual::add` |
+| X37 | `InterestAccrual::total`: always rounds toward zero | `InterestAccrual::total` |
+| X38 | `Decimal::to_u32`: rejects `u32::MAX` itself | `Decimal::to_u32` |
+
 In the X9 run one generated `WidenInto` impl also timed out; the machine's load
 average was above 100 at the time, and an `ensures(false)` on a callee can only
 make its callers easier to prove. The committed certificates replay in full.
