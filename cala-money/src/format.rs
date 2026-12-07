@@ -1,66 +1,66 @@
 //! Text for people: an amount with its currency.
 //!
 //! Two forms. `canonical` is `1234.56 USD`: no grouping, the code after the
-//! value, so it is unambiguous and stays parseable. `formatted` is
-//! `$1,234.56`: a symbol where the currency has a common one, and the whole
-//! part grouped in threes. Both show every digit the amount holds; neither
-//! rounds.
+//! value, so it is unambiguous and stays parseable. `formatted` is localized,
+//! e.g. `$1,234.56`, `€1.234,56` or `₹12,34,567.89`: the symbol of the
+//! currency, before or after the amount as is usual for it, and the
+//! separators and digit grouping of its region (`format_table.rs`).
+//!
+//! Both show at least the decimal places of the currency (`15` dollars is
+//! `15.00`) and every digit the amount holds beyond them. Neither rounds.
 //!
 //! This module has no arithmetic and is not proved.
 
 use crate::{
     Amount, Currency, CurrencyCode, DecimalAmount, SignedAmount, SignedDecimalAmount,
-    StaticCurrency, raw,
+    StaticCurrency,
+    format_table::{Region, style},
+    raw,
 };
 
 #[cfg(creusot)]
 use creusot_std::macros::trusted;
 
-/// The symbol written before an amount of `code`, for the currencies that have
-/// a widely recognised one.
-#[cfg_attr(creusot, trusted)]
-fn symbol(code: CurrencyCode) -> Option<&'static str> {
-    match code {
-        CurrencyCode::Usd => Some("$"),
-        CurrencyCode::Eur => Some("€"),
-        CurrencyCode::Gbp => Some("£"),
-        CurrencyCode::Jpy => Some("¥"),
-        CurrencyCode::Inr => Some("₹"),
-        CurrencyCode::Btc => Some("₿"),
-        _ => None,
-    }
-}
-
 /// The whole and fractional digits of `units / 10^exponent`. The fraction has
-/// exactly `exponent` digits, and is empty for `exponent == 0`.
+/// `exponent` digits, padded with zeros to the decimal places of `code` when
+/// that is more, and is empty when both are zero.
 #[cfg_attr(creusot, trusted)]
-fn digits(units: u128, exponent: u8) -> (String, String) {
-    match raw::narrow(units, exponent) {
+fn digits(units: u128, exponent: u8, code: CurrencyCode) -> (String, String) {
+    let (whole, mut fraction) = match raw::narrow(units, exponent) {
         Some((whole, fraction)) if exponent > 0 => (
             whole.to_string(),
             format!("{fraction:0width$}", width = exponent as usize),
         ),
         _ => (units.to_string(), String::new()),
+    };
+    for _ in exponent..code.minor_exponent() {
+        fraction.push('0');
     }
+    (whole, fraction)
 }
 
-/// `whole` with a comma between each group of three digits.
+/// `whole` with `separator` between groups of digits: the last three, then
+/// groups of `step`.
 #[cfg_attr(creusot, trusted)]
-fn grouped(whole: &str) -> String {
-    let len = whole.len();
-    let mut out = String::new();
-    for (i, digit) in whole.chars().enumerate() {
-        if i > 0 && len.abs_diff(i).is_multiple_of(3) {
-            out.push(',');
+fn grouped(whole: &str, separator: char, step: usize) -> String {
+    let mut reversed = String::new();
+    let mut in_group: usize = 0;
+    let mut size: usize = 3;
+    for digit in whole.chars().rev() {
+        if in_group == size {
+            reversed.push(separator);
+            in_group = 0;
+            size = step;
         }
-        out.push(digit);
+        reversed.push(digit);
+        in_group = in_group.saturating_add(1);
     }
-    out
+    reversed.chars().rev().collect()
 }
 
 #[cfg_attr(creusot, trusted)]
 fn canonical(negative: bool, units: u128, exponent: u8, code: CurrencyCode) -> String {
-    let (whole, fraction) = digits(units, exponent);
+    let (whole, fraction) = digits(units, exponent, code);
     let sign = if negative { "-" } else { "" };
     if fraction.is_empty() {
         format!("{sign}{whole} {code}")
@@ -71,13 +71,24 @@ fn canonical(negative: bool, units: u128, exponent: u8, code: CurrencyCode) -> S
 
 #[cfg_attr(creusot, trusted)]
 fn formatted(negative: bool, units: u128, exponent: u8, code: CurrencyCode) -> String {
-    let (whole, fraction) = digits(units, exponent);
-    let whole = grouped(&whole);
+    let (region, symbol, symbol_first) = style(code);
+    let (group, point, step) = match region {
+        Region::EnUs => (',', '.', 3),
+        Region::EnIn => (',', '.', 2),
+        Region::EnEu => ('.', ',', 3),
+        Region::EnBy => (' ', ',', 3),
+    };
+    let (whole, fraction) = digits(units, exponent, code);
+    let mut amount = grouped(&whole, group, step);
+    if !fraction.is_empty() {
+        amount.push(point);
+        amount.push_str(&fraction);
+    }
     let sign = if negative { "-" } else { "" };
-    let point = if fraction.is_empty() { "" } else { "." };
-    match symbol(code) {
-        Some(symbol) => format!("{sign}{symbol}{whole}{point}{fraction}"),
-        None => format!("{sign}{whole}{point}{fraction} {code}"),
+    if symbol_first {
+        format!("{sign}{symbol}{amount}")
+    } else {
+        format!("{sign}{amount}{symbol}")
     }
 }
 
@@ -88,9 +99,9 @@ pub trait FormatMoney {
     /// a program may read.
     fn canonical(&self) -> String;
 
-    /// For a person to read, e.g. `$1,234.56`: the symbol of the currency
-    /// where it has a common one, the code after the value otherwise, and the
-    /// whole part grouped in threes.
+    /// For a person to read, localized to the currency: `$1,234.56`,
+    /// `€1.234,56`, `₹12,34,567.89`, `15.000000USDC`. The symbol, its place
+    /// and the separators are those of the currency's region.
     fn formatted(&self) -> String;
 }
 
@@ -207,17 +218,83 @@ mod tests {
         assert_eq!(SignedAmount::<Usd>::new(false, 0).formatted(), "$0.00");
     }
 
+    fn any(units: u128, exponent: u8, code: CurrencyCode) -> AnyAmount {
+        AnyAmount::new(Decimal::try_new(units, exponent).unwrap(), code)
+    }
+
+    /// The exact strings lana-bank's tests pinned for its formatter.
     #[test]
-    fn a_currency_without_a_symbol_shows_its_code() {
-        let chf = AnyAmount::new(Decimal::try_new(123_456, 2).unwrap(), CurrencyCode::Chf);
-        assert_eq!(chf.formatted(), "1,234.56 CHF");
-        assert_eq!(chf.canonical(), "1234.56 CHF");
+    fn formatted_matches_lana_bank() {
+        assert_eq!(Amount::<Usd>::from_units(0).formatted(), "$0.00");
+        assert_eq!(Amount::<Usd>::from_units(1).formatted(), "$0.01");
+        assert_eq!(Amount::<Usd>::from_units(1500).formatted(), "$15.00");
+        assert_eq!(Amount::<Btc>::from_units(1).formatted(), "₿0.00000001");
+        assert_eq!(
+            Amount::<Btc>::from_units(100_000_000).formatted(),
+            "₿1.00000000"
+        );
+        // 15 major units, held at exponent 0: padded to the currency's places.
+        assert_eq!(any(15, 0, CurrencyCode::USD).formatted(), "$15.00");
+        assert_eq!(any(1, 0, CurrencyCode::BTC).formatted(), "₿1.00000000");
+        assert_eq!(any(15, 0, CurrencyCode::Usdc).formatted(), "15.000000USDC");
+        assert_eq!(SignedAmount::<Usd>::new(true, 500).formatted(), "-$5.00");
+        assert_eq!(any(0, 0, CurrencyCode::USD).canonical(), "0.00 USD");
+        assert_eq!(
+            Amount::<Btc>::from_units(2_100_000_000_000_000).canonical(),
+            "21000000.00000000 BTC"
+        );
+        assert_eq!(SignedAmount::<Usd>::new(true, 500).canonical(), "-5.00 USD");
+    }
+
+    #[test]
+    fn formatted_follows_the_region_of_the_currency() {
+        // EnEu: a point between groups, a comma before the fraction.
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Eur).formatted(),
+            "€1.234.567,89"
+        );
+        // EnUs with the symbol first.
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Gbp).formatted(),
+            "£1,234,567.89"
+        );
+        assert_eq!(any(123_456, 2, CurrencyCode::Chf).formatted(), "Fr1,234.56");
+        // EnIn: the last three digits, then groups of two.
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Inr).formatted(),
+            "₹12,34,567.89"
+        );
+        assert_eq!(any(12_345, 2, CurrencyCode::Inr).formatted(), "₹123.45");
+        // EnBy: a space between groups, a comma, and the symbol after.
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Pln).formatted(),
+            "1 234 567,89zł"
+        );
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Sek).formatted(),
+            "1 234 567,89kr"
+        );
+        // EnEu with the symbol after.
+        assert_eq!(
+            any(123_456_789, 2, CurrencyCode::Dkk).formatted(),
+            "1.234.567,89kr."
+        );
+        // A symbol after the amount, with no space.
         let usdc = AnySignedAmount::new(
             SignedDecimal::try_new(true, 1_500_000, 6).unwrap(),
             CurrencyCode::Usdc,
         );
-        assert_eq!(usdc.formatted(), "-1.500000 USDC");
+        assert_eq!(usdc.formatted(), "-1.500000USDC");
         assert_eq!(usdc.canonical(), "-1.500000 USDC");
+    }
+
+    #[test]
+    fn every_currency_formats() {
+        for &code in CurrencyCode::ALL {
+            let text = any(123_456_789, 2, code).formatted();
+            assert!(text.contains('1') && text.contains("567"), "{code}: {text}");
+            assert!(!any(1, 0, code).canonical().is_empty());
+        }
     }
 
     #[test]

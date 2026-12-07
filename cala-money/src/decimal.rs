@@ -1486,6 +1486,38 @@ impl SignedDecimal {
         }
     }
 
+    /// As [`Decimal::mul_ratio`] on the magnitude: rounding is toward or away
+    /// from zero, whatever the sign. The result keeps the sign unless the
+    /// rounded magnitude is zero.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && r.magnitude_log().units_log() == round_div(
+                (self.magnitude_log().value38() * ratio.num_log()) * pow10_spec(exponent@),
+                ratio.den_log() * pow10_spec(38), rounding)
+            && r.negative_log()
+                == (self.negative_log() && r.magnitude_log().units_log() != 0),
+        Err(MulRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(MulRejection::Overflow(_)) => exponent@ <= 38 && (
+            round_div(
+                (self.magnitude_log().value38() * ratio.num_log()) * pow10_spec(exponent@),
+                ratio.den_log() * pow10_spec(38), rounding) > u128::MAX@
+            || (exponent@ >= self.exponent_log()
+                && ratio.num_log() * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@)
+            || (exponent@ < self.exponent_log()
+                && ratio.den_log() * pow10_spec(self.exponent_log() - exponent@) > u128::MAX@)),
+    }))]
+    pub fn mul_ratio(
+        self,
+        ratio: crate::Ratio,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, MulRejection> {
+        match self.magnitude.mul_ratio(ratio, exponent, rounding) {
+            Ok(magnitude) => Ok(Self::from_parts(self.negative, magnitude)),
+            Err(e) => Err(e),
+        }
+    }
+
     /// The same value with trailing zeros removed.
     #[cfg_attr(creusot, ensures(
         result.value38() == self.value38()

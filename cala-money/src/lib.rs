@@ -43,6 +43,7 @@ mod decimal;
 mod decimal_amount;
 mod error;
 mod format;
+mod format_table;
 mod interest;
 mod literal;
 mod non_zero;

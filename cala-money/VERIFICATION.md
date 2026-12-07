@@ -37,7 +37,7 @@ Trusted items, all without contracts:
 | `CurrencyCode`: `as_str`, `code`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals, which have no Creusot specification. Tests cover them instead: every code in `CurrencyCode::ALL` round-trips through its text, and empty, lower-case, padded, too-long and unknown codes are rejected. `minor_exponent` is not trusted. Equality of `CurrencyCode` is not trusted either. Its deep model is the `u8` discriminant of the enum generated from `currency_table.rs`, and `eq` compares discriminants, proved against that model. Creusot's derived `PartialEq` was tried first: it matches every pair of the 203 variants and did not verify in an hour. Distinct variants have distinct discriminants, so "deep models differ" still means "currencies differ" in every contract that mentions a currency. |
 | `Display` and `FromStr` for `Decimal` / `SignedDecimal`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
 | `literal::parse_literal`, the `const fn` parser behind `dec!` and `sdec!` | String content has no specification. It is a `const fn` written with slice patterns and was not put through Creusot, so unlike `text::parse_decimal` it is not checked for panics; it has no arithmetic operator and no indexing. A unit test compares it with `text::parse_decimal` on valid and invalid inputs. Its callers check the exponent themselves, so the `Decimal` invariant does not rest on it. |
-| `format.rs`: `FormatMoney` and its helpers | Text only; no arithmetic. |
+| `format.rs`: `FormatMoney` and its helpers; `format_table.rs`: the symbol, symbol position and region of each currency | Text and data only; no arithmetic. The table is generated from the currency definitions of `rusty-money` 0.5.1, so the text is what lana-bank produced with that crate; unit tests pin lana-bank's own expected strings. One difference: digits are grouped all the way, where `rusty-money` stops after three separators. |
 
 Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
 `cargo creusot` does not enable): `serde_impls.rs` and `serde_calc.rs`
@@ -100,6 +100,7 @@ with halves up, of the exact quotient. Every result is rounded once.
 | C8 | `Decimal::to_integer` | `round(units / 10^exponent)`; cannot fail | proved |
 | C9 | `RoundingSpec` | `exponent <= 38` (type invariant) | proved |
 | C10 | `DecimalAmount`: `from_units`, `units_at`, `mul_round`, `checked_div`, `mul_ratio` | as C5 to C7 at the exponent and rounding of the spec, keeping the currency. `checked_div` cannot return `PrecisionTooFine` | proved |
+| C10s | `SignedDecimal::mul_ratio`; `SignedDecimalAmount`: `mul_round`, `checked_div`, `mul_ratio` | as C6, C7 and C10 on the magnitude; the result is negative exactly when the signs call for it and the rounded magnitude is not zero | proved |
 | C11 | `Ratio`, `Share` | `den != 0`; a share has `num <= den` (type invariants). `try_new`, `from_decimal`, `from_percent`, `inverse`, `complement` are exact | proved |
 | C12 | `Ratio::cmp_fraction`, `cmp_amounts` | the order of `a * den` against `num * b`, with no division, rounding or overflow | proved |
 | C13 | `Amount::split_share` | `part == round(self * num / den)` and `part + rest == self`, for every rounding; cannot fail | proved |
@@ -126,7 +127,7 @@ features like the existing ones. `DecimalAmount::from_minor_units` and
 minor exponent, because `CurrencyCode::minor_exponent` has no logic
 counterpart. `from_units` and `units_at`, which they call, state it in full.
 
-Totals: 1682 certificate files for `cala-money` (1904 with `cala-core`), 251
+Totals: 1688 certificate files for `cala-money` (1910 with `cala-core`), 257
 of them added with the calculations. A clean run of the earlier 1426 (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
