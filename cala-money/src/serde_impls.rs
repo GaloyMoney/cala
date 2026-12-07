@@ -238,13 +238,18 @@ pub(crate) struct SignedUnits(pub(crate) bool, pub(crate) u128);
 impl Serialize for SignedUnits {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let SignedUnits(negative, magnitude) = *self;
-        let small = i64::try_from(magnitude).ok().and_then(|units| {
-            if negative {
-                units.checked_neg()
-            } else {
-                Some(units)
-            }
-        });
+        // Through `i128`, so that `i64::MIN`, whose magnitude is one above
+        // `i64::MAX`, is still written as a number.
+        let small = i128::try_from(magnitude)
+            .ok()
+            .and_then(|units| {
+                if negative {
+                    units.checked_neg()
+                } else {
+                    Some(units)
+                }
+            })
+            .and_then(|units| i64::try_from(units).ok());
         match small {
             Some(units) => serializer.serialize_i64(units),
             None if negative => serializer.collect_str(&format_args!("-{magnitude}")),
