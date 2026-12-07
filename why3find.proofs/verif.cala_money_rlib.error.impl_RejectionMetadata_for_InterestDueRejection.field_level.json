@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_field_level_InterestDueRejection": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_level_Overflow": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

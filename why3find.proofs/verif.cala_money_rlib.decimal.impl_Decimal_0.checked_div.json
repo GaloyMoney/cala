@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_div": { "prover": "z3", "time": 0.011 },
+      "vc_div_units": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_sum_snoc_C": { "prover": "cvc5", "time": 0.019 } }
+  }
+}

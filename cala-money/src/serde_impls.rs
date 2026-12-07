@@ -137,8 +137,8 @@ impl<'de> Deserialize<'de> for CurrencyCode {
 }
 
 /// Reads an integer unit count from a string or a JSON integer.
-struct UnitsVisitor {
-    allow_negative: bool,
+pub(crate) struct UnitsVisitor {
+    pub(crate) allow_negative: bool,
 }
 
 const UNITS_EXPECTED: &str = "an integer unit count as a string or integer";

@@ -77,6 +77,50 @@ the contract for all inputs; certificates are in `why3find.proofs/`.
 | A9 | Both `Currency` implementations (`CurrencyCode` and every `StaticCurrency`) meet the trait's contracts | proved |
 | A10 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds (see "Rejection types") | proved |
 
+### Calculations
+
+Added for lana-bank (`handoff-cala-amendment-2.md`). `round(n / d)` below is
+`round_div(n, d, rounding)`: the floor, the ceiling, or the nearest integer
+with halves up, of the exact quotient. Every result is rounded once.
+
+| Id | Function | Contract | Status |
+|---|---|---|---|
+| C1 | `raw::div_up(v, k, d)` | `round(v * 10^k / d)` for `k <= 76`; `None` exactly when it does not fit. For `k > 38` the division is done in two steps | proved |
+| C2 | `raw::div_down(v, d, k)` | `round(v / (d * 10^k))`; never fails for `d != 0`, `k <= 38`, including when `d * 10^k` is above 128 bits | proved |
+| C3 | `raw::mul_down_wide(a, b, j)` | when it returns, `round(a * b / 10^(38 + j))` | proved |
+| C4 | `raw::cmp_products(a, b, c, d)` | the order of `a * b` against `c * d` on the full 256-bit products | proved |
+| C5 | `Decimal::checked_div`, `SignedDecimal::checked_div` | units are `round(self * 10^exponent / other)`. `PrecisionTooFine` exactly for `exponent > 38`, `DivisionByZero` exactly for a zero divisor, `Overflow` exactly when the units do not fit | proved |
+| C6 | `Decimal::mul_round`, `SignedDecimal::mul_round` | units are `round(self * other * 10^exponent)`. `Overflow` exactly when they do not fit. `PrecisionTooFine` only for `exponent > 38` or when more than 38 digits are rounded away (one-directional) | proved |
+| C7 | `Decimal::mul_ratio` | units are `round(self * num * 10^exponent / den)`. `Overflow` when they do not fit, or when `num` or `den` cannot be scaled to the exponent; both conditions are stated | proved |
+| C8 | `Decimal::to_integer` | `round(units / 10^exponent)`; cannot fail | proved |
+| C9 | `RoundingSpec` | `exponent <= 38` (type invariant) | proved |
+| C10 | `DecimalAmount`: `from_units`, `units_at`, `mul_round`, `checked_div`, `mul_ratio` | as C5 to C7 at the exponent and rounding of the spec, keeping the currency. `checked_div` cannot return `PrecisionTooFine` | proved |
+| C11 | `Ratio`, `Share` | `den != 0`; a share has `num <= den` (type invariants). `try_new`, `from_decimal`, `from_percent`, `inverse`, `complement` are exact | proved |
+| C12 | `Ratio::cmp_fraction`, `cmp_amounts` | the order of `a * den` against `num * b`, with no division, rounding or overflow | proved |
+| C13 | `Amount::split_share` | `part == round(self * num / den)` and `part + rest == self`, for every rounding; cannot fail | proved |
+| C14 | `Amount::allocate` | one part per weight; the parts sum to `self`; part `i` is `floor(self * C(i+1) / W) - floor(self * C(i) / W)`, and is `floor(self * w / W)` or one more. `Overflow` exactly when the weights sum above 128 bits, `DivisionByZero` exactly when they sum to zero | proved |
+| C15 | `Rate`: `try_new`, `from_price`, `inverse` | exact. `base_units != 0` (type invariant) | proved |
+| C16 | `Rate::convert` | `round(amount * quote_units / base_units)`; `Overflow` exactly when it does not fit | proved |
+| C17 | `law_rate_round_trip` | converting toward zero and back toward zero never returns more than the start | proved |
+| C18 | `Rate::cmp_cover` | the order of `collateral * quote_units * limit.den` against `limit.num * base_units * debt`. `Overflow` exactly when `collateral * quote_units` or `base_units * debt` is above 128 bits | proved |
+| C19 | `Rate::price` | the price as a decimal, as C5 | proved |
+| C20 | `AnyRate`: `try_new`, `from_price`, `from_ratio`, `inverse`, `convert` | `try_new` is exact (`num * base == den * quote`). `convert` is C10's `mul_ratio`; `CurrencyMismatch` exactly when the amount is not in the base currency | proved |
+| C21 | `AnnualRate::from_percent` | exact; `units <= u64::MAX` and `scale * 366` fits (type invariant) | proved |
+| C22 | `Amount::simple_interest` | `round(principal * (units * days) / (scale * days_in_year))`; `Overflow` exactly when it does not fit | proved |
+| C23 | `Amount::interest_due` | `due + posted` is the rounded interest; `Negative` exactly when the interest is below `posted` | proved |
+| C24 | `law_interest_zero`, `law_interest_grows_with_days` | no days or no rate give no interest; more days never give less | proved |
+| C25 | `DecimalAmount::simple_interest` | as C22 at the exponent and rounding of a spec | proved |
+| C26 | `NonZeroAmount` | `units != 0` (type invariant); `new` is `None` exactly for zero | proved |
+
+Not proved, and without contracts: the literal parser behind `dec!` and
+`sdec!` (trusted, as string content cannot be specified; unit tests compare it
+with `FromStr`), `format.rs` (text, no arithmetic), and the adapters
+`serde_calc.rs`, `schema_calc.rs` and `pg_units.rs`, which are behind cargo
+features like the existing ones. `DecimalAmount::from_minor_units` and
+`minor_units` are proved free of panics; their contracts do not name the
+minor exponent, because `CurrencyCode::minor_exponent` has no logic
+counterpart. `from_units` and `units_at`, which they call, state it in full.
+
 Totals: 1426 certificate files. A clean run (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.

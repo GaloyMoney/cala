@@ -49,6 +49,72 @@ pub struct PrecisionTooFine;
 #[error("money values have different currencies")]
 pub struct CurrencyMismatch;
 
+/// A share is above the whole: its numerator exceeds its denominator.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot, code = "MONEY_SHARE_ABOVE_WHOLE")]
+#[error("a share cannot be more than the whole")]
+pub struct AboveWhole;
+
+/// Why a share was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum ShareRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    DivisionByZero(DivisionByZero),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    AboveWhole(AboveWhole),
+}
+
+/// Why a share given as a percentage was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum PercentShareRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PrecisionTooFine(PrecisionTooFine),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    AboveWhole(AboveWhole),
+}
+
+/// Why an annual interest rate was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum AnnualRateRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PrecisionTooFine(PrecisionTooFine),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
+/// Why the interest still to post was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum InterestDueRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Negative(Negative),
+}
+
+/// Why an allocation was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum AllocateRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    DivisionByZero(DivisionByZero),
+}
+
 /// Why an unsigned subtraction was rejected.
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(creusot)]
@@ -65,6 +131,21 @@ pub enum SubRejection {
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(creusot)]
 pub enum MulRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PrecisionTooFine(PrecisionTooFine),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
+/// Why a division was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum DivRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    DivisionByZero(DivisionByZero),
     #[error("{0}")]
     #[rejection(delegate, from)]
     PrecisionTooFine(PrecisionTooFine),

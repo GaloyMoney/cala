@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_code_PrecisionTooFine": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_field_code_DivRejection": { "prover": "alt-ergo", "time": 0.002 }
+    }
+  }
+}

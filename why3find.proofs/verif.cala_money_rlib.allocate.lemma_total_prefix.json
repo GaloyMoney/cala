@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_total_prefix": { "prover": "cvc5", "time": 0.055 } }
+  }
+}

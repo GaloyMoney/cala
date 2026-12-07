@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_convert": { "prover": "z3", "time": 0.023 },
+      "vc_currency_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_mul_ratio_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_ne_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_new_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_value_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

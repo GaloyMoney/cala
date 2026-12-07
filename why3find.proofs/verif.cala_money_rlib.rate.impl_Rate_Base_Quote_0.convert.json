@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_convert_Base": { "prover": "cvc5", "time": 0.035 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_units_Quote": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_mul_div": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_units_Base": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

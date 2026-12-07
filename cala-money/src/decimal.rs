@@ -8,8 +8,8 @@
 use core::cmp::Ordering;
 
 use crate::{
-    Inexact, MulRejection, Negative, Overflow, PrecisionTooFine, RescaleExactRejection,
-    RescaleRejection, SubRejection, raw, raw::Rounding,
+    DivRejection, DivisionByZero, Inexact, MulRejection, Negative, Overflow, PrecisionTooFine,
+    RescaleExactRejection, RescaleRejection, SubRejection, raw, raw::Rounding,
 };
 
 #[cfg(creusot)]
@@ -146,6 +146,353 @@ fn add_aligned(a: u128, b: u128, exponent: u8) -> Option<Decimal> {
     }
 }
 
+/// The units of `a / b` at `exponent` decimal places, rounded as asked. `None`
+/// when they do not fit. Kept apart from [`Decimal::checked_div`] so each proof
+/// goal stays small.
+#[cfg_attr(creusot, requires(exponent@ <= 38 && b.units_log() != 0))]
+#[cfg_attr(creusot, ensures(match result {
+    Some(q) => q@ == round_div(a.value38() * pow10_spec(exponent@), b.value38(), rounding),
+    None => round_div(a.value38() * pow10_spec(exponent@), b.value38(), rounding) > u128::MAX@,
+}))]
+fn div_units(a: Decimal, b: Decimal, exponent: u8, rounding: Rounding) -> Option<u128> {
+    // Both are at most 38, so the sum fits in a `u8`.
+    let up = match b.exponent.checked_add(exponent) {
+        Some(up) => up,
+        None => {
+            proof_assert!(false);
+            return None;
+        }
+    };
+    proof_assert!({
+        lemma_pow10_pos(38 - a.exponent_log());
+        lemma_pow10_pos(38 - b.exponent_log());
+        lemma_pow10_pos(exponent@);
+        lemma_pow10_add(38 - a.exponent_log(), exponent@);
+        true
+    });
+    if up >= a.exponent {
+        // a * 10^k / b, with k = b.exponent + exponent - a.exponent.
+        let k = up.abs_diff(a.exponent);
+        proof_assert!(k@ == b.exponent_log() + exponent@ - a.exponent_log());
+        proof_assert!({
+            lemma_pow10_add(k@, 38 - b.exponent_log());
+            lemma_pow10_pos(k@);
+            true
+        });
+        proof_assert!(
+            k@ + (38 - b.exponent_log()) == (38 - a.exponent_log()) + exponent@
+        );
+        proof_assert!(
+            pow10_spec(k@) * pow10_spec(38 - b.exponent_log())
+                == pow10_spec(38 - a.exponent_log()) * pow10_spec(exponent@)
+        );
+        proof_assert!(
+            (a.units_log() * pow10_spec(k@)) * pow10_spec(38 - b.exponent_log())
+                == a.units_log() * (pow10_spec(k@) * pow10_spec(38 - b.exponent_log()))
+        );
+        proof_assert!(
+            (a.units_log() * pow10_spec(k@)) * pow10_spec(38 - b.exponent_log())
+                == a.value38() * pow10_spec(exponent@)
+        );
+        proof_assert!(a.units_log() * pow10_spec(k@) >= 0);
+        proof_assert!({
+            lemma_round_div_cancel(
+                a.units_log() * pow10_spec(k@),
+                b.units_log(),
+                pow10_spec(38 - b.exponent_log()),
+                rounding,
+            );
+            true
+        });
+        proof_assert!(
+            round_div(a.value38() * pow10_spec(exponent@), b.value38(), rounding)
+                == round_div(a.units_log() * pow10_spec(k@), b.units_log(), rounding)
+        );
+        raw::div_up(a.units, k, b.units, rounding)
+    } else {
+        // a / (b * 10^k), with k = a.exponent - b.exponent - exponent.
+        let k = a.exponent.abs_diff(up);
+        proof_assert!(k@ == a.exponent_log() - b.exponent_log() - exponent@);
+        proof_assert!({
+            lemma_pow10_add(k@, 38 - a.exponent_log() + exponent@);
+            lemma_pow10_pos(k@);
+            lemma_pow10_pos(38 - a.exponent_log() + exponent@);
+            true
+        });
+        proof_assert!(
+            pow10_spec(38 - a.exponent_log() + exponent@)
+                == pow10_spec(38 - a.exponent_log()) * pow10_spec(exponent@)
+        );
+        proof_assert!(
+            a.units_log() * pow10_spec(38 - a.exponent_log() + exponent@)
+                == a.units_log() * (pow10_spec(38 - a.exponent_log()) * pow10_spec(exponent@))
+        );
+        proof_assert!(
+            a.units_log() * pow10_spec(38 - a.exponent_log() + exponent@)
+                == a.value38() * pow10_spec(exponent@)
+        );
+        proof_assert!(
+            k@ + (38 - a.exponent_log() + exponent@) == 38 - b.exponent_log()
+        );
+        proof_assert!(
+            pow10_spec(k@) * pow10_spec(38 - a.exponent_log() + exponent@)
+                == pow10_spec(38 - b.exponent_log())
+        );
+        proof_assert!(
+            (b.units_log() * pow10_spec(k@)) * pow10_spec(38 - a.exponent_log() + exponent@)
+                == b.units_log()
+                    * (pow10_spec(k@) * pow10_spec(38 - a.exponent_log() + exponent@))
+        );
+        proof_assert!(
+            (b.units_log() * pow10_spec(k@)) * pow10_spec(38 - a.exponent_log() + exponent@)
+                == b.value38()
+        );
+        proof_assert!(b.units_log() * pow10_spec(k@) > 0);
+        proof_assert!({
+            lemma_round_div_cancel(
+                a.units_log(),
+                b.units_log() * pow10_spec(k@),
+                pow10_spec(38 - a.exponent_log() + exponent@),
+                rounding,
+            );
+            true
+        });
+        proof_assert!(
+            round_div(a.value38() * pow10_spec(exponent@), b.value38(), rounding)
+                == round_div(a.units_log(), b.units_log() * pow10_spec(k@), rounding)
+        );
+        raw::div_down(a.units, b.units, k, rounding)
+    }
+}
+
+/// The units of `a * num / den` at `exponent` decimal places, rounded as asked.
+///
+/// The power of ten that moves `a` to `exponent` is folded into `num` when
+/// `exponent` is finer than `a`, and into `den` when it is coarser. `None`
+/// when the rounded units do not fit, or when that scaled `num` or `den` does
+/// not fit.
+#[cfg_attr(creusot, requires(exponent@ <= 38 && den@ != 0))]
+#[cfg_attr(creusot, ensures(match result {
+    Some(q) => q@ == round_div(
+        (a.value38() * num@) * pow10_spec(exponent@), den@ * pow10_spec(38), rounding),
+    None => round_div(
+            (a.value38() * num@) * pow10_spec(exponent@), den@ * pow10_spec(38), rounding)
+            > u128::MAX@
+        || (exponent@ >= a.exponent_log()
+            && num@ * pow10_spec(exponent@ - a.exponent_log()) > u128::MAX@)
+        || (exponent@ < a.exponent_log()
+            && den@ * pow10_spec(a.exponent_log() - exponent@) > u128::MAX@),
+}))]
+fn ratio_units(a: Decimal, num: u128, den: u128, exponent: u8, rounding: Rounding) -> Option<u128> {
+    proof_assert!({
+        lemma_pow10_pos(38);
+        lemma_pow10_pos(38 - a.exponent_log());
+        lemma_pow10_pos(exponent@);
+        pow10_spec(38) >= 1 && pow10_spec(38 - a.exponent_log()) >= 1 && pow10_spec(exponent@) >= 1
+    });
+    if exponent >= a.exponent {
+        // a.units * (num * 10^k) / den, with k = exponent - a.exponent.
+        let k = exponent.abs_diff(a.exponent);
+        proof_assert!(k@ == exponent@ - a.exponent_log());
+        proof_assert!({
+            lemma_pow10_add(k@, 38);
+            lemma_pow10_add(38 - a.exponent_log(), exponent@);
+            pow10_spec(k@) * pow10_spec(38)
+                == pow10_spec(38 - a.exponent_log()) * pow10_spec(exponent@)
+        });
+        let scaled = match raw::widen(num, k) {
+            Some(scaled) => scaled,
+            None => return None,
+        };
+        proof_assert!({
+            lemma_ratio_scale_up(
+                a.units_log(),
+                num@,
+                pow10_spec(k@),
+                pow10_spec(38),
+                pow10_spec(38 - a.exponent_log()),
+                pow10_spec(exponent@),
+            );
+            (a.units_log() * scaled@) * pow10_spec(38)
+                == (a.value38() * num@) * pow10_spec(exponent@)
+        });
+        proof_assert!(a.units_log() * scaled@ >= 0);
+        proof_assert!({
+            lemma_round_div_cancel(a.units_log() * scaled@, den@, pow10_spec(38), rounding);
+            round_div(
+                (a.units_log() * scaled@) * pow10_spec(38),
+                den@ * pow10_spec(38),
+                rounding,
+            ) == round_div(a.units_log() * scaled@, den@, rounding)
+        });
+        raw::mul_div(a.units, scaled, den, rounding)
+    } else {
+        // a.units * num / (den * 10^k), with k = a.exponent - exponent.
+        let k = a.exponent.abs_diff(exponent);
+        proof_assert!(k@ == a.exponent_log() - exponent@ && 1 <= k@ && k@ <= 38);
+        proof_assert!({
+            lemma_pow10_add(38 - a.exponent_log(), exponent@);
+            lemma_pow10_add(k@, 38 - k@);
+            lemma_pow10_pos(38 - k@);
+            lemma_pow10_pos(k@);
+            pow10_spec(38 - a.exponent_log()) * pow10_spec(exponent@) == pow10_spec(38 - k@)
+                && pow10_spec(k@) * pow10_spec(38 - k@) == pow10_spec(38)
+                && pow10_spec(38 - k@) >= 1
+                && pow10_spec(k@) >= 1
+        });
+        let scaled = match raw::widen(den, k) {
+            Some(scaled) => scaled,
+            None => return None,
+        };
+        proof_assert!({
+            lemma_ratio_scale_down(
+                a.units_log(),
+                num@,
+                den@,
+                pow10_spec(k@),
+                pow10_spec(38 - k@),
+                pow10_spec(38 - a.exponent_log()),
+                pow10_spec(exponent@),
+                pow10_spec(38),
+            );
+            (a.units_log() * num@) * pow10_spec(38 - k@)
+                == (a.value38() * num@) * pow10_spec(exponent@)
+                && scaled@ * pow10_spec(38 - k@) == den@ * pow10_spec(38)
+        });
+        proof_assert!(a.units_log() * num@ >= 0 && scaled@ > 0);
+        proof_assert!({
+            lemma_round_div_cancel(a.units_log() * num@, scaled@, pow10_spec(38 - k@), rounding);
+            round_div(
+                (a.units_log() * num@) * pow10_spec(38 - k@),
+                scaled@ * pow10_spec(38 - k@),
+                rounding,
+            ) == round_div(a.units_log() * num@, scaled@, rounding)
+        });
+        raw::mul_div(a.units, num, scaled, rounding)
+    }
+}
+
+/// The units of `a * b / 10^(ae + be)` at `exponent` decimal places, rounded as
+/// asked. `Overflow` exactly when they do not fit. `PrecisionTooFine` only when
+/// `ae + be - exponent > 38`: more than 38 digits would be rounded away and
+/// the product is too large for that to be done in one step.
+#[cfg_attr(creusot, requires(ae@ <= 38 && be@ <= 38 && exponent@ <= 38))]
+#[cfg_attr(creusot, ensures(match result {
+    Ok(q) => q@ == round_div(
+        (a@ * b@) * pow10_spec(76 - ae@ - be@), pow10_spec(76 - exponent@), rounding),
+    Err(MulRejection::Overflow(_)) => round_div(
+        (a@ * b@) * pow10_spec(76 - ae@ - be@), pow10_spec(76 - exponent@), rounding)
+        > u128::MAX@,
+    Err(MulRejection::PrecisionTooFine(_)) => ae@ + be@ - exponent@ > 38,
+}))]
+fn mul_units(
+    a: u128,
+    ae: u8,
+    b: u128,
+    be: u8,
+    exponent: u8,
+    rounding: Rounding,
+) -> Result<u128, MulRejection> {
+    // Both are at most 38, so the sum fits in a `u8`.
+    let sum = match ae.checked_add(be) {
+        Some(sum) => sum,
+        None => {
+            proof_assert!(false);
+            return Err(MulRejection::PrecisionTooFine(PrecisionTooFine));
+        }
+    };
+    proof_assert!({
+        lemma_pow10_pos(76 - sum@);
+        lemma_pow10_pos(76 - exponent@);
+        true
+    });
+    if exponent >= sum {
+        // Exact: a * b * 10^k, with k = exponent - sum.
+        let k = exponent.abs_diff(sum);
+        proof_assert!(k@ == exponent@ - sum@ && k@ + (76 - exponent@) == 76 - sum@);
+        proof_assert!({
+            lemma_pow10_add(k@, 76 - exponent@);
+            lemma_pow10_pos(k@);
+            true
+        });
+        proof_assert!(pow10_spec(76 - sum@) == pow10_spec(k@) * pow10_spec(76 - exponent@));
+        proof_assert!(
+            (a@ * b@) * (pow10_spec(k@) * pow10_spec(76 - exponent@))
+                == ((a@ * b@) * pow10_spec(k@)) * pow10_spec(76 - exponent@)
+        );
+        proof_assert!(
+            (a@ * b@) * pow10_spec(76 - sum@)
+                == ((a@ * b@) * pow10_spec(k@)) * pow10_spec(76 - exponent@)
+        );
+        proof_assert!((a@ * b@) * pow10_spec(k@) >= 0);
+        proof_assert!({
+            lemma_round_div_exact(
+                (a@ * b@) * pow10_spec(k@),
+                pow10_spec(76 - exponent@),
+                rounding,
+            );
+            round_div(
+                ((a@ * b@) * pow10_spec(k@)) * pow10_spec(76 - exponent@),
+                pow10_spec(76 - exponent@),
+                rounding,
+            ) == (a@ * b@) * pow10_spec(k@)
+        });
+        proof_assert!(
+            round_div(
+                (a@ * b@) * pow10_spec(76 - sum@), pow10_spec(76 - exponent@), rounding)
+                == (a@ * b@) * pow10_spec(k@)
+        );
+        let (high, low) = raw::mul_wide(a, b);
+        if high != 0 {
+            proof_assert!(a@ * b@ > u128::MAX@);
+            proof_assert!({
+                lemma_mul_grows(a@ * b@, pow10_spec(k@));
+                true
+            });
+            proof_assert!((a@ * b@) * pow10_spec(k@) >= a@ * b@);
+            return Err(MulRejection::Overflow(Overflow));
+        }
+        match raw::widen(low, k) {
+            Some(units) => Ok(units),
+            None => Err(MulRejection::Overflow(Overflow)),
+        }
+    } else {
+        // a * b / 10^k, with k = sum - exponent.
+        let k = sum.abs_diff(exponent);
+        proof_assert!(k@ == sum@ - exponent@ && 1 <= k@ && k@ <= 76);
+        proof_assert!({
+            lemma_pow10_add(k@, 76 - sum@);
+            lemma_pow10_pos(k@);
+            lemma_round_div_cancel(a@ * b@, pow10_spec(k@), pow10_spec(76 - sum@), rounding);
+            true
+        });
+        proof_assert!(pow10_spec(76 - exponent@) == pow10_spec(k@) * pow10_spec(76 - sum@));
+        proof_assert!(
+            round_div(
+                (a@ * b@) * pow10_spec(76 - sum@), pow10_spec(76 - exponent@), rounding)
+                == round_div(a@ * b@, pow10_spec(k@), rounding)
+        );
+        match raw::pow10(k) {
+            Some(divisor) => match raw::mul_div(a, b, divisor, rounding) {
+                Some(units) => Ok(units),
+                None => Err(MulRejection::Overflow(Overflow)),
+            },
+            None => {
+                // `k > 38`: divide by 10^38 and then by the rest.
+                let j = k.abs_diff(raw::MAX_DIGITS);
+                proof_assert!({
+                    lemma_pow10_add(38, j@);
+                    true
+                });
+                match raw::mul_down_wide(a, b, j, rounding) {
+                    Some(units) => Ok(units),
+                    None => Err(MulRejection::PrecisionTooFine(PrecisionTooFine)),
+                }
+            }
+        }
+    }
+}
+
 impl Decimal {
     /// Zero, at exponent 0. Opaque to proofs (Creusot cannot expose a constant
     /// built from private fields); proofs use [`Decimal::zero`].
@@ -173,6 +520,36 @@ impl Decimal {
     #[cfg_attr(creusot, ensures(result.units_log() == units@ && result.exponent_log() == exponent@))]
     pub(crate) fn from_raw(units: u128, exponent: u8) -> Self {
         Self { units, exponent }
+    }
+
+    /// The value of a decimal literal, for [`dec!`](crate::dec). `None` when
+    /// `text` is not a non-negative decimal of at most 38 decimal places that
+    /// fits.
+    #[doc(hidden)]
+    pub const fn parse_literal(text: &str) -> Option<Self> {
+        match crate::literal::parse_literal(text) {
+            Some((negative, units, exponent)) => {
+                if exponent > raw::MAX_DIGITS || (negative && units != 0) {
+                    None
+                } else {
+                    Some(Self { units, exponent })
+                }
+            }
+            None => None,
+        }
+    }
+
+    /// The parsed literal, or zero. [`dec!`](crate::dec) asserts at build time
+    /// that there is one.
+    #[doc(hidden)]
+    pub const fn literal_or_zero(parsed: Option<Self>) -> Self {
+        match parsed {
+            Some(value) => value,
+            None => Self {
+                units: 0,
+                exponent: 0,
+            },
+        }
     }
 
     /// Zero, at exponent 0.
@@ -407,6 +784,158 @@ impl Decimal {
             units: low,
             exponent,
         })
+    }
+
+    /// `self * other` at `exponent` decimal places, rounded with `rounding`:
+    /// the units are `self * other * 10^exponent`, rounded once.
+    ///
+    /// `Overflow` exactly when the rounded units do not fit. `PrecisionTooFine`
+    /// when `exponent > 38`, and otherwise only when more than 38 digits would
+    /// be rounded away and the product is too large for one step.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && r.units_log() == round_div(
+                self.value38() * other.value38(), pow10_spec(76 - exponent@), rounding),
+        Err(MulRejection::Overflow(_)) => exponent@ <= 38 && round_div(
+            self.value38() * other.value38(), pow10_spec(76 - exponent@), rounding)
+            > u128::MAX@,
+        Err(MulRejection::PrecisionTooFine(_)) => exponent@ > 38
+            || self.exponent_log() + other.exponent_log() - exponent@ > 38,
+    }))]
+    pub fn mul_round(
+        self,
+        other: Self,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, MulRejection> {
+        if exponent > raw::MAX_DIGITS {
+            return Err(MulRejection::PrecisionTooFine(PrecisionTooFine));
+        }
+        let (a, ae) = raw::strip_zeros(self.units, self.exponent);
+        let (b, be) = raw::strip_zeros(other.units, other.exponent);
+        proof_assert!({
+            lemma_rescale_value(self.units_log(), self.exponent_log(), a@, ae@);
+            lemma_rescale_value(other.units_log(), other.exponent_log(), b@, be@);
+            lemma_pow10_add(38 - ae@, 38 - be@);
+            true
+        });
+        proof_assert!(self.value38() == a@ * pow10_spec(38 - ae@));
+        proof_assert!(other.value38() == b@ * pow10_spec(38 - be@));
+        proof_assert!(pow10_spec(76 - ae@ - be@) == pow10_spec(38 - ae@) * pow10_spec(38 - be@));
+        proof_assert!(
+            (a@ * pow10_spec(38 - ae@)) * (b@ * pow10_spec(38 - be@))
+                == (a@ * b@) * (pow10_spec(38 - ae@) * pow10_spec(38 - be@))
+        );
+        proof_assert!(
+            self.value38() * other.value38() == (a@ * b@) * pow10_spec(76 - ae@ - be@)
+        );
+        match mul_units(a, ae, b, be, exponent, rounding) {
+            Ok(units) => Ok(Self { units, exponent }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self / other` at `exponent` decimal places, rounded with `rounding`:
+    /// the units are `self * 10^exponent / other`, rounded once.
+    ///
+    /// `PrecisionTooFine` exactly when `exponent > 38`, `DivisionByZero`
+    /// exactly when `other` is zero, `Overflow` exactly when the rounded units
+    /// do not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && other.value38() != 0
+            && r.units_log() == round_div(
+                self.value38() * pow10_spec(exponent@), other.value38(), rounding),
+        Err(DivRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(DivRejection::DivisionByZero(_)) => exponent@ <= 38 && other.value38() == 0,
+        Err(DivRejection::Overflow(_)) => exponent@ <= 38
+            && other.value38() != 0
+            && round_div(self.value38() * pow10_spec(exponent@), other.value38(), rounding)
+                > u128::MAX@,
+    }))]
+    pub fn checked_div(
+        self,
+        other: Self,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, DivRejection> {
+        if exponent > raw::MAX_DIGITS {
+            return Err(DivRejection::PrecisionTooFine(PrecisionTooFine));
+        }
+        proof_assert!({
+            lemma_pow10_pos(38 - other.exponent_log());
+            true
+        });
+        if other.units == 0 {
+            return Err(DivRejection::DivisionByZero(DivisionByZero));
+        }
+        match div_units(self, other, exponent, rounding) {
+            Some(units) => Ok(Self { units, exponent }),
+            None => Err(DivRejection::Overflow(Overflow)),
+        }
+    }
+
+    /// `self * ratio` at `exponent` decimal places, rounded with `rounding`:
+    /// the units are `self * num * 10^exponent / den`, rounded once.
+    ///
+    /// `PrecisionTooFine` exactly when `exponent > 38`. `Overflow` when the
+    /// rounded units do not fit, and also when the ratio cannot be scaled to
+    /// the exponent: `num * 10^(exponent - self.exponent)` for a finer
+    /// exponent, `den * 10^(self.exponent - exponent)` for a coarser one.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && r.units_log() == round_div(
+                (self.value38() * ratio.num_log()) * pow10_spec(exponent@),
+                ratio.den_log() * pow10_spec(38), rounding),
+        Err(MulRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(MulRejection::Overflow(_)) => exponent@ <= 38 && (
+            round_div(
+                (self.value38() * ratio.num_log()) * pow10_spec(exponent@),
+                ratio.den_log() * pow10_spec(38), rounding) > u128::MAX@
+            || (exponent@ >= self.exponent_log()
+                && ratio.num_log() * pow10_spec(exponent@ - self.exponent_log()) > u128::MAX@)
+            || (exponent@ < self.exponent_log()
+                && ratio.den_log() * pow10_spec(self.exponent_log() - exponent@) > u128::MAX@)),
+    }))]
+    pub fn mul_ratio(
+        self,
+        ratio: crate::Ratio,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, MulRejection> {
+        if exponent > raw::MAX_DIGITS {
+            return Err(MulRejection::PrecisionTooFine(PrecisionTooFine));
+        }
+        match ratio_units(self, ratio.num(), ratio.den(), exponent, rounding) {
+            Some(units) => Ok(Self { units, exponent }),
+            None => Err(MulRejection::Overflow(Overflow)),
+        }
+    }
+
+    /// The value rounded to a whole number with `rounding`. `Overflow` cannot
+    /// happen: the result is at most the units.
+    #[cfg_attr(creusot, ensures(
+        result@ == round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding)
+    ))]
+    pub fn to_integer(self, rounding: Rounding) -> u128 {
+        proof_assert!({
+            lemma_pow10_pos(self.exponent_log());
+            lemma_round_div_upper(
+                self.units_log(),
+                pow10_spec(self.exponent_log()),
+                self.units_log(),
+                rounding,
+            );
+            true
+        });
+        proof_assert!(self.units_log() == self.units_log() * 1);
+        match raw::div_down(self.units, 1, self.exponent, rounding) {
+            Some(whole) => whole,
+            None => {
+                proof_assert!(false);
+                0
+            }
+        }
     }
 
     /// The same value with trailing zeros removed: `exponent == 0` or the units
@@ -713,6 +1242,41 @@ impl SignedDecimal {
         Self::from_parts(negative, Decimal::from_raw(units, exponent))
     }
 
+    /// The value of a decimal literal, for [`sdec!`](crate::sdec). `None` when
+    /// `text` is not a decimal of at most 38 decimal places that fits.
+    #[doc(hidden)]
+    pub const fn parse_literal(text: &str) -> Option<Self> {
+        match crate::literal::parse_literal(text) {
+            Some((negative, units, exponent)) => {
+                if exponent > raw::MAX_DIGITS {
+                    None
+                } else {
+                    Some(Self {
+                        negative: negative && units != 0,
+                        magnitude: Decimal { units, exponent },
+                    })
+                }
+            }
+            None => None,
+        }
+    }
+
+    /// The parsed literal, or zero. [`sdec!`](crate::sdec) asserts at build
+    /// time that there is one.
+    #[doc(hidden)]
+    pub const fn literal_or_zero(parsed: Option<Self>) -> Self {
+        match parsed {
+            Some(value) => value,
+            None => Self {
+                negative: false,
+                magnitude: Decimal {
+                    units: 0,
+                    exponent: 0,
+                },
+            },
+        }
+    }
+
     /// Zero, at exponent 0.
     #[cfg_attr(creusot, ensures(result.value38() == 0 && result.exponent_log() == 0))]
     pub fn zero() -> Self {
@@ -847,6 +1411,71 @@ impl SignedDecimal {
     }))]
     pub fn checked_mul(self, other: Self) -> Result<Self, MulRejection> {
         match self.magnitude.checked_mul(other.magnitude) {
+            Ok(magnitude) => Ok(Self::from_parts(self.negative != other.negative, magnitude)),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// As [`Decimal::mul_round`] on the magnitudes: rounding is toward or away
+    /// from zero, whatever the sign. The result is negative exactly when the
+    /// signs differ and the rounded magnitude is not zero.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && r.magnitude_log().units_log() == round_div(
+                self.magnitude_log().value38() * other.magnitude_log().value38(),
+                pow10_spec(76 - exponent@), rounding)
+            && r.negative_log() == (self.negative_log() != other.negative_log()
+                && r.magnitude_log().units_log() != 0),
+        Err(MulRejection::Overflow(_)) => exponent@ <= 38 && round_div(
+            self.magnitude_log().value38() * other.magnitude_log().value38(),
+            pow10_spec(76 - exponent@), rounding) > u128::MAX@,
+        Err(MulRejection::PrecisionTooFine(_)) => exponent@ > 38
+            || self.exponent_log() + other.exponent_log() - exponent@ > 38,
+    }))]
+    pub fn mul_round(
+        self,
+        other: Self,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, MulRejection> {
+        match self
+            .magnitude
+            .mul_round(other.magnitude, exponent, rounding)
+        {
+            Ok(magnitude) => Ok(Self::from_parts(self.negative != other.negative, magnitude)),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// As [`Decimal::checked_div`] on the magnitudes: rounding is toward or
+    /// away from zero, whatever the sign. The result is negative exactly when
+    /// the signs differ and the rounded magnitude is not zero.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.exponent_log() == exponent@
+            && other.value38() != 0
+            && r.magnitude_log().units_log() == round_div(
+                self.magnitude_log().value38() * pow10_spec(exponent@),
+                other.magnitude_log().value38(), rounding)
+            && r.negative_log() == (self.negative_log() != other.negative_log()
+                && r.magnitude_log().units_log() != 0),
+        Err(DivRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(DivRejection::DivisionByZero(_)) => exponent@ <= 38 && other.value38() == 0,
+        Err(DivRejection::Overflow(_)) => exponent@ <= 38
+            && other.value38() != 0
+            && round_div(
+                self.magnitude_log().value38() * pow10_spec(exponent@),
+                other.magnitude_log().value38(), rounding) > u128::MAX@,
+    }))]
+    pub fn checked_div(
+        self,
+        other: Self,
+        exponent: u8,
+        rounding: Rounding,
+    ) -> Result<Self, DivRejection> {
+        match self
+            .magnitude
+            .checked_div(other.magnitude, exponent, rounding)
+        {
             Ok(magnitude) => Ok(Self::from_parts(self.negative != other.negative, magnitude)),
             Err(e) => Err(e),
         }
@@ -1249,6 +1878,174 @@ mod tests {
             parts(s(u128::MAX, 0).checked_mul(s(1, 0)).unwrap()),
             (u128::MAX, 0)
         );
+    }
+
+    #[test]
+    fn mul_round_rounds_once() {
+        use Rounding::*;
+        // 1.25 * 0.5 = 0.625, to two places.
+        let (a, b) = (s(125, 2), s(5, 1));
+        assert_eq!(parts(a.mul_round(b, 2, TowardZero).unwrap()), (62, 2));
+        assert_eq!(parts(a.mul_round(b, 2, AwayFromZero).unwrap()), (63, 2));
+        assert_eq!(parts(a.mul_round(b, 2, HalfAwayFromZero).unwrap()), (63, 2));
+        // To a finer exponent the product is exact.
+        assert_eq!(parts(a.mul_round(b, 5, TowardZero).unwrap()), (62500, 5));
+        assert_eq!(parts(a.mul_round(b, 3, AwayFromZero).unwrap()), (625, 3));
+        // Trailing zeros do not count as digits to round away.
+        assert_eq!(
+            parts(
+                s(2 * 10u128.pow(28), 28)
+                    .mul_round(s(3 * 10u128.pow(28), 28), 0, TowardZero)
+                    .unwrap()
+            ),
+            (6, 0)
+        );
+        // 28 places times 28 places to 2: 54 digits are rounded away.
+        let third = s(3_333_333_333_333_333_333_333_333_333, 28);
+        assert_eq!(
+            parts(third.mul_round(third, 2, TowardZero).unwrap()),
+            (11, 2)
+        );
+        assert_eq!(
+            parts(third.mul_round(third, 2, AwayFromZero).unwrap()),
+            (12, 2)
+        );
+        assert_eq!(
+            parts(third.mul_round(third, 1, HalfAwayFromZero).unwrap()),
+            (1, 1)
+        );
+        assert!(matches!(
+            a.mul_round(b, 39, TowardZero),
+            Err(MulRejection::PrecisionTooFine(_))
+        ));
+        assert!(matches!(
+            s(u128::MAX, 0).mul_round(s(2, 0), 0, TowardZero),
+            Err(MulRejection::Overflow(_))
+        ));
+        assert!(matches!(
+            s(u128::MAX, 1).mul_round(s(1, 0), 2, TowardZero),
+            Err(MulRejection::Overflow(_))
+        ));
+        // u128::MAX * 0.5 fits once rounded.
+        assert_eq!(
+            parts(s(u128::MAX, 0).mul_round(s(5, 1), 0, TowardZero).unwrap()),
+            (u128::MAX / 2, 0)
+        );
+    }
+
+    #[test]
+    fn div_rounds_once() {
+        use Rounding::*;
+        // 1 / 3 to four places.
+        let (one, three) = (s(1, 0), s(3, 0));
+        assert_eq!(
+            parts(one.checked_div(three, 4, TowardZero).unwrap()),
+            (3333, 4)
+        );
+        assert_eq!(
+            parts(one.checked_div(three, 4, AwayFromZero).unwrap()),
+            (3334, 4)
+        );
+        assert_eq!(
+            parts(one.checked_div(three, 4, HalfAwayFromZero).unwrap()),
+            (3333, 4)
+        );
+        // 2 / 3 rounds up at the half.
+        assert_eq!(
+            parts(s(2, 0).checked_div(three, 4, HalfAwayFromZero).unwrap()),
+            (6667, 4)
+        );
+        // The exponents of the operands do not change the value: 1.50 / 0.5 = 3.
+        assert_eq!(
+            parts(s(150, 2).checked_div(s(5, 1), 0, TowardZero).unwrap()),
+            (3, 0)
+        );
+        assert_eq!(
+            parts(s(150, 2).checked_div(s(5, 1), 3, TowardZero).unwrap()),
+            (3000, 3)
+        );
+        // A dividend finer than the result: 0.0049 / 1 to two places.
+        assert_eq!(
+            parts(s(49, 4).checked_div(one, 2, TowardZero).unwrap()),
+            (0, 2)
+        );
+        assert_eq!(
+            parts(s(49, 4).checked_div(one, 2, AwayFromZero).unwrap()),
+            (1, 2)
+        );
+        assert_eq!(
+            parts(s(49, 4).checked_div(one, 2, HalfAwayFromZero).unwrap()),
+            (0, 2)
+        );
+        assert_eq!(
+            parts(s(50, 4).checked_div(one, 2, HalfAwayFromZero).unwrap()),
+            (1, 2)
+        );
+        // 1 / (1/3 at 28 places) at 28 places: a scale-up by 10^56.
+        let third = s(3_333_333_333_333_333_333_333_333_333, 28);
+        assert_eq!(
+            parts(one.checked_div(third, 28, TowardZero).unwrap()),
+            (30_000_000_000_000_000_000_000_000_003, 28)
+        );
+        assert_eq!(
+            parts(s(0, 5).checked_div(three, 2, AwayFromZero).unwrap()),
+            (0, 2)
+        );
+        assert!(matches!(
+            one.checked_div(s(0, 3), 2, TowardZero),
+            Err(DivRejection::DivisionByZero(_))
+        ));
+        assert!(matches!(
+            one.checked_div(three, 39, TowardZero),
+            Err(DivRejection::PrecisionTooFine(_))
+        ));
+        assert!(matches!(
+            s(u128::MAX, 0).checked_div(s(1, 1), 0, TowardZero),
+            Err(DivRejection::Overflow(_))
+        ));
+    }
+
+    #[test]
+    fn to_integer_rounds() {
+        use Rounding::*;
+        assert_eq!(s(25, 1).to_integer(TowardZero), 2);
+        assert_eq!(s(25, 1).to_integer(AwayFromZero), 3);
+        assert_eq!(s(25, 1).to_integer(HalfAwayFromZero), 3);
+        assert_eq!(s(24, 1).to_integer(HalfAwayFromZero), 2);
+        assert_eq!(s(7, 0).to_integer(AwayFromZero), 7);
+        assert_eq!(s(u128::MAX, 0).to_integer(HalfAwayFromZero), u128::MAX);
+        assert_eq!(s(1, 38).to_integer(AwayFromZero), 1);
+        assert_eq!(s(u128::MAX, 38).to_integer(TowardZero), 3);
+    }
+
+    #[test]
+    fn signed_div_and_mul_round() {
+        use Rounding::*;
+        assert_eq!(
+            signed_parts(ss(-1, 0).checked_div(ss(3, 0), 2, AwayFromZero).unwrap()),
+            (true, 34, 2)
+        );
+        assert_eq!(
+            signed_parts(ss(-1, 0).checked_div(ss(-3, 0), 2, TowardZero).unwrap()),
+            (false, 33, 2)
+        );
+        // A result rounded to zero is not negative.
+        assert_eq!(
+            signed_parts(ss(-1, 3).checked_div(ss(3, 0), 2, TowardZero).unwrap()),
+            (false, 0, 2)
+        );
+        assert_eq!(
+            signed_parts(ss(-125, 2).mul_round(ss(5, 1), 2, TowardZero).unwrap()),
+            (true, 62, 2)
+        );
+        assert_eq!(
+            signed_parts(ss(-1, 2).mul_round(ss(1, 2), 2, TowardZero).unwrap()),
+            (false, 0, 2)
+        );
+        assert!(matches!(
+            ss(-1, 0).checked_div(ss(0, 0), 2, TowardZero),
+            Err(DivRejection::DivisionByZero(_))
+        ));
     }
 
     #[test]
