@@ -1,3 +1,12 @@
+# [cala release v0.37.1](https://github.com/GaloyMoney/cala/releases/tag/0.37.1)
+
+
+
+### Miscellaneous Tasks
+
+- Drop sqlx tls-rustls-ring and bump es-entity, job, obix (#955)
+- Bump cel from 0.14.5 to 0.16.0 in the all-dependencies group (#942)
+
 # [cala release v0.37.0](https://github.com/GaloyMoney/cala/releases/tag/0.37.0)
 
 
