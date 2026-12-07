@@ -36,11 +36,16 @@ Trusted items, all without contracts:
 | `Decimal::ZERO`, `SignedDecimal::ZERO`, `Amount::ZERO`, `Amount::EXPONENT`, `SignedAmount::ZERO`, the compile-time bounds check `Precision::VALID` | Creusot cannot expose a constant built from private fields. Each has a contract-carrying function that proofs use instead (`zero()`, `exponent()`). |
 | `CurrencyCode`: `as_str`, `code`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals, which have no Creusot specification. Tests cover them instead: every code in `CurrencyCode::ALL` round-trips through its text, and empty, lower-case, padded, too-long and unknown codes are rejected. `minor_exponent` is not trusted. Equality of `CurrencyCode` is not trusted either. Its deep model is the `u8` discriminant of the enum generated from `currency_table.rs`, and `eq` compares discriminants, proved against that model. Creusot's derived `PartialEq` was tried first: it matches every pair of the 203 variants and did not verify in an hour. Distinct variants have distinct discriminants, so "deep models differ" still means "currencies differ" in every contract that mentions a currency. |
 | `Display` and `FromStr` for `Decimal` / `SignedDecimal`, and the formatting helper | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it has no contract, but Creusot checks it for panics and overflow. |
+| `literal::parse_literal`, the `const fn` parser behind `dec!` and `sdec!` | String content has no specification. It is a `const fn` written with slice patterns and was not put through Creusot, so unlike `text::parse_decimal` it is not checked for panics; it has no arithmetic operator and no indexing. A unit test compares it with `text::parse_decimal` on valid and invalid inputs. Its callers check the exponent themselves, so the `Decimal` invariant does not rest on it. |
+| `format.rs`: `FormatMoney` and its helpers | Text only; no arithmetic. |
 
 Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
-`cargo creusot` does not enable): `serde_impls.rs` (`serde`), `schema.rs`
-(`json-schema`) and `pg.rs` (`sqlx`). They are covered by unit tests and, for
-`pg.rs`, by database integration tests in `cala-ledger/tests/money_numeric.rs`.
+`cargo creusot` does not enable): `serde_impls.rs` and `serde_calc.rs`
+(`serde`), `schema.rs` and `schema_calc.rs` (`json-schema`), `pg.rs` and
+`pg_units.rs` (`sqlx`). They are covered by unit tests and, for `pg.rs`, by
+database integration tests in `cala-ledger/tests/money_numeric.rs`.
+`pg_units.rs` (`BIGINT` for unit amounts) has no database test yet: cala
+itself stores no unit amount in a column.
 
 In a normal build, `CurrencyCode` uses the standard `PartialEq`, `Ord` and
 `Hash` derives, and the currency markers derive `Clone`, `Copy` and `Debug`.
@@ -121,7 +126,8 @@ features like the existing ones. `DecimalAmount::from_minor_units` and
 minor exponent, because `CurrencyCode::minor_exponent` has no logic
 counterpart. `from_units` and `units_at`, which they call, state it in full.
 
-Totals: 1426 certificate files. A clean run (certificates, `verif/`,
+Totals: 1682 certificate files for `cala-money` (1904 with `cala-core`), 251
+of them added with the calculations. A clean run of the earlier 1426 (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
 
@@ -148,6 +154,20 @@ are possible, and the contract states when each happens.
 | `RatioRejection` (DivisionByZero, Overflow) | `mul_ratio` |
 | `AmountRejection` (CurrencyMismatch, Overflow) | `DecimalAmount::checked_add`; `SignedDecimalAmount::checked_add`, `checked_sub` |
 | `AmountSubRejection` (CurrencyMismatch, Negative, Overflow) | `DecimalAmount::checked_sub` |
+| `DivRejection` (DivisionByZero, PrecisionTooFine, Overflow) | `Decimal::checked_div`, `SignedDecimal::checked_div` |
+| `MulRejection` (also) | `mul_round`, `Decimal::mul_ratio`, `DecimalAmount::mul_round` |
+| `RatioRejection` (also) | `DecimalAmount::checked_div`, `AnyRate::try_new` |
+| `Overflow` (also) | `Rate::convert`, `Rate::from_price`, `Rate::cmp_cover`, `simple_interest`, `DecimalAmount::mul_ratio` |
+| `DivisionByZero` | `Ratio::try_new`, `Ratio::inverse`, `Rate::try_new`, `Rate::inverse`, `AnyRate::inverse` |
+| `PrecisionTooFine` (also) | `Ratio::from_percent`, `RoundingSpec::try_new`, `DecimalAmount::from_units` |
+| `ShareRejection` (DivisionByZero, AboveWhole) | `Share::try_new` |
+| `PercentShareRejection` (PrecisionTooFine, AboveWhole) | `Share::from_percent` |
+| `AllocateRejection` (Overflow, DivisionByZero) | `Amount::allocate` |
+| `AnnualRateRejection` (PrecisionTooFine, Overflow) | `AnnualRate::from_percent` |
+| `InterestDueRejection` (Overflow, Negative) | `Amount::interest_due` |
+| `AmountRejection` (also) | `AnyRate::convert` |
+| `RescaleRejection` (also) | `Rate::price` |
+| `RescaleExactRejection` (also) | `DecimalAmount::units_at`, `minor_units` |
 
 Where a function calls one with a wider rejection type and a case cannot
 happen there (`SignedDecimal::checked_add` subtracts the smaller magnitude
@@ -224,6 +244,28 @@ mutations of the new return types (X8, X10 and X11 together, X7 alone):
 | X8 | `SignedDecimal::checked_add` compares the first operand's sign with itself | `SignedDecimal::checked_add` |
 | X10 | `Decimal::checked_sub` returns `Overflow` where it should return `Negative` | `Decimal::checked_sub` |
 | X11 | `DecimalAmount::to_exact` reports an inexact value as `Overflow` | `DecimalAmount::to_exact` |
+
+The calculations were checked the same way, with the fifteen mutations below
+applied together. They touch fifteen distinct functions, and exactly those
+fifteen proofs failed:
+
+| | Mutation | Failed |
+|---|---|---|
+| X12 | `div_down`: the half test is `value > half` | `raw::div_down` |
+| X13 | `div_up`: the second step always rounds toward zero | `raw::div_up` |
+| X14 | `mul_down_wide`: rounding up ignores the low remainder | `raw::mul_down_wide` |
+| X15 | `cmp_products`: the low halves are compared the wrong way round | `raw::cmp_products` |
+| X16 | `checked_div`: dividend and divisor swapped in the scale-up case | `decimal::div_units` |
+| X17 | `mul_round`: multiplies `a * a` | `decimal::mul_units` |
+| X18 | `split_share`: always rounds the part toward zero | `Amount::split_share` |
+| X19 | `Share::try_new`: rejects the whole (`num >= den`) | `Share::try_new` |
+| X20 | `allocate`: a part is the running share, not its increase | `Amount::allocate` |
+| X21 | `Rate::convert`: the two unit counts swapped | `Rate::convert` |
+| X22 | `Rate::cmp_cover`: the debt is scaled by `quote_units` | `Rate::cmp_cover` |
+| X23 | `AnyRate::convert`: checks the amount against the quote currency | `AnyRate::convert` |
+| X24 | `DayCount::Actual360` has 365 days | `DayCount::days_in_year` |
+| X25 | `interest_due`: ignores what was posted | `Amount::interest_due` |
+| X26 | `NonZeroAmount::new`: rejects one instead of zero | `NonZeroAmount::new` |
 
 In the X9 run one generated `WidenInto` impl also timed out; the machine's load
 average was above 100 at the time, and an `ensures(false)` on a callee can only
