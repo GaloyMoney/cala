@@ -163,6 +163,9 @@ impl DayCount {
         && result.1@ == rate.scale_log() * year_days(day_count)
         && result.1@ >= 1
 ))]
+// The `match` is written out: its `None` arm carries the `proof_assert`, which
+// a normal build erases.
+#[allow(clippy::manual_unwrap_or_default)]
 fn interest_ratio(rate: AnnualRate, days: u32, day_count: DayCount) -> (u128, u128) {
     proof_assert!({
         lemma_mul_mono(rate.units_log(), 18446744073709551615, days@);

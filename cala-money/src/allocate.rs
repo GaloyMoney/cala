@@ -115,6 +115,8 @@ pub fn lemma_total_nonneg(weights: Seq<u128>) {
     Some(total) => total@ == total_weight(weights@),
     None => total_weight(weights@) > u128::MAX@,
 }))]
+// The `match` is written out, as in `raw`.
+#[allow(clippy::question_mark)]
 fn sum_weights(weights: &[u128]) -> Option<u128> {
     let mut total: u128 = 0;
     let mut i: usize = 0;

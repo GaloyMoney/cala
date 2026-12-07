@@ -283,6 +283,8 @@ fn div_units(a: Decimal, b: Decimal, exponent: u8, rounding: Rounding) -> Option
         || (exponent@ < a.exponent_log()
             && den@ * pow10_spec(a.exponent_log() - exponent@) > u128::MAX@),
 }))]
+// The `match` is written out, as in `raw`.
+#[allow(clippy::question_mark)]
 fn ratio_units(a: Decimal, num: u128, den: u128, exponent: u8, rounding: Rounding) -> Option<u128> {
     proof_assert!({
         lemma_pow10_pos(38);
@@ -917,6 +919,9 @@ impl Decimal {
     #[cfg_attr(creusot, ensures(
         result@ == round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding)
     ))]
+    // The `match` is written out: its `None` arm carries the `proof_assert`,
+    // which a normal build erases.
+    #[allow(clippy::manual_unwrap_or_default)]
     pub fn to_integer(self, rounding: Rounding) -> u128 {
         proof_assert!({
             lemma_pow10_pos(self.exponent_log());
