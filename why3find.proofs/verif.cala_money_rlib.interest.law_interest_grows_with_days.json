@@ -3,9 +3,9 @@
   "proofs": {
     "Coma": {
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_law_interest_grows_with_days_C": { "prover": "z3", "time": 0.807 },
+      "vc_law_interest_grows_with_days_C": { "prover": "z3", "time": 0.43 },
       "vc_simple_interest_C": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_units_C": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_units_C": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

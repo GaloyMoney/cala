@@ -4,8 +4,8 @@
     "Coma": {
       "vc_currency_code_C": { "prover": "alt-ergo", "time": 0.162 },
       "vc_eq_CurrencyCode": { "prover": "z3", "time": 0.004 },
-      "vc_eq_Decimal": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_eq_DecimalAmount_C": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_eq_Decimal": { "prover": "z3", "time": 0.005 },
+      "vc_eq_DecimalAmount_C": { "prover": "cvc5", "time": 0.165 }
     }
   }
 }

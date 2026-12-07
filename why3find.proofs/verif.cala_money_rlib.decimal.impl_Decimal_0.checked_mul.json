@@ -9,7 +9,7 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.015 },
+              { "prover": "z3", "time": 0.005 },
               { "prover": "alt-ergo", "time": 0.641 },
               { "prover": "alt-ergo", "time": 0.597 },
               { "prover": "alt-ergo", "time": 0.605 },

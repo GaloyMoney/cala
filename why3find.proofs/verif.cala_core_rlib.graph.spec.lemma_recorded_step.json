@@ -27,7 +27,7 @@
               { "prover": "z3", "time": 0.025 },
               { "prover": "z3", "time": 0.023 },
               { "prover": "z3", "time": 0.037 },
-              { "prover": "z3", "time": 0.176 }
+              { "prover": "z3", "time": 0.026 }
             ]
           }
         ]

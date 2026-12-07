@@ -1,8 +1,6 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": {
-      "vc_cmp_SignedAmount_C": { "prover": "alt-ergo", "time": 0.022 }
-    }
+    "Coma": { "vc_cmp_SignedAmount_C": { "prover": "z3", "time": 0.011 } }
   }
 }
