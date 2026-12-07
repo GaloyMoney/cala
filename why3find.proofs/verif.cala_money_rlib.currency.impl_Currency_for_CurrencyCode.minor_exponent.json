@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_minor_exponent": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_minor_exponent_CurrencyCode": { "prover": "z3", "time": 0.005 }
+    }
+  }
+}

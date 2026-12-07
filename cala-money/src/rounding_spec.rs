@@ -12,6 +12,7 @@ use creusot_std::{invariant::Invariant, logic::Int, macros::*};
 /// Round to `exponent` decimal places with `rounding`. `exponent` is at most
 /// 38.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 pub struct RoundingSpec {
     exponent: u8,
     rounding: Rounding,

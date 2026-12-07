@@ -42,22 +42,29 @@ Trusted items, all without contracts:
 Not part of the Creusot run at all (behind cargo features or `cfg(test)`, which
 `cargo creusot` does not enable): `serde_impls.rs` and `serde_calc.rs`
 (`serde`), `schema.rs` and `schema_calc.rs` (`json-schema`), `pg.rs` and
-`pg_units.rs` (`sqlx`). They are covered by unit tests and, for `pg.rs`, by
-database integration tests in `cala-ledger/tests/money_numeric.rs`.
-`pg_units.rs` (`BIGINT` for unit amounts) has no database test yet: cala
-itself stores no unit amount in a column. Neither has the `CurrencyCode`
-text adapter in `pg.rs`.
+`pg_units.rs` (`sqlx`), `pg_json.rs` (`sqlx` with `serde`). They are covered
+by unit tests and by database integration tests: `pg.rs` (`NUMERIC`) in
+`cala-ledger/tests/money_numeric.rs`, and the `BIGINT`, currency text and
+`JSONB` adapters in `cala-ledger/tests/money_units.rs`.
 
-Also outside the run, under `cfg(not(creusot))`: `std_traits.rs` (`Default`,
-`Hash` and `Display` for the value types) and the derived `PartialEq`, `Eq`
-and `Hash` of `Rounding`. They have no arithmetic and no contract. `Hash` of
-a decimal hashes its normal form, so it agrees with `==`; a unit test checks
-that on equal values of different exponents.
+Also outside the run, under `cfg(not(creusot))`: `std_traits.rs` and the
+derived `PartialEq`, `Eq` and `Hash` of `Rounding`, `DayCount`,
+`RoundingSpec` and the currency markers. `std_traits.rs` holds `Default`,
+`Hash` and `Display` for the value types, and equality, order and hash for
+`Ratio`, `Share`, `Rate`, `AnyRate`, `AnnualRate` and `NonZeroAmount`. These
+have no contract. The comparisons call the proved functions
+(`Ratio::cmp_ratio`, `Rate::cmp_rate`), so two ratios are equal exactly when
+their cross products are. `Hash` agrees with `==`: a decimal hashes its
+normal form and a ratio its fraction in lowest terms (by a greatest common
+divisor that is not proved; unit tests check equal values hash alike).
 
 In a normal build, `CurrencyCode` uses the standard `PartialEq`, `Ord` and
-`Hash` derives, and the currency markers derive `Clone`, `Copy` and `Debug`.
-Under Creusot `PartialEq` is Creusot's derive; `Ord` and `Hash` do not exist
-there because no proof uses them.
+`Hash` derives, and the currency markers derive `Clone`, `Copy`, `Debug`,
+`PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash`. Under Creusot `PartialEq`
+of `CurrencyCode` is written by hand and proved; `Ord` and `Hash` do not
+exist there because no proof uses them. `StaticCurrency` and `Currency`
+require `Eq + Hash + Debug + Send + Sync` through `CurrencyBounds`, which
+under Creusot requires nothing.
 
 ## What is proved
 
@@ -128,14 +135,56 @@ with halves up, of the exact quotient. Every result is rounded once.
 Not proved, and without contracts: the literal parser behind `dec!` and
 `sdec!` (trusted, as string content cannot be specified; unit tests compare it
 with `FromStr`), `format.rs` (text, no arithmetic), and the adapters
-`serde_calc.rs`, `schema_calc.rs` and `pg_units.rs`, which are behind cargo
-features like the existing ones. `DecimalAmount::from_minor_units` and
-`minor_units` are proved free of panics; their contracts do not name the
-minor exponent, because `CurrencyCode::minor_exponent` has no logic
-counterpart. `from_units` and `units_at`, which they call, state it in full.
+`serde_calc.rs`, `schema_calc.rs`, `pg_units.rs` and `pg_json.rs`, which are
+behind cargo features like the existing ones. `DecimalAmount::from_minor_units`
+and `minor_units` are proved free of panics; their contracts do not name the
+minor exponent. `from_units` and `units_at`, which they call, state it in full.
 
-Totals: 1688 certificate files for `cala-money` (1910 with `cala-core`), 257
-of them added with the calculations. A clean run of the earlier 1426 (certificates, `verif/`,
+### One amount type for every currency
+
+Added after the gap analysis
+(`handoff-cala-money-lana-adoption-gap-analysis.md`, section 8).
+`Amount<C, SUB>` and `SignedAmount<C, SUB>` take any `C: Currency`: a static
+marker, or `AnyCurrency` for a currency carried at run time. An amount now
+stores its currency (a zero-sized value for a marker), and its deep model is
+the pair of its units and its currency code. Functions that need the exponent
+as a constant of the type (`from_units`, `exponent`, `WidenInto`,
+`NarrowInto`, `Rate`, `interest_due`, `Ord`) remain for static currencies
+only, with their contracts unchanged.
+
+| Id | Function | Contract | Status |
+|---|---|---|---|
+| G1 | `Currency::minor_exponent` | the table row for a `CurrencyCode` (`table_exponent_log`, the table itself as a logic function), `MINOR_EXPONENT` capped at 26 for a marker; at most 26 | proved |
+| G2 | `Amount::of`, `zero_of`, `currency`, `currency_instance`, `unit_exponent`, `to_decimal` | as named; `unit_exponent` is the minor exponent plus `SUB` (capped at 12) and at most 38; `to_decimal` keeps the units at that exponent | proved |
+| G3 | `Amount::checked_add`, `checked_sub` | the sum or difference in the same currency. `CurrencyMismatch` exactly when the codes differ, `Overflow` or `Negative` exactly when they are equal and the result does not fit or is below zero | proved |
+| G4 | `Amount::signed_diff` | `self - other` as a signed amount; cannot overflow; `CurrencyMismatch` exactly when the codes differ | proved |
+| G5 | `Amount::partial_cmp_same_currency`; `PartialEq` | the order of the units when the codes are equal, `None` exactly when they differ; equal exactly when units and codes are equal | proved |
+| G6 | `Amount::to_any`, `try_from_any`, `to_i64` | the same units with the code as a value, and back; `to_i64` is `Overflow` exactly above `i64::MAX` | proved |
+| G7 | `SignedAmount`: `of`, `checked_add`, `checked_sub`, `neg`, `abs`, `magnitude`, `partial_cmp_same_currency`, `to_decimal`, `to_any`, `try_from_any`, `to_i64`, `PartialEq` | as G2 to G6 on the signed units; zero is never negative | proved |
+| G8 | `Amount::split_share`, `SignedAmount::split_share` | as C13, keeping the currency. Signed: the magnitude of the part is rounded, both parts have the sign of the whole or are zero, and they add back to it | proved |
+| G9 | `Amount::allocate`, `mul_ratio`, `simple_interest`; `NonZeroAmount` | as C14, A4, C22 and C26, for every currency; each result is in the currency of the amount | proved |
+| G10 | `DecimalAmount`, `SignedDecimalAmount`: `PartialEq` | one implementation for every currency: equal exactly when the values and the codes are equal. The deep model is the pair for every currency (it was the value alone for a static one) | proved |
+| G11 | `Ratio::cmp_ratio`, `checked_mul`, `checked_add`, `from_integer` | the order of the cross products; the product and the sum over the product of the denominators, exact and not reduced; `Overflow` exactly when a product or the sum does not fit | proved |
+| G12 | `Rate::try_from_units`, `cmp_rate`, `checked_mul_ratio` | the order of the cross products; `quote_units * num` over `base_units * den`, `Overflow` exactly when one does not fit | proved |
+| G13 | `Rate::to_any`, `AnyRate::try_into_static` | the same rate between values and between units, exact: `num = quote_units * 10^be`, `den = base_units * 10^qe`, and back. `CurrencyMismatch` exactly when a currency is not that of the type, `Overflow` exactly when a product does not fit | proved |
+| G14 | `AnyRate::checked_mul_ratio`, `partial_cmp_same_pair` | as G11; `None` exactly when the base or the quote differs | proved |
+| G15 | `AnyRate::convert_units` | `round(amount * num * 10^qe / (den * 10^be))` in the quote currency. `CurrencyMismatch` exactly when the amount is not in the base currency, `Overflow` exactly when `num * 10^qe`, `den * 10^be` or the result does not fit | proved |
+| G16 | `InterestAccrual::new`, `add` | the numerator grows by exactly `balance * rate.units * days * 10^(exponent - rate.exponent)`. `CurrencyMismatch`, `PrecisionTooFine` (the rate has more decimal places than the accrual takes) and `Overflow` (the numerator does not fit) each exactly in its case | proved |
+| G17 | `InterestAccrual::total` | `round(numerator / (10^(exponent + 2) * days_in_year))`; cannot fail | proved |
+| G18 | `Decimal::to_u64`, `to_u32`, `SignedDecimal::to_i64` | the value rounded to a whole number; `Overflow` exactly when it is above the maximum of the type (for `to_i64`, when the rounded magnitude is above `i64::MAX`) | proved |
+
+`Decimal::ONE`, `TEN` and `ONE_HUNDRED` are constants without contracts, as
+`ZERO` is.
+
+What an accrual proves and what it leaves to the caller: each `add` is exact
+and `total` rounds once, so the result is
+`round(sum(balance_i * rate_i * days_i) / (100 * year))` for the periods
+added. That the caller adds the right periods is not something the type can
+know.
+
+Totals: 2101 certificate files for `cala-money` (2323 with `cala-core`), equal
+to the number of theories: 257 came with the calculations and 413 with the one
+amount type for every currency. A clean run of the earlier 1426 (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
 laptop under load; with the why3find cache, a run takes about 30 s to 1 min 30 s.
 
@@ -149,8 +198,8 @@ are possible, and the contract states when each happens.
 
 | Returns | Operations |
 |---|---|
-| `Overflow` | `Decimal::checked_add`; `SignedDecimal::checked_add`, `checked_sub`; `Amount::checked_add`; `SignedAmount::checked_add`, `checked_sub`; `widen_into`; `round_to` |
-| `Negative` | `Amount::checked_sub`; unsigned from signed (`TryFrom`) |
+| `Overflow` | `Decimal::checked_add`; `SignedDecimal::checked_add`, `checked_sub`; `widen_into`; `round_to` |
+| `Negative` | unsigned from signed (`TryFrom`) |
 | `Inexact` | `narrow_exact` |
 | `PrecisionTooFine` | `Decimal::new`, `SignedDecimal::new` |
 | `CurrencyMismatch` | `Currency::from_code`, `try_new`, `try_into_static` |
@@ -173,7 +222,12 @@ are possible, and the contract states when each happens.
 | `AllocateRejection` (Overflow, DivisionByZero) | `Amount::allocate` |
 | `AnnualRateRejection` (PrecisionTooFine, Overflow) | `AnnualRate::from_percent` |
 | `InterestDueRejection` (Overflow, Negative) | `Amount::interest_due` |
-| `AmountRejection` (also) | `AnyRate::convert` |
+| `AmountRejection` (also) | `AnyRate::convert`, `convert_units`, `try_into_static`; `Amount::checked_add`; `SignedAmount::checked_add`, `checked_sub` |
+| `UnitSubRejection` (CurrencyMismatch, Negative) | `Amount::checked_sub` |
+| `AccrualRejection` (CurrencyMismatch, PrecisionTooFine, Overflow) | `InterestAccrual::add` |
+| `CurrencyMismatch` (also) | `Amount::signed_diff`, `try_from_any` |
+| `Overflow` (also) | `Ratio::checked_mul`, `checked_add`; `Rate::checked_mul_ratio`, `to_any`; `AnyRate::checked_mul_ratio`; `to_i64`, `to_u64`, `to_u32` |
+| `PrecisionTooFine` (also) | `InterestAccrual::new` |
 | `RescaleRejection` (also) | `Rate::price` |
 | `RescaleExactRejection` (also) | `DecimalAmount::units_at`, `minor_units` |
 

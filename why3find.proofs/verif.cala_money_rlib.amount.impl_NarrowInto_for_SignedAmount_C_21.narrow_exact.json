@@ -9,24 +9,17 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.01 },
               { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.014 },
               {
                 "tactic": "split_vc",
-                "children": [ { "prover": "alt-ergo", "time": 0.011 } ]
+                "children": [ { "prover": "z3", "time": 0.015 } ]
               },
-              {
-                "tactic": "split_vc",
-                "children": [
-                  {
-                    "tactic": "split_vc",
-                    "children": [ { "prover": "z3", "time": 1.1 } ]
-                  }
-                ]
-              },
-              { "prover": "z3", "time": 0.007 },
-              { "prover": "z3", "time": 0.033 }
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "z3", "time": 0.298 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.035 }
             ]
           }
         ]

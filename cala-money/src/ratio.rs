@@ -8,8 +8,8 @@
 use core::cmp::Ordering;
 
 use crate::{
-    AboveWhole, Amount, Decimal, DivisionByZero, PercentShareRejection, PrecisionTooFine,
-    ShareRejection, StaticCurrency, raw,
+    AboveWhole, Amount, Currency, Decimal, DivisionByZero, Overflow, PercentShareRejection,
+    PrecisionTooFine, ShareRejection, SignedAmount, StaticCurrency, raw,
 };
 
 #[cfg(creusot)]
@@ -166,6 +166,87 @@ impl Ratio {
     ) -> Ordering {
         self.cmp_fraction(part.units(), whole.units())
     }
+
+    /// Compares this ratio with `other`, exactly: the order of
+    /// `num * other.den` against `other.num * den`, on the full 256-bit
+    /// products. Both denominators are positive, so that is the order of the
+    /// two fractions; `1/2` and `2/4` are equal.
+    #[cfg_attr(creusot, ensures(match result {
+        Ordering::Less => self.num_log() * other.den_log() < other.num_log() * self.den_log(),
+        Ordering::Equal => self.num_log() * other.den_log() == other.num_log() * self.den_log(),
+        Ordering::Greater => self.num_log() * other.den_log() > other.num_log() * self.den_log(),
+    }))]
+    pub fn cmp_ratio(self, other: Ratio) -> Ordering {
+        raw::cmp_products(self.num, other.den, other.num, self.den)
+    }
+
+    /// `self * other`: the numerators multiplied and the denominators
+    /// multiplied. Exact; the result is not reduced. `Overflow` exactly when
+    /// one of the two products does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log() == self.num_log() * other.num_log()
+            && r.den_log() == self.den_log() * other.den_log(),
+        Err(_) => self.num_log() * other.num_log() > u128::MAX@
+            || self.den_log() * other.den_log() > u128::MAX@,
+    }))]
+    pub fn checked_mul(self, other: Ratio) -> Result<Ratio, Overflow> {
+        let num = match self.num.checked_mul(other.num) {
+            Some(num) => num,
+            None => return Err(Overflow),
+        };
+        let den = match self.den.checked_mul(other.den) {
+            Some(den) => den,
+            None => return Err(Overflow),
+        };
+        proof_assert!({
+            lemma_mul_grows(self.den_log(), other.den_log());
+            self.den_log() * other.den_log() >= 1
+        });
+        Ok(Self { num, den })
+    }
+
+    /// `self + other`, over the product of the denominators:
+    /// `(num * other.den + other.num * den) / (den * other.den)`. Exact; the
+    /// result is not reduced. `Overflow` exactly when one of the three
+    /// products, or the sum, does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log()
+                == self.num_log() * other.den_log() + other.num_log() * self.den_log()
+            && r.den_log() == self.den_log() * other.den_log(),
+        Err(_) => self.num_log() * other.den_log() > u128::MAX@
+            || other.num_log() * self.den_log() > u128::MAX@
+            || self.num_log() * other.den_log() + other.num_log() * self.den_log() > u128::MAX@
+            || self.den_log() * other.den_log() > u128::MAX@,
+    }))]
+    pub fn checked_add(self, other: Ratio) -> Result<Ratio, Overflow> {
+        let left = match self.num.checked_mul(other.den) {
+            Some(left) => left,
+            None => return Err(Overflow),
+        };
+        let right = match other.num.checked_mul(self.den) {
+            Some(right) => right,
+            None => return Err(Overflow),
+        };
+        let num = match raw::checked_add(left, right) {
+            Some(num) => num,
+            None => return Err(Overflow),
+        };
+        let den = match self.den.checked_mul(other.den) {
+            Some(den) => den,
+            None => return Err(Overflow),
+        };
+        proof_assert!({
+            lemma_mul_grows(self.den_log(), other.den_log());
+            self.den_log() * other.den_log() >= 1
+        });
+        Ok(Self { num, den })
+    }
+
+    /// The whole number `n`: `n / 1`.
+    #[cfg_attr(creusot, ensures(result.num_log() == n@ && result.den_log() == 1))]
+    pub fn from_integer(n: u128) -> Self {
+        Self { num: n, den: 1 }
+    }
 }
 
 /// A share of a whole, from none to all of it: a [`Ratio`] with
@@ -301,44 +382,77 @@ impl Share {
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
+/// Splits `share` off `units`: `(part, rest)` with `part` equal to
+/// `units * share` rounded with `rounding`, and `rest` what is left. The two
+/// add back to `units`, whatever the rounding.
+#[cfg_attr(creusot, ensures(
+    result.0@ == round_div(units@ * share.num_log(), share.den_log(), rounding)
+        && result.0@ + result.1@ == units@
+))]
+fn split_units(units: u128, share: Share, rounding: raw::Rounding) -> (u128, u128) {
+    proof_assert!(units@ * share.num_log() <= share.den_log() * units@);
+    proof_assert!({
+        lemma_round_div_upper(units@ * share.num_log(), share.den_log(), units@, rounding);
+        true
+    });
+    let part = match raw::mul_div(units, share.num(), share.den(), rounding) {
+        Some(part) => part,
+        // Proved unreachable: the rounded part is at most `units`.
+        None => {
+            proof_assert!(false);
+            return (units, 0);
+        }
+    };
+    match raw::checked_sub(units, part) {
+        Some(rest) => (part, rest),
+        // Proved unreachable: `part <= units`.
+        None => {
+            proof_assert!(false);
+            (units, 0)
+        }
+    }
+}
+
+impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     /// Splits `share` off this amount: `(part, rest)` with `part` equal to
     /// `self * share` rounded with `rounding`, and `rest` what is left. The two
     /// always add back to `self`, whatever the rounding, and the split cannot
-    /// fail: `part` is at most `self`.
+    /// fail: `part` is at most `self`. Both keep the currency.
     #[cfg_attr(creusot, ensures(
         result.0.units_log() == round_div(
             self.units_log() * share.num_log(), share.den_log(), rounding)
             && result.0.units_log() + result.1.units_log() == self.units_log()
+            && result.0.currency_log() == self.currency_log()
+            && result.1.currency_log() == self.currency_log()
     ))]
     pub fn split_share(self, share: Share, rounding: raw::Rounding) -> (Self, Self) {
-        proof_assert!(self.units_log() * share.num_log() <= share.den_log() * self.units_log());
-        proof_assert!({
-            lemma_round_div_upper(
-                self.units_log() * share.num_log(),
-                share.den_log(),
-                self.units_log(),
-                rounding,
-            );
-            true
-        });
-        let units = self.units();
-        let part = match raw::mul_div(units, share.num(), share.den(), rounding) {
-            Some(part) => part,
-            // Proved unreachable: the rounded part is at most `units`.
-            None => {
-                proof_assert!(false);
-                return (self, Self::from_units(0));
-            }
-        };
-        match raw::checked_sub(units, part) {
-            Some(rest) => (Self::from_units(part), Self::from_units(rest)),
-            // Proved unreachable: `part <= units`.
-            None => {
-                proof_assert!(false);
-                (self, Self::from_units(0))
-            }
-        }
+        let (part, rest) = split_units(self.units(), share, rounding);
+        let currency = self.currency_instance();
+        (Self::of(currency, part), Self::of(currency, rest))
+    }
+}
+
+impl<C: Currency, const SUB: u8> SignedAmount<C, SUB> {
+    /// Splits `share` off this signed amount: `(part, rest)`, both with the
+    /// sign of `self` (or zero). The magnitude of `part` is the magnitude of
+    /// `self * share` rounded with `rounding`, so rounding is by magnitude:
+    /// `TowardZero` rounds toward zero for a negative amount too. The two
+    /// always add back to `self`, and both keep the currency.
+    #[cfg_attr(creusot, ensures(
+        result.0.magnitude_log() == round_div(
+            self.magnitude_log() * share.num_log(), share.den_log(), rounding)
+            && result.0.signed_units_log() + result.1.signed_units_log()
+                == self.signed_units_log()
+            && result.0.currency_log() == self.currency_log()
+            && result.1.currency_log() == self.currency_log()
+    ))]
+    pub fn split_share(self, share: Share, rounding: raw::Rounding) -> (Self, Self) {
+        let (part, rest) = split_units(self.units(), share, rounding);
+        let (currency, negative) = (self.currency_instance(), self.is_negative());
+        (
+            Self::of(currency, negative, part),
+            Self::of(currency, negative, rest),
+        )
     }
 }
 

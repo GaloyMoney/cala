@@ -2,10 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_from_SignedDecimalAmount_C": {
-        "prover": "alt-ergo",
-        "time": 0.008
-      },
+      "vc_from_SignedDecimalAmount_C": { "prover": "z3", "time": 0.038 },
       "vc_new_C": { "prover": "alt-ergo", "time": 0.006 },
       "vc_to_decimal_C": { "prover": "alt-ergo", "time": 0.006 }
     }

@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_signed_units": { "prover": "z3", "time": 0.007 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.008 },
+      "vc_ne_CurrencyCode": { "prover": "alt-ergo", "time": 0.198 },
+      "vc_partial_cmp_same_currency_C": { "prover": "cvc5", "time": 0.211 }
+    }
+  }
+}

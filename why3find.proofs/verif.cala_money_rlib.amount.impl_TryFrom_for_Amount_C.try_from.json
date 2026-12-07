@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_from_units_C": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_of_C": { "prover": "alt-ergo", "time": 0.004 },
       "vc_try_from_Amount_C": { "prover": "alt-ergo", "time": 0.008 }
     }
   }

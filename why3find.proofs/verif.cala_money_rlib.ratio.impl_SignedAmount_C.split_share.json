@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_currency_instance_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_is_negative_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_of_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_split_share_C": { "prover": "alt-ergo", "time": 0.021 },
+      "vc_split_units": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_units_C": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

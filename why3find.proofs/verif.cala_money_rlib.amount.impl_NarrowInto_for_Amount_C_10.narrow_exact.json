@@ -10,14 +10,12 @@
             "tactic": "split_vc",
             "children": [
               { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "z3", "time": 0.01 },
               { "prover": "z3", "time": 0.013 },
-              { "prover": "z3", "time": 0.006 },
-              {
-                "tactic": "split_vc",
-                "children": [ { "prover": "z3", "time": 1.3 } ]
-              },
-              { "prover": "alt-ergo", "time": 0.014 }
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "z3", "time": 0.049 },
+              { "prover": "alt-ergo", "time": 0.015 }
             ]
           }
         ]

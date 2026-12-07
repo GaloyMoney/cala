@@ -1,6 +1,17 @@
 {
   "profile": [],
   "proofs": {
-    "Coma": { "vc_from_ref_str": { "prover": "alt-ergo", "time": 0.005 } }
+    "Coma": {
+      "vc_elim_CurrencyMismatch": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_PrecisionTooFine": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_from_ref_str": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_ref_str'0": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_from_ref_str'1": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_from_ref_str'2": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_into_CurrencyMismatchCode": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_into_OverflowCode": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_into_PrecisionTooFineCode": { "prover": "alt-ergo", "time": 0.002 }
+    }
   }
 }

@@ -9,16 +9,17 @@
           {
             "tactic": "split_vc",
             "children": [
+              { "prover": "alt-ergo", "time": 0.011 },
               { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "z3", "time": 0.014 },
               { "prover": "z3", "time": 0.013 },
-              { "prover": "z3", "time": 0.006 },
               {
                 "tactic": "split_vc",
-                "children": [ { "prover": "z3", "time": 2.0 } ]
+                "children": [ { "prover": "z3", "time": 0.006 } ]
               },
-              { "prover": "z3", "time": 0.006 },
-              { "prover": "z3", "time": 0.034 }
+              { "prover": "z3", "time": 0.253 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.05 }
             ]
           }
         ]

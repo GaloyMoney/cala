@@ -78,26 +78,15 @@ impl<C: Currency> DecimalAmount<C> {
     }
 }
 
-/// In a static currency the model is the value alone: the currency is in the
-/// type.
+/// The model is the value and the currency. For a static currency the second
+/// part is the same for every amount.
 #[cfg(creusot)]
-impl<C: StaticCurrency> DeepModel for DecimalAmount<C> {
-    type DeepModelTy = Int;
-
-    #[logic(open)]
-    fn deep_model(self) -> Int {
-        self.value38()
-    }
-}
-
-/// In a runtime currency the model is the value and the currency.
-#[cfg(creusot)]
-impl DeepModel for DecimalAmount<AnyCurrency> {
+impl<C: Currency> DeepModel for DecimalAmount<C> {
     type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
 
     #[logic(open)]
     fn deep_model(self) -> Self::DeepModelTy {
-        (self.value38(), self.currency_log().deep_model())
+        (self.value38(), self.code_log().deep_model())
     }
 }
 
@@ -458,24 +447,16 @@ impl<C: StaticCurrency, const SUB: u8> From<Amount<C, SUB>> for DecimalAmount<An
     }
 }
 
-impl<C: StaticCurrency> PartialEq for DecimalAmount<C> {
+/// Equal when the currencies are equal and the values are equal by value. For
+/// a static currency the currencies are always equal.
+impl<C: Currency> PartialEq for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
     fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
+        self.currency.currency_code() == other.currency.currency_code() && self.value == other.value
     }
 }
 
-impl<C: StaticCurrency> Eq for DecimalAmount<C> {}
-
-/// Equal when the currencies are equal and the values are equal by value.
-impl PartialEq for DecimalAmount<AnyCurrency> {
-    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
-    fn eq(&self, other: &Self) -> bool {
-        self.currency == other.currency && self.value == other.value
-    }
-}
-
-impl Eq for DecimalAmount<AnyCurrency> {}
+impl<C: Currency> Eq for DecimalAmount<C> {}
 
 impl<C: StaticCurrency> PartialOrd for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(
@@ -541,23 +522,14 @@ impl<C: Currency> SignedDecimalAmount<C> {
     }
 }
 
+/// The model is the value and the currency.
 #[cfg(creusot)]
-impl<C: StaticCurrency> DeepModel for SignedDecimalAmount<C> {
-    type DeepModelTy = Int;
-
-    #[logic(open)]
-    fn deep_model(self) -> Int {
-        self.value38()
-    }
-}
-
-#[cfg(creusot)]
-impl DeepModel for SignedDecimalAmount<AnyCurrency> {
+impl<C: Currency> DeepModel for SignedDecimalAmount<C> {
     type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
 
     #[logic(open)]
     fn deep_model(self) -> Self::DeepModelTy {
-        (self.value38(), self.currency_log().deep_model())
+        (self.value38(), self.code_log().deep_model())
     }
 }
 
@@ -911,24 +883,16 @@ impl<C: StaticCurrency, const SUB: u8> From<SignedAmount<C, SUB>>
     }
 }
 
-impl<C: StaticCurrency> PartialEq for SignedDecimalAmount<C> {
+/// Equal when the currencies are equal and the values are equal by value. For
+/// a static currency the currencies are always equal.
+impl<C: Currency> PartialEq for SignedDecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
     fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
+        self.currency.currency_code() == other.currency.currency_code() && self.value == other.value
     }
 }
 
-impl<C: StaticCurrency> Eq for SignedDecimalAmount<C> {}
-
-/// Equal when the currencies are equal and the values are equal by value.
-impl PartialEq for SignedDecimalAmount<AnyCurrency> {
-    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
-    fn eq(&self, other: &Self) -> bool {
-        self.currency == other.currency && self.value == other.value
-    }
-}
-
-impl Eq for SignedDecimalAmount<AnyCurrency> {}
+impl<C: Currency> Eq for SignedDecimalAmount<C> {}
 
 impl<C: StaticCurrency> PartialOrd for SignedDecimalAmount<C> {
     #[cfg_attr(creusot, ensures(

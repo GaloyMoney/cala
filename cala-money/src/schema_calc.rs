@@ -6,18 +6,9 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 
 use crate::{
-    Amount, AnnualRate, AnyRate, CurrencyCode, DayCount, Decimal, NonZeroAmount, Rate, Ratio,
-    Rounding, RoundingSpec, Share, StaticCurrency,
+    Amount, AnnualRate, AnyRate, Currency, CurrencyCode, DayCount, Decimal, NonZeroAmount, Rate,
+    Ratio, Rounding, RoundingSpec, Share, StaticCurrency, schema::units_schema as integer,
 };
-
-/// The schema of an integer written as a string or a JSON integer.
-fn integer() -> Schema {
-    json_schema!({
-        "type": ["string", "integer"],
-        "pattern": "^\\d+$",
-        "minimum": 0
-    })
-}
 
 impl JsonSchema for Rounding {
     fn schema_name() -> Cow<'static, str> {
@@ -139,9 +130,9 @@ impl JsonSchema for DayCount {
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> JsonSchema for NonZeroAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> JsonSchema for NonZeroAmount<C, SUB> {
     fn inline_schema() -> bool {
-        true
+        C::STATIC.is_some()
     }
 
     fn schema_name() -> Cow<'static, str> {

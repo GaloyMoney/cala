@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_rate_exponent_C": { "prover": "alt-ergo", "time": 0.004 } }
+  }
+}

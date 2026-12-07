@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_const_STATIC_def": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}
