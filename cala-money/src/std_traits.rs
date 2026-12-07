@@ -405,8 +405,9 @@ mod tests {
         assert_ne!(ratio(1, 2), ratio(1, 3));
         assert!(ratio(1, 3) < ratio(1, 2));
         assert!(ratio(u128::MAX, 1) > ratio(u128::MAX - 1, 1));
-        // The cross products are above 128 bits here; the comparison is exact.
-        assert!(ratio(u128::MAX, u128::MAX - 1) > ratio(u128::MAX - 1, u128::MAX - 2));
+        // The cross products are above 128 bits here and differ by one:
+        // `M * (M - 2)` against `(M - 1) * (M - 1)`. The comparison is exact.
+        assert!(ratio(u128::MAX, u128::MAX - 1) < ratio(u128::MAX - 1, u128::MAX - 2));
         let mut sorted = [ratio(3, 4), ratio(1, 4), ratio(2, 4)];
         sorted.sort();
         assert_eq!(sorted, [ratio(1, 4), ratio(1, 2), ratio(3, 4)]);
