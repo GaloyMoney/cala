@@ -10,8 +10,9 @@ use core::cmp::Ordering;
 use core::marker::PhantomData;
 
 use crate::{
-    Decimal, DivisionByZero, Inexact, Negative, Overflow, RatioRejection, Rounding, SignedDecimal,
-    StaticCurrency, raw,
+    AmountRejection, Currency, CurrencyCode, CurrencyMismatch, Decimal, DivisionByZero, Inexact,
+    MAX_MINOR_EXPONENT, Negative, Overflow, RatioRejection, Rounding, SignedDecimal,
+    StaticCurrency, UnitSubRejection, raw,
 };
 
 #[cfg(creusot)]
@@ -26,10 +27,6 @@ use creusot_std::{
     macros::*,
     model::DeepModel,
 };
-
-/// The largest minor exponent a currency may have: an amount can carry 12
-/// more digits, and a `u128` holds at most 38.
-pub const MAX_MINOR_EXPONENT: u8 = 26;
 
 /// The largest `SUB`: the number of digits an amount may carry below the
 /// currency's minor unit.
@@ -79,25 +76,58 @@ pub fn unit_exponent_log<C: StaticCurrency, const SUB: u8>() -> Int {
 #[ensures(0 <= unit_exponent_log::<C, B>() && unit_exponent_log::<C, B>() <= 38)]
 pub(crate) fn lemma_unit_exponents<C: StaticCurrency, const A: u8, const B: u8>() {}
 
+/// The decimal exponent of one unit of an amount of `currency` with `SUB`
+/// extra digits: the minor exponent of the currency plus `SUB` (capped at 12,
+/// as in [`unit_exponent`]). For a static currency this is `unit_exponent`.
+#[cfg_attr(creusot, ensures(result@ == amount_exponent_log::<C, SUB>(currency) && result@ <= 38))]
+fn amount_exponent<C: Currency, const SUB: u8>(currency: C) -> u8 {
+    let sub = if SUB > MAX_SUB { MAX_SUB } else { SUB };
+    // Both parts are capped (26 + 12), so the sum fits.
+    match currency.minor_exponent().checked_add(sub) {
+        Some(exponent) => exponent,
+        None => {
+            proof_assert!(false);
+            MAX_MINOR_EXPONENT
+        }
+    }
+}
+
+/// `amount_exponent` in logic.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn amount_exponent_log<C: Currency, const SUB: u8>(currency: C) -> Int {
+    pearlite! { currency.minor_exponent_log() + (if SUB@ > 12 { 12 } else { SUB@ }) }
+}
+
 /// Compile-time bounds check for an amount type: evaluated when a constructor
 /// of `Amount<C, SUB>` or `SignedAmount<C, SUB>` is instantiated, so an
-/// out-of-range currency or precision is a build error.
+/// out-of-range currency or precision is a build error. A runtime currency
+/// has no exponent to check here: every row of the table is at most 26.
 struct Precision<C, const SUB: u8>(PhantomData<C>);
 
-impl<C: StaticCurrency, const SUB: u8> Precision<C, SUB> {
+impl<C: Currency, const SUB: u8> Precision<C, SUB> {
     #[cfg_attr(creusot, trusted)]
     const VALID: () = assert!(
-        C::MINOR_EXPONENT <= MAX_MINOR_EXPONENT && SUB <= MAX_SUB,
+        SUB <= MAX_SUB
+            && match C::STATIC_MINOR_EXPONENT {
+                Some(exponent) => exponent <= MAX_MINOR_EXPONENT,
+                None => true,
+            },
         "an amount's minor exponent must be at most 26 and its SUB at most 12"
     );
 }
 
 /// An amount of currency `C`, counted in units of
-/// `10^-(C::MINOR_EXPONENT + SUB)`. Never negative.
+/// `10^-(minor exponent + SUB)`. Never negative.
 ///
-/// `PartialEq`, `Eq`, `PartialOrd` and `Ord` are written by hand: Creusot's
-/// specifications for them need a deep model of every field, and it has none
-/// for `PhantomData`.
+/// `C` is a static currency (`Amount<Usd>`: the currency is in the type and
+/// two currencies cannot be mixed) or [`AnyCurrency`](crate::AnyCurrency)
+/// (`Amount<AnyCurrency>`: the currency is a stored value and a mismatch is a
+/// rejection). Code written over `C: Currency` serves both.
+///
+/// `PartialEq` and `Eq` hold for every `C`; `PartialOrd` and `Ord` only for a
+/// static currency, because amounts of different currencies have no order.
+/// Use [`Amount::partial_cmp_same_currency`] otherwise.
 ///
 /// ```compile_fail
 /// use cala_money::{Amount, currencies::Btc};
@@ -105,22 +135,22 @@ impl<C: StaticCurrency, const SUB: u8> Precision<C, SUB> {
 /// let _ = Amount::<Btc, 13>::from_units(1);
 /// ```
 #[derive(Debug)]
-pub struct Amount<C: StaticCurrency, const SUB: u8 = 0> {
+pub struct Amount<C: Currency, const SUB: u8 = 0> {
     units: u128,
-    _currency: PhantomData<C>,
+    currency: C,
 }
 
-impl<C: StaticCurrency, const SUB: u8> Clone for Amount<C, SUB> {
+impl<C: Currency, const SUB: u8> Clone for Amount<C, SUB> {
     #[cfg_attr(creusot, ensures(result == *self))]
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Copy for Amount<C, SUB> {}
+impl<C: Currency, const SUB: u8> Copy for Amount<C, SUB> {}
 
 #[cfg(creusot)]
-impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
+impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     /// The units, as a mathematical integer.
     #[logic]
     #[ensures(0 <= result && result <= u128::MAX@)]
@@ -128,6 +158,34 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         pearlite! { self.units@ }
     }
 
+    /// The currency.
+    #[logic]
+    pub fn currency_log(self) -> C {
+        self.currency
+    }
+
+    /// The code of the currency.
+    #[logic(open)]
+    pub fn code_log(self) -> CurrencyCode {
+        self.currency_log().code_log()
+    }
+
+    /// The decimal exponent of one unit, from the currency of this amount.
+    #[logic(open)]
+    pub fn unit_exponent_log(self) -> Int {
+        amount_exponent_log::<C, SUB>(self.currency_log())
+    }
+
+    /// The value multiplied by `10^38`, from the currency of this amount. For
+    /// a static currency this is [`Amount::value38`].
+    #[logic(open)]
+    pub fn scaled38(self) -> Int {
+        pearlite! { self.units_log() * pow10_spec(38 - self.unit_exponent_log()) }
+    }
+}
+
+#[cfg(creusot)]
+impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     /// The decimal exponent of one unit.
     #[logic(open)]
     pub fn exponent_log() -> Int {
@@ -141,13 +199,15 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     }
 }
 
+/// The model is the units and the currency: two amounts are equal when both
+/// are. For a static currency the second part is the same for every amount.
 #[cfg(creusot)]
-impl<C: StaticCurrency, const SUB: u8> DeepModel for Amount<C, SUB> {
-    type DeepModelTy = Int;
+impl<C: Currency, const SUB: u8> DeepModel for Amount<C, SUB> {
+    type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
 
     #[logic(open)]
-    fn deep_model(self) -> Int {
-        self.units_log()
+    fn deep_model(self) -> Self::DeepModelTy {
+        (self.units_log(), self.code_log().deep_model())
     }
 }
 
@@ -167,14 +227,8 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         let () = Precision::<C, SUB>::VALID;
         Self {
             units,
-            _currency: PhantomData,
+            currency: C::INSTANCE,
         }
-    }
-
-    /// The number of units.
-    #[cfg_attr(creusot, ensures(result@ == self.units_log()))]
-    pub const fn units(self) -> u128 {
-        self.units
     }
 
     /// Zero units.
@@ -183,47 +237,153 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         Self::from_units(0)
     }
 
-    /// Whether this is zero.
-    #[cfg_attr(creusot, ensures(result == (self.units_log() == 0)))]
-    pub fn is_zero(self) -> bool {
-        self.units == 0
-    }
-
     /// The decimal exponent of one unit: `C::MINOR_EXPONENT + SUB`.
     #[cfg_attr(creusot, ensures(result@ == Self::exponent_log() && result@ <= 38))]
     pub const fn exponent() -> u8 {
         let () = Precision::<C, SUB>::VALID;
         unit_exponent::<C, SUB>()
     }
+}
 
-    /// `self + other`. `Overflow` exactly when the sum does not fit.
+impl<C: Currency, const SUB: u8> Amount<C, SUB> {
+    /// `units` units of `currency`. For a static currency,
+    /// [`Amount::from_units`] needs no currency argument.
+    #[cfg_attr(creusot, ensures(result.units_log() == units@ && result.currency_log() == currency))]
+    pub const fn of(currency: C, units: u128) -> Self {
+        let () = Precision::<C, SUB>::VALID;
+        Self { units, currency }
+    }
+
+    /// Zero units of `currency`.
+    #[cfg_attr(creusot, ensures(result.units_log() == 0 && result.currency_log() == currency))]
+    pub const fn zero_of(currency: C) -> Self {
+        Self::of(currency, 0)
+    }
+
+    /// The number of units.
+    #[cfg_attr(creusot, ensures(result@ == self.units_log()))]
+    pub const fn units(self) -> u128 {
+        self.units
+    }
+
+    /// The code of the currency.
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
+    pub fn currency(self) -> CurrencyCode {
+        self.currency.currency_code()
+    }
+
+    /// The currency as its own type: the marker of a static currency, or the
+    /// code of a runtime one.
+    #[cfg_attr(creusot, ensures(result == self.currency_log()))]
+    pub const fn currency_instance(self) -> C {
+        self.currency
+    }
+
+    /// Whether this is zero.
+    #[cfg_attr(creusot, ensures(result == (self.units_log() == 0)))]
+    pub fn is_zero(self) -> bool {
+        self.units == 0
+    }
+
+    /// The decimal exponent of one unit: the minor exponent of the currency
+    /// plus `SUB`. For a static currency this is [`Amount::exponent`].
+    #[cfg_attr(creusot, ensures(result@ == self.unit_exponent_log() && result@ <= 38))]
+    pub fn unit_exponent(self) -> u8 {
+        amount_exponent::<C, SUB>(self.currency)
+    }
+
+    /// `self + other`, in the same currency. `CurrencyMismatch` exactly when
+    /// the currencies differ (never for a static currency), `Overflow` exactly
+    /// when they are equal and the sum does not fit.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.units_log() == self.units_log() + other.units_log(),
-        Err(_) => self.units_log() + other.units_log() > u128::MAX@,
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.units_log() == self.units_log() + other.units_log(),
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && self.units_log() + other.units_log() > u128::MAX@,
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
+    pub fn checked_add(self, other: Self) -> Result<Self, AmountRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+        }
         match raw::checked_add(self.units, other.units) {
-            Some(units) => Ok(Self::from_units(units)),
-            None => Err(Overflow),
+            Some(units) => Ok(Self::of(self.currency, units)),
+            None => Err(AmountRejection::Overflow(Overflow)),
         }
     }
 
-    /// `self - other`. `Negative` exactly when `other > self`.
+    /// `self - other`, in the same currency. `CurrencyMismatch` exactly when
+    /// the currencies differ (never for a static currency), `Negative` exactly
+    /// when they are equal and `other > self`.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.units_log() == self.units_log() - other.units_log(),
-        Err(_) => other.units_log() > self.units_log(),
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.units_log() == self.units_log() - other.units_log(),
+        Err(UnitSubRejection::CurrencyMismatch(_)) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(UnitSubRejection::Negative(_)) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && other.units_log() > self.units_log(),
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, Negative> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, UnitSubRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(UnitSubRejection::CurrencyMismatch(CurrencyMismatch));
+        }
         match raw::checked_sub(self.units, other.units) {
-            Some(units) => Ok(Self::from_units(units)),
-            None => Err(Negative),
+            Some(units) => Ok(Self::of(self.currency, units)),
+            None => Err(UnitSubRejection::Negative(Negative)),
         }
     }
 
-    /// `self * num / den`, rounded as `rounding`. `DivisionByZero` exactly when
-    /// `den == 0`, `Overflow` exactly when the result does not fit.
+    /// `self - other` as a signed amount, in the same currency. The difference
+    /// of two unsigned amounts always fits, so the only rejection is
+    /// `CurrencyMismatch`, exactly when the currencies differ (never for a
+    /// static currency).
+    ///
+    /// With `self` what is owed in total and `other` what was posted before,
+    /// the result is what to post now: positive to accrue, negative to
+    /// reverse, and `other + result == self` in both cases.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.signed_units_log() == self.units_log() - other.units_log(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn signed_diff(self, other: Self) -> Result<SignedAmount<C, SUB>, CurrencyMismatch> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(CurrencyMismatch);
+        }
+        // `abs_diff` is the difference of the two unit counts, in either order.
+        Ok(SignedAmount::of(
+            self.currency,
+            self.units < other.units,
+            self.units.abs_diff(other.units),
+        ))
+    }
+
+    /// The order of the unit counts when the currencies are equal; `None` when
+    /// they differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+            && o == self.units_log().cmp_log(other.units_log()),
+        None => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return None;
+        }
+        Some(cmp_units(self.units, other.units))
+    }
+
+    /// `self * num / den`, rounded as `rounding`, in the same currency.
+    /// `DivisionByZero` exactly when `den == 0`, `Overflow` exactly when the
+    /// result does not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => den@ != 0
+            && r.currency_log() == self.currency_log()
             && r.units_log() == round_div(self.units_log() * num@, den@, rounding),
         Err(RatioRejection::DivisionByZero(_)) => den@ == 0,
         Err(RatioRejection::Overflow(_)) => den@ != 0
@@ -239,20 +399,95 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
             return Err(RatioRejection::DivisionByZero(DivisionByZero));
         }
         match raw::mul_div(self.units, num, den, rounding) {
-            Some(units) => Ok(Self::from_units(units)),
+            Some(units) => Ok(Self::of(self.currency, units)),
             None => Err(RatioRejection::Overflow(Overflow)),
         }
     }
-}
 
-impl<C: StaticCurrency, const SUB: u8> PartialEq for Amount<C, SUB> {
-    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
-    fn eq(&self, other: &Self) -> bool {
-        self.units == other.units
+    /// The same value as a [`Decimal`], at the exponent of one unit.
+    #[cfg_attr(creusot, ensures(
+        result.units_log() == self.units_log()
+            && result.exponent_log() == self.unit_exponent_log()
+            && result.value38() == self.scaled38()
+    ))]
+    pub fn to_decimal(self) -> Decimal {
+        Decimal::from_raw(self.units, self.unit_exponent())
+    }
+
+    /// The same amount with its currency carried at run time.
+    #[cfg_attr(creusot, ensures(
+        result.units_log() == self.units_log()
+            && result.currency_log().deep_model() == self.code_log().deep_model()
+    ))]
+    pub fn to_any(self) -> Amount<CurrencyCode, SUB> {
+        Amount::of(self.currency.currency_code(), self.units)
+    }
+
+    /// `amount` as an amount of this currency type. `CurrencyMismatch` exactly
+    /// when `C` is a static currency and `amount` is in another one; never for
+    /// a runtime currency.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.units_log() == amount.units_log()
+            && a.code_log().deep_model() == amount.code_log().deep_model(),
+        Err(_) => true,
+    }))]
+    pub fn try_from_any(amount: Amount<CurrencyCode, SUB>) -> Result<Self, CurrencyMismatch> {
+        match C::from_code(amount.currency) {
+            Ok(currency) => Ok(Self::of(currency, amount.units)),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The units as an `i64`, for a 64-bit column or wire format. `Overflow`
+    /// exactly when they are above `i64::MAX`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(n) => n@ == self.units_log(),
+        Err(_) => self.units_log() > i64::MAX@,
+    }))]
+    pub fn to_i64(self) -> Result<i64, Overflow> {
+        units_to_i64(self.units)
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Eq for Amount<C, SUB> {}
+/// `units` as an `i64`. `Overflow` exactly when it is above `i64::MAX`.
+#[cfg_attr(creusot, ensures(match result {
+    Ok(n) => n@ == units@,
+    Err(_) => units@ > i64::MAX@,
+}))]
+// The range is checked on the line before the cast, and Creusot proves the
+// cast keeps the value (the `ensures`).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn units_to_i64(units: u128) -> Result<i64, Overflow> {
+    if units > MAX_I64_UNITS {
+        return Err(Overflow);
+    }
+    Ok(units as i64)
+}
+
+/// `i64::MAX`, as a `u128`.
+const MAX_I64_UNITS: u128 = 9_223_372_036_854_775_807;
+
+/// The order of two unit counts.
+#[cfg_attr(creusot, ensures(result == a@.cmp_log(b@)))]
+fn cmp_units(a: u128, b: u128) -> Ordering {
+    if a < b {
+        Ordering::Less
+    } else if a == b {
+        Ordering::Equal
+    } else {
+        Ordering::Greater
+    }
+}
+
+/// Equal when the currencies are equal and the unit counts are equal.
+impl<C: Currency, const SUB: u8> PartialEq for Amount<C, SUB> {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        self.currency.currency_code() == other.currency.currency_code() && self.units == other.units
+    }
+}
+
+impl<C: Currency, const SUB: u8> Eq for Amount<C, SUB> {}
 
 impl<C: StaticCurrency, const SUB: u8> PartialOrd for Amount<C, SUB> {
     #[cfg_attr(creusot, ensures(
@@ -416,6 +651,12 @@ macro_rules! impl_widen {
                             );
                             true
                         });
+                        proof_assert!(rescaled_value(
+                            units@,
+                            Amount::<C, $to>::exponent_log(),
+                            self.units_log(),
+                            Self::exponent_log(),
+                        ));
                         let t = Amount::<C, $to>::from_units(units);
                         proof_assert!(t.units_log() == units@);
                         proof_assert!(t.value38() == self.value38());
@@ -450,6 +691,12 @@ macro_rules! impl_widen {
                             lemma_pow10_pos($to - $from);
                             true
                         });
+                        proof_assert!(rescaled_value(
+                            units@,
+                            SignedAmount::<C, $to>::exponent_log(),
+                            self.magnitude_log(),
+                            Self::exponent_log(),
+                        ));
                         // A negative amount has a nonzero magnitude, so the
                         // widened units are nonzero and the sign is kept.
                         proof_assert!(self.negative_log() ==> units@ != 0);
@@ -501,6 +748,12 @@ macro_rules! impl_widen_and_narrow {
                         );
                         true
                     });
+                    proof_assert!(rescaled_value(
+                        self.units_log(),
+                        Self::exponent_log(),
+                        q@,
+                        Amount::<C, $coarse>::exponent_log(),
+                    ));
                     let t = Amount::<C, $coarse>::from_units(q);
                     proof_assert!(t.units_log() == q@);
                     proof_assert!(t.value38() == self.value38());
@@ -558,6 +811,12 @@ macro_rules! impl_widen_and_narrow {
                         );
                         true
                     });
+                    proof_assert!(rescaled_value(
+                        self.magnitude_log(),
+                        Self::exponent_log(),
+                        q@,
+                        SignedAmount::<C, $coarse>::exponent_log(),
+                    ));
                     let t = SignedAmount::<C, $coarse>::from_parts(self.negative, q);
                     proof_assert!(t.magnitude_log() == q@);
                     proof_assert!(t.signed_units_log() * pow10_spec(38 - SignedAmount::<C, $coarse>::exponent_log())
@@ -605,23 +864,23 @@ impl_precision_pairs!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
 /// A signed amount of currency `C`, in sign-and-magnitude form. Zero is never
 /// negative.
 #[derive(Debug)]
-pub struct SignedAmount<C: StaticCurrency, const SUB: u8 = 0> {
+pub struct SignedAmount<C: Currency, const SUB: u8 = 0> {
     negative: bool,
     units: u128,
-    _currency: PhantomData<C>,
+    currency: C,
 }
 
-impl<C: StaticCurrency, const SUB: u8> Clone for SignedAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> Clone for SignedAmount<C, SUB> {
     #[cfg_attr(creusot, ensures(result == *self))]
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Copy for SignedAmount<C, SUB> {}
+impl<C: Currency, const SUB: u8> Copy for SignedAmount<C, SUB> {}
 
 #[cfg(creusot)]
-impl<C: StaticCurrency, const SUB: u8> Invariant for SignedAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> Invariant for SignedAmount<C, SUB> {
     #[logic(open)]
     fn invariant(self) -> bool {
         pearlite! { !(self.negative_log() && self.magnitude_log() == 0) }
@@ -629,7 +888,7 @@ impl<C: StaticCurrency, const SUB: u8> Invariant for SignedAmount<C, SUB> {
 }
 
 #[cfg(creusot)]
-impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> SignedAmount<C, SUB> {
     /// Whether the amount is below zero.
     #[logic]
     pub fn negative_log(self) -> bool {
@@ -651,6 +910,34 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
         }
     }
 
+    /// The currency.
+    #[logic]
+    pub fn currency_log(self) -> C {
+        self.currency
+    }
+
+    /// The code of the currency.
+    #[logic(open)]
+    pub fn code_log(self) -> CurrencyCode {
+        self.currency_log().code_log()
+    }
+
+    /// The decimal exponent of one unit, from the currency of this amount.
+    #[logic(open)]
+    pub fn unit_exponent_log(self) -> Int {
+        amount_exponent_log::<C, SUB>(self.currency_log())
+    }
+
+    /// The value multiplied by `10^38`, from the currency of this amount. For
+    /// a static currency this is [`SignedAmount::value38`].
+    #[logic(open)]
+    pub fn scaled38(self) -> Int {
+        pearlite! { self.signed_units_log() * pow10_spec(38 - self.unit_exponent_log()) }
+    }
+}
+
+#[cfg(creusot)]
+impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
     /// The decimal exponent of one unit.
     #[logic(open)]
     pub fn exponent_log() -> Int {
@@ -664,13 +951,14 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
     }
 }
 
+/// The model is the signed units and the currency.
 #[cfg(creusot)]
-impl<C: StaticCurrency, const SUB: u8> DeepModel for SignedAmount<C, SUB> {
-    type DeepModelTy = Int;
+impl<C: Currency, const SUB: u8> DeepModel for SignedAmount<C, SUB> {
+    type DeepModelTy = (Int, <CurrencyCode as DeepModel>::DeepModelTy);
 
     #[logic(open)]
-    fn deep_model(self) -> Int {
-        self.signed_units_log()
+    fn deep_model(self) -> Self::DeepModelTy {
+        (self.signed_units_log(), self.code_log().deep_model())
     }
 }
 
@@ -685,12 +973,7 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
             && result.negative_log() == (negative && units@ != 0)
     ))]
     const fn from_parts(negative: bool, units: u128) -> Self {
-        let () = Precision::<C, SUB>::VALID;
-        Self {
-            negative: negative && units != 0,
-            units,
-            _currency: PhantomData,
-        }
+        Self::of(C::INSTANCE, negative, units)
     }
 
     /// `-units` if `negative`, else `units`.
@@ -706,6 +989,40 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
     #[cfg_attr(creusot, ensures(result.signed_units_log() == 0))]
     pub const fn zero() -> Self {
         Self::from_parts(false, 0)
+    }
+
+    /// The decimal exponent of one unit: `C::MINOR_EXPONENT + SUB`.
+    #[cfg_attr(creusot, ensures(result@ == Self::exponent_log() && result@ <= 38))]
+    pub const fn exponent() -> u8 {
+        let () = Precision::<C, SUB>::VALID;
+        unit_exponent::<C, SUB>()
+    }
+}
+
+impl<C: Currency, const SUB: u8> SignedAmount<C, SUB> {
+    /// A signed amount of `currency` from its sign and magnitude; zero is
+    /// never negative. For a static currency, [`SignedAmount::new`] needs no
+    /// currency argument.
+    #[cfg_attr(creusot, ensures(
+        result.magnitude_log() == units@
+            && result.negative_log() == (negative && units@ != 0)
+            && result.currency_log() == currency
+    ))]
+    pub const fn of(currency: C, negative: bool, units: u128) -> Self {
+        let () = Precision::<C, SUB>::VALID;
+        Self {
+            negative: negative && units != 0,
+            units,
+            currency,
+        }
+    }
+
+    /// Zero units of `currency`.
+    #[cfg_attr(creusot, ensures(
+        result.signed_units_log() == 0 && result.currency_log() == currency
+    ))]
+    pub const fn zero_of(currency: C) -> Self {
+        Self::of(currency, false, 0)
     }
 
     /// Whether this is zero.
@@ -726,106 +1043,255 @@ impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
         self.units
     }
 
+    /// The code of the currency.
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
+    pub fn currency(self) -> CurrencyCode {
+        self.currency.currency_code()
+    }
+
+    /// The currency as its own type: the marker of a static currency, or the
+    /// code of a runtime one.
+    #[cfg_attr(creusot, ensures(result == self.currency_log()))]
+    pub const fn currency_instance(self) -> C {
+        self.currency
+    }
+
     /// The magnitude, as an unsigned amount.
-    #[cfg_attr(creusot, ensures(result.units_log() == self.magnitude_log()))]
+    #[cfg_attr(creusot, ensures(
+        result.units_log() == self.magnitude_log() && result.currency_log() == self.currency_log()
+    ))]
     pub fn magnitude(self) -> Amount<C, SUB> {
-        Amount::from_units(self.units)
+        Amount::of(self.currency, self.units)
     }
 
     /// The absolute value.
-    #[cfg_attr(creusot, ensures(result.signed_units_log() == self.magnitude_log()))]
+    #[cfg_attr(creusot, ensures(
+        result.signed_units_log() == self.magnitude_log()
+            && result.currency_log() == self.currency_log()
+    ))]
     pub fn abs(self) -> Self {
-        Self::from_parts(false, self.units)
+        Self::of(self.currency, false, self.units)
     }
 
-    /// The decimal exponent of one unit: `C::MINOR_EXPONENT + SUB`.
-    #[cfg_attr(creusot, ensures(result@ == Self::exponent_log() && result@ <= 38))]
-    pub const fn exponent() -> u8 {
-        let () = Precision::<C, SUB>::VALID;
-        unit_exponent::<C, SUB>()
+    /// The decimal exponent of one unit: the minor exponent of the currency
+    /// plus `SUB`. For a static currency this is [`SignedAmount::exponent`].
+    #[cfg_attr(creusot, ensures(result@ == self.unit_exponent_log() && result@ <= 38))]
+    pub fn unit_exponent(self) -> u8 {
+        amount_exponent::<C, SUB>(self.currency)
     }
 
     /// `-self`.
     // Money types implement no operator traits: arithmetic is by named method.
     #[allow(clippy::should_implement_trait)]
-    #[cfg_attr(creusot, ensures(result.signed_units_log() == -self.signed_units_log()))]
+    #[cfg_attr(creusot, ensures(
+        result.signed_units_log() == -self.signed_units_log()
+            && result.currency_log() == self.currency_log()
+    ))]
     pub fn neg(self) -> Self {
-        Self::from_parts(!self.negative, self.units)
+        Self::of(self.currency, !self.negative, self.units)
     }
 
-    /// `self + other`. `Overflow` exactly when the magnitude of the sum does
-    /// not fit.
+    /// `self + other`, in the same currency. `CurrencyMismatch` exactly when
+    /// the currencies differ (never for a static currency), `Overflow` exactly
+    /// when they are equal and the magnitude of the sum does not fit.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.signed_units_log() == self.signed_units_log() + other.signed_units_log(),
-        Err(_) =>
-            self.signed_units_log() + other.signed_units_log() > u128::MAX@
-            || self.signed_units_log() + other.signed_units_log() < -u128::MAX@,
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.signed_units_log() == self.signed_units_log() + other.signed_units_log(),
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && (self.signed_units_log() + other.signed_units_log() > u128::MAX@
+                || self.signed_units_log() + other.signed_units_log() < -u128::MAX@),
     }))]
-    pub fn checked_add(self, other: Self) -> Result<Self, Overflow> {
+    pub fn checked_add(self, other: Self) -> Result<Self, AmountRejection> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+        }
         if self.negative == other.negative {
             match raw::checked_add(self.units, other.units) {
-                Some(units) => Ok(Self::from_parts(self.negative, units)),
-                None => Err(Overflow),
+                Some(units) => Ok(Self::of(self.currency, self.negative, units)),
+                None => Err(AmountRejection::Overflow(Overflow)),
             }
         } else if self.units >= other.units {
             // `abs_diff` is the difference of the magnitudes, in either order.
-            Ok(Self::from_parts(
+            Ok(Self::of(
+                self.currency,
                 self.negative,
                 self.units.abs_diff(other.units),
             ))
         } else {
-            Ok(Self::from_parts(
+            Ok(Self::of(
+                self.currency,
                 other.negative,
                 other.units.abs_diff(self.units),
             ))
         }
     }
 
-    /// `self - other`. `Overflow` exactly when the magnitude of the difference
-    /// does not fit.
+    /// `self - other`, in the same currency. `CurrencyMismatch` exactly when
+    /// the currencies differ (never for a static currency), `Overflow` exactly
+    /// when they are equal and the magnitude of the difference does not fit.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.signed_units_log() == self.signed_units_log() - other.signed_units_log(),
-        Err(_) =>
-            self.signed_units_log() - other.signed_units_log() > u128::MAX@
-            || self.signed_units_log() - other.signed_units_log() < -u128::MAX@,
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.signed_units_log() == self.signed_units_log() - other.signed_units_log(),
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && (self.signed_units_log() - other.signed_units_log() > u128::MAX@
+                || self.signed_units_log() - other.signed_units_log() < -u128::MAX@),
     }))]
-    pub fn checked_sub(self, other: Self) -> Result<Self, Overflow> {
+    pub fn checked_sub(self, other: Self) -> Result<Self, AmountRejection> {
         self.checked_add(other.neg())
     }
-}
 
-impl<C: StaticCurrency, const SUB: u8> From<Amount<C, SUB>> for SignedAmount<C, SUB> {
-    #[cfg_attr(creusot, ensures(result.signed_units_log() == value.units_log()))]
-    fn from(value: Amount<C, SUB>) -> Self {
-        Self::from_parts(false, value.units)
+    /// The order of the signed unit counts when the currencies are equal;
+    /// `None` when they differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+            && o == self.signed_units_log().cmp_log(other.signed_units_log()),
+        None => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+        if self.currency.currency_code() != other.currency.currency_code() {
+            return None;
+        }
+        Some(cmp_signed_units(
+            self.negative,
+            self.units,
+            other.negative,
+            other.units,
+        ))
+    }
+
+    /// The same value as a [`SignedDecimal`], at the exponent of one unit.
+    #[cfg_attr(creusot, ensures(
+        result.exponent_log() == self.unit_exponent_log() && result.value38() == self.scaled38()
+    ))]
+    pub fn to_decimal(self) -> SignedDecimal {
+        SignedDecimal::from_raw(self.negative, self.units, self.unit_exponent())
+    }
+
+    /// The same amount with its currency carried at run time.
+    #[cfg_attr(creusot, ensures(
+        result.signed_units_log() == self.signed_units_log()
+            && result.currency_log().deep_model() == self.code_log().deep_model()
+    ))]
+    pub fn to_any(self) -> SignedAmount<CurrencyCode, SUB> {
+        SignedAmount::of(self.currency.currency_code(), self.negative, self.units)
+    }
+
+    /// `amount` as an amount of this currency type. `CurrencyMismatch` exactly
+    /// when `C` is a static currency and `amount` is in another one; never for
+    /// a runtime currency.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.signed_units_log() == amount.signed_units_log()
+            && a.code_log().deep_model() == amount.code_log().deep_model(),
+        Err(_) => true,
+    }))]
+    pub fn try_from_any(amount: SignedAmount<CurrencyCode, SUB>) -> Result<Self, CurrencyMismatch> {
+        match C::from_code(amount.currency) {
+            Ok(currency) => Ok(Self::of(currency, amount.negative, amount.units)),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The signed units as an `i64`, for a 64-bit column or wire format.
+    /// `Overflow` exactly when the magnitude is above `i64::MAX`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(n) => n@ == self.signed_units_log(),
+        Err(_) => self.magnitude_log() > i64::MAX@,
+    }))]
+    // The `match` is written out, as in `raw`.
+    #[allow(clippy::question_mark)]
+    pub fn to_i64(self) -> Result<i64, Overflow> {
+        let magnitude = match units_to_i64(self.units) {
+            Ok(magnitude) => magnitude,
+            Err(e) => return Err(e),
+        };
+        if self.negative {
+            negate_i64(magnitude)
+        } else {
+            Ok(magnitude)
+        }
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> TryFrom<SignedAmount<C, SUB>> for Amount<C, SUB> {
+/// `-magnitude` for a magnitude in `0..=i64::MAX`. Cannot fail: the negation
+/// is at least `-i64::MAX`.
+#[cfg_attr(creusot, requires(0 <= magnitude@))]
+#[cfg_attr(creusot, ensures(match result {
+    Ok(n) => n@ == -magnitude@,
+    Err(_) => false,
+}))]
+pub(crate) fn negate_i64(magnitude: i64) -> Result<i64, Overflow> {
+    match 0i64.checked_sub(magnitude) {
+        Some(value) => Ok(value),
+        // Proved unreachable: `0 - magnitude` is at least `-i64::MAX`.
+        None => {
+            proof_assert!(false);
+            Err(Overflow)
+        }
+    }
+}
+
+/// The order of two signed unit counts, each a sign and a magnitude with no
+/// negative zero.
+#[cfg_attr(creusot, requires(!(an && au@ == 0) && !(bn && bu@ == 0)))]
+#[cfg_attr(creusot, ensures(
+    result == (if an { -au@ } else { au@ }).cmp_log(if bn { -bu@ } else { bu@ })
+))]
+fn cmp_signed_units(an: bool, au: u128, bn: bool, bu: u128) -> Ordering {
+    match (an, bn) {
+        (false, true) => Ordering::Greater,
+        (true, false) => Ordering::Less,
+        (false, false) => cmp_units(au, bu),
+        (true, true) => cmp_units(bu, au),
+    }
+}
+
+impl<C: Currency, const SUB: u8> From<Amount<C, SUB>> for SignedAmount<C, SUB> {
+    #[cfg_attr(creusot, ensures(
+        result.signed_units_log() == value.units_log()
+            && result.currency_log() == value.currency_log()
+    ))]
+    fn from(value: Amount<C, SUB>) -> Self {
+        Self::of(value.currency, false, value.units)
+    }
+}
+
+impl<C: Currency, const SUB: u8> TryFrom<SignedAmount<C, SUB>> for Amount<C, SUB> {
     type Error = Negative;
 
     /// `Negative` exactly when the amount is below zero.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(a) => a.units_log() == value.signed_units_log(),
+        Ok(a) => a.units_log() == value.signed_units_log()
+            && a.currency_log() == value.currency_log(),
         Err(_) => value.signed_units_log() < 0,
     }))]
     fn try_from(value: SignedAmount<C, SUB>) -> Result<Self, Self::Error> {
         if value.negative {
             Err(Negative)
         } else {
-            Ok(Self::from_units(value.units))
+            Ok(Self::of(value.currency, value.units))
         }
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> PartialEq for SignedAmount<C, SUB> {
+/// Equal when the currencies are equal and the signed unit counts are equal.
+impl<C: Currency, const SUB: u8> PartialEq for SignedAmount<C, SUB> {
     #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
     fn eq(&self, other: &Self) -> bool {
-        self.negative == other.negative && self.units == other.units
+        self.currency.currency_code() == other.currency.currency_code()
+            && self.negative == other.negative
+            && self.units == other.units
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Eq for SignedAmount<C, SUB> {}
+impl<C: Currency, const SUB: u8> Eq for SignedAmount<C, SUB> {}
 
 impl<C: StaticCurrency, const SUB: u8> PartialOrd for SignedAmount<C, SUB> {
     #[cfg_attr(creusot, ensures(
@@ -861,30 +1327,6 @@ impl<C: StaticCurrency, const SUB: u8> Ord for SignedAmount<C, SUB> {
                 }
             }
         }
-    }
-}
-
-// ------------------------------------------------------------------ to decimal
-
-impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
-    /// The same value as a [`Decimal`], at exponent `EXPONENT`.
-    #[cfg_attr(creusot, ensures(
-        result.value38() == self.value38()
-            && result.units_log() == self.units_log()
-            && result.exponent_log() == Self::exponent_log()
-    ))]
-    pub fn to_decimal(self) -> Decimal {
-        Decimal::from_raw(self.units, Self::exponent())
-    }
-}
-
-impl<C: StaticCurrency, const SUB: u8> SignedAmount<C, SUB> {
-    /// The same value as a [`SignedDecimal`], at exponent `EXPONENT`.
-    #[cfg_attr(creusot, ensures(
-        result.value38() == self.value38() && result.exponent_log() == Self::exponent_log()
-    ))]
-    pub fn to_decimal(self) -> SignedDecimal {
-        SignedDecimal::from_raw(self.negative, self.units, Self::exponent())
     }
 }
 
@@ -948,10 +1390,13 @@ mod tests {
         let b = Sats::from_units(7);
         assert_eq!(a.checked_add(b).unwrap(), Sats::from_units(12));
         assert_eq!(b.checked_sub(a).unwrap(), Sats::from_units(2));
-        assert!(matches!(a.checked_sub(b), Err(Negative)));
+        assert!(matches!(
+            a.checked_sub(b),
+            Err(UnitSubRejection::Negative(Negative))
+        ));
         assert!(matches!(
             Sats::from_units(u128::MAX).checked_add(Sats::from_units(1)),
-            Err(Overflow)
+            Err(AmountRejection::Overflow(Overflow))
         ));
         assert_eq!(Sats::ZERO.units(), 0);
         assert!(Sats::zero().is_zero());
@@ -1067,7 +1512,7 @@ mod tests {
         assert!(!a.checked_add(a.neg()).unwrap().is_negative());
         assert!(matches!(
             SignedAmount::<Usd>::new(true, u128::MAX).checked_sub(a),
-            Err(Overflow)
+            Err(AmountRejection::Overflow(Overflow))
         ));
         assert_eq!(
             SignedAmount::<Usd>::new(true, u128::MAX)

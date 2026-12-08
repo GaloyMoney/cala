@@ -10,6 +10,7 @@ pub use crate::currency_table::CurrencyCode;
 
 #[cfg(creusot)]
 use creusot_std::{
+    logic::Int,
     macros::{ensures, logic, trusted},
     model::DeepModel,
 };
@@ -77,8 +78,23 @@ macro_rules! currency_codes {
                 }
             }
 
+            /// The number of decimal places of the minor unit, in logic: the
+            /// table itself.
+            #[cfg(creusot)]
+            #[logic(open)]
+            pub fn table_exponent_log(self) -> Int {
+                pearlite! {
+                    match self {
+                        $(CurrencyCode::$variant => $exponent,)+
+                    }
+                }
+            }
+
             /// The number of decimal places of the minor unit: 2 for USD,
-            /// 8 for BTC.
+            /// 8 for BTC. At most 26 for every row.
+            #[cfg_attr(creusot, creusot_std::macros::ensures(
+                result@ == self.table_exponent_log() && result@ <= 26
+            ))]
             pub const fn minor_exponent(self) -> u8 {
                 match self {
                     $(CurrencyCode::$variant => $exponent,)+
@@ -155,8 +171,38 @@ impl fmt::Debug for CurrencyCode {
     }
 }
 
+impl AsRef<str> for CurrencyCode {
+    #[cfg_attr(creusot, trusted)]
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+/// What every currency type also is, so that a value holding one can be
+/// compared, hashed, printed and sent between threads: `Eq`, `Hash`, `Debug`,
+/// `Send` and `Sync`. Implemented for every type that has them.
+///
+/// Under `cargo creusot` the trait requires nothing: no proof uses these, and
+/// [`CurrencyCode`] has its hash and order only in a normal build.
+#[cfg(not(creusot))]
+pub trait CurrencyBounds: Eq + core::hash::Hash + fmt::Debug + Send + Sync {}
+
+#[cfg(not(creusot))]
+impl<T: Eq + core::hash::Hash + fmt::Debug + Send + Sync> CurrencyBounds for T {}
+
+/// See the normal-build definition: under `cargo creusot` it requires nothing.
+#[cfg(creusot)]
+pub trait CurrencyBounds {}
+
+#[cfg(creusot)]
+impl<T> CurrencyBounds for T {}
+
+/// The largest minor exponent a currency may have: an amount can carry 12
+/// more digits, and a `u128` holds at most 38.
+pub const MAX_MINOR_EXPONENT: u8 = 26;
+
 /// A currency known at compile time. Define one with [`define_currency!`].
-pub trait StaticCurrency: Copy + 'static {
+pub trait StaticCurrency: Copy + 'static + CurrencyBounds {
     /// The currency code.
     const CODE: CurrencyCode;
     /// The number of decimal places of the minor unit: 2 for USD, 8 for BTC.
@@ -172,11 +218,31 @@ pub trait StaticCurrency: Copy + 'static {
 /// compile, and by [`CurrencyCode`] itself ([`AnyCurrency`]), where the
 /// currency is a stored value and a mismatch is a rejection. A type written
 /// once over `C: Currency` serves both.
-pub trait Currency: Copy + 'static {
+pub trait Currency: Copy + 'static + CurrencyBounds {
+    /// The one value of this type when the currency is fixed by the type;
+    /// `None` when it is carried at run time.
+    const STATIC: Option<Self>;
+
+    /// The minor exponent when the currency is fixed by the type; `None` when
+    /// it is carried at run time. Used for the compile-time bounds check of an
+    /// amount type.
+    const STATIC_MINOR_EXPONENT: Option<u8>;
+
     /// The code this currency stands for.
     #[cfg(creusot)]
     #[logic]
     fn code_log(self) -> CurrencyCode;
+
+    /// The number of decimal places of the minor unit, in logic.
+    #[cfg(creusot)]
+    #[logic]
+    fn minor_exponent_log(self) -> Int;
+
+    /// The number of decimal places of the minor unit: 2 for USD, 8 for BTC.
+    /// At most 26. For a static currency it is `MINOR_EXPONENT`; for a
+    /// runtime one it is the row of the table.
+    #[cfg_attr(creusot, ensures(result@ == self.minor_exponent_log() && result@ <= 26))]
+    fn minor_exponent(self) -> u8;
 
     /// The code this currency stands for.
     #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
@@ -196,10 +262,24 @@ pub trait Currency: Copy + 'static {
 pub type AnyCurrency = CurrencyCode;
 
 impl Currency for CurrencyCode {
+    const STATIC: Option<Self> = None;
+    const STATIC_MINOR_EXPONENT: Option<u8> = None;
+
     #[cfg(creusot)]
     #[logic(open)]
     fn code_log(self) -> CurrencyCode {
         self
+    }
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn minor_exponent_log(self) -> Int {
+        self.table_exponent_log()
+    }
+
+    #[cfg_attr(creusot, ensures(result@ == self.minor_exponent_log() && result@ <= 26))]
+    fn minor_exponent(self) -> u8 {
+        CurrencyCode::minor_exponent(self)
     }
 
     #[cfg_attr(creusot, ensures(result == self))]
@@ -217,10 +297,31 @@ impl Currency for CurrencyCode {
 }
 
 impl<C: StaticCurrency> Currency for C {
+    const STATIC: Option<Self> = Some(C::INSTANCE);
+    const STATIC_MINOR_EXPONENT: Option<u8> = Some(C::MINOR_EXPONENT);
+
     #[cfg(creusot)]
     #[logic(open)]
     fn code_log(self) -> CurrencyCode {
         C::CODE
+    }
+
+    // Capped at 26, as the exponent of an amount is. The compile-time check
+    // of an amount type rejects a larger one, so the cap never applies in a
+    // built program.
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn minor_exponent_log(self) -> Int {
+        pearlite! { if C::MINOR_EXPONENT@ > 26 { 26 } else { C::MINOR_EXPONENT@ } }
+    }
+
+    #[cfg_attr(creusot, ensures(result@ == self.minor_exponent_log() && result@ <= 26))]
+    fn minor_exponent(self) -> u8 {
+        if C::MINOR_EXPONENT > MAX_MINOR_EXPONENT {
+            MAX_MINOR_EXPONENT
+        } else {
+            C::MINOR_EXPONENT
+        }
     }
 
     #[cfg_attr(creusot, ensures(result.deep_model() == C::CODE.deep_model()))]
@@ -238,6 +339,32 @@ impl<C: StaticCurrency> Currency for C {
         }
         Ok(C::INSTANCE)
     }
+}
+
+/// The marker struct of [`define_currency!`], with the traits a currency type
+/// has in a normal build.
+#[cfg(not(creusot))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __currency_marker {
+    ($name:ident, $code:path) => {
+        #[doc = concat!("The currency `", stringify!($code), "`.")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name;
+    };
+}
+
+/// The marker struct of [`define_currency!`] under `cargo creusot`: equality,
+/// order and hash are not used by any proof.
+#[cfg(creusot)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __currency_marker {
+    ($name:ident, $code:path) => {
+        #[doc = concat!("The currency `", stringify!($code), "`.")]
+        #[derive(Clone, Copy, Debug)]
+        pub struct $name;
+    };
 }
 
 /// Defines a zero-sized currency marker type implementing [`StaticCurrency`]
@@ -264,9 +391,7 @@ impl<C: StaticCurrency> Currency for C {
 #[macro_export]
 macro_rules! define_currency {
     ($name:ident, $code:path) => {
-        #[doc = concat!("The currency `", stringify!($code), "`.")]
-        #[derive(Clone, Copy, Debug)]
-        pub struct $name;
+        $crate::__currency_marker!($name, $code);
 
         impl $crate::StaticCurrency for $name {
             const CODE: $crate::CurrencyCode = $code;

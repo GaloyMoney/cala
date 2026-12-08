@@ -57,6 +57,8 @@ mod std_traits;
 
 #[cfg(any(feature = "sqlx", test))]
 mod pg;
+#[cfg(all(feature = "sqlx", feature = "serde"))]
+mod pg_json;
 #[cfg(feature = "sqlx")]
 mod pg_units;
 #[cfg(feature = "json-schema")]
@@ -69,7 +71,7 @@ mod serde_calc;
 mod serde_impls;
 
 #[cfg(feature = "serde")]
-pub use serde_calc::{decimal_number, integer_units, signed_decimal_number, signed_integer_units};
+pub use serde_calc::{decimal_number, signed_decimal_number};
 
 #[cfg(creusot)]
 pub use allocate::{running_share, sum_units, total_weight};

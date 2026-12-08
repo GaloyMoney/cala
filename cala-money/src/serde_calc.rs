@@ -4,21 +4,20 @@
 //! |---|---|
 //! | `Rounding` | `"toward_zero"`, `"away_from_zero"` or `"half_away_from_zero"` |
 //! | `RoundingSpec` | `{"exponent": 6, "rounding": "toward_zero"}` |
-//! | `Ratio`, `Share` | `{"num": "<integer>", "den": "<integer>"}` |
-//! | `Rate<Base, Quote, ..>` | `{"quote_units": "<integer>", "base_units": "<integer>"}` |
-//! | `AnyRate` | `{"base": "<code>", "quote": "<code>", "num": "<integer>", "den": "<integer>"}` |
+//! | `Ratio`, `Share` | `{"num": <integer>, "den": <integer>}` |
+//! | `Rate<Base, Quote, ..>` | `{"quote_units": <integer>, "base_units": <integer>}` |
+//! | `AnyRate` | `{"base": "<code>", "quote": "<code>", "num": <integer>, "den": <integer>}` |
 //! | `AnnualRate` | the percentage, as a `Decimal` |
 //! | `DayCount` | `"actual_365_fixed"` or `"actual_360"` |
 //! | `NonZeroAmount<C, SUB>` | as `Amount<C, SUB>` |
 //!
-//! An integer is written as a string, as for `Amount`, and read from a string
-//! or a JSON integer. Reading checks what the constructor checks: a zero
-//! denominator, a share above the whole and a zero amount are errors.
+//! An integer is written as for `Amount`: a JSON number when it fits in 64
+//! bits, a string above that, and read from either. Reading checks what the
+//! constructor checks: a zero denominator, a share above the whole and a zero
+//! amount are errors.
 //!
-//! [`integer_units`] and [`signed_integer_units`] write an amount as a JSON
-//! integer instead, for `#[serde(with = "...")]` on a field whose readers
-//! expect a number. [`decimal_number`] and [`signed_decimal_number`] read a
-//! decimal from a JSON float as well, for a field filled by an outside feed.
+//! [`decimal_number`] and [`signed_decimal_number`] read a decimal from a JSON
+//! float as well, for a field filled by an outside feed.
 //!
 //! Error messages name what was expected, never the input.
 
@@ -26,27 +25,9 @@ use serde::de::{self, Deserialize, Deserializer};
 use serde::ser::{Serialize, Serializer};
 
 use crate::{
-    Amount, AnnualRate, AnyRate, CurrencyCode, DayCount, Decimal, NonZeroAmount, Rate, Ratio,
-    Rounding, RoundingSpec, Share, StaticCurrency, serde_impls::UnitsVisitor,
+    Amount, AnnualRate, AnyRate, Currency, CurrencyCode, DayCount, Decimal, NonZeroAmount, Rate,
+    Ratio, Rounding, RoundingSpec, Share, StaticCurrency, serde_impls::Units,
 };
-
-/// A `u128` as a string, read from a string or a JSON integer.
-struct Units(u128);
-
-impl Serialize for Units {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for Units {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let (_, units) = deserializer.deserialize_any(UnitsVisitor {
-            allow_negative: false,
-        })?;
-        Ok(Units(units))
-    }
-}
 
 impl Serialize for Rounding {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -227,43 +208,16 @@ impl<'de> Deserialize<'de> for DayCount {
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> Serialize for NonZeroAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> Serialize for NonZeroAmount<C, SUB> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.get().serialize(serializer)
     }
 }
 
-impl<'de, C: StaticCurrency, const SUB: u8> Deserialize<'de> for NonZeroAmount<C, SUB> {
+impl<'de, C: Currency, const SUB: u8> Deserialize<'de> for NonZeroAmount<C, SUB> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         NonZeroAmount::new(Amount::deserialize(deserializer)?)
             .ok_or_else(|| de::Error::custom("expected an amount that is not zero"))
-    }
-}
-
-/// An [`Amount`] as a JSON integer, for `#[serde(with = "cala_money::integer_units")]`.
-///
-/// The units are written as a number when they fit in 64 bits, which a JSON
-/// number can carry, and as a string otherwise. Reading is that of `Amount`: a
-/// string or an integer.
-pub mod integer_units {
-    use super::*;
-
-    /// Writes the units as a JSON integer.
-    pub fn serialize<C: StaticCurrency, const SUB: u8, S: Serializer>(
-        amount: &Amount<C, SUB>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match u64::try_from(amount.units()) {
-            Ok(units) => serializer.serialize_u64(units),
-            Err(_) => amount.serialize(serializer),
-        }
-    }
-
-    /// Reads the units from a string or a JSON integer.
-    pub fn deserialize<'de, C: StaticCurrency, const SUB: u8, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Amount<C, SUB>, D::Error> {
-        Amount::deserialize(deserializer)
     }
 }
 
@@ -319,39 +273,6 @@ pub mod signed_decimal_number {
     }
 }
 
-/// A [`SignedAmount`](crate::SignedAmount) as a JSON integer, for
-/// `#[serde(with = "cala_money::signed_integer_units")]`. As
-/// [`integer_units`], with a sign.
-pub mod signed_integer_units {
-    use super::*;
-    use crate::SignedAmount;
-
-    /// Writes the signed units as a JSON integer.
-    pub fn serialize<C: StaticCurrency, const SUB: u8, S: Serializer>(
-        amount: &SignedAmount<C, SUB>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let signed = i64::try_from(amount.units()).ok().and_then(|units| {
-            if amount.is_negative() {
-                units.checked_neg()
-            } else {
-                Some(units)
-            }
-        });
-        match signed {
-            Some(units) => serializer.serialize_i64(units),
-            None => amount.serialize(serializer),
-        }
-    }
-
-    /// Reads the signed units from a string or a JSON integer.
-    pub fn deserialize<'de, C: StaticCurrency, const SUB: u8, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<SignedAmount<C, SUB>, D::Error> {
-        SignedAmount::deserialize(deserializer)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,7 +317,7 @@ mod tests {
         let value = serde_json::to_value(ratio).unwrap();
         assert_eq!(
             value,
-            json!({"num": "340282366920938463463374607431768211455", "den": "3"})
+            json!({"num": "340282366920938463463374607431768211455", "den": 3})
         );
         let back: Ratio = serde_json::from_value(value).unwrap();
         assert_eq!((back.num(), back.den()), (u128::MAX, 3));
@@ -406,7 +327,7 @@ mod tests {
         let share: Share = serde_json::from_value(json!({"num": "1", "den": "4"})).unwrap();
         assert_eq!(
             serde_json::to_value(share).unwrap(),
-            json!({"num": "1", "den": "4"})
+            json!({"num": 1, "den": 4})
         );
         assert!(serde_json::from_value::<Share>(json!({"num": "5", "den": "4"})).is_err());
     }
@@ -417,7 +338,7 @@ mod tests {
         let value = serde_json::to_value(rate).unwrap();
         assert_eq!(
             value,
-            json!({"quote_units": "6712345", "base_units": "100000000"})
+            json!({"quote_units": 6712345, "base_units": 100000000})
         );
         let back: Rate<Btc, Usd> = serde_json::from_value(value).unwrap();
         assert_eq!(
@@ -434,7 +355,7 @@ mod tests {
         let value = serde_json::to_value(any).unwrap();
         assert_eq!(
             value,
-            json!({"base": "BTC", "quote": "USD", "num": "6712345", "den": "100"})
+            json!({"base": "BTC", "quote": "USD", "num": 6712345, "den": 100})
         );
         let back: AnyRate = serde_json::from_value(value).unwrap();
         assert_eq!(
@@ -464,7 +385,7 @@ mod tests {
     #[test]
     fn a_non_zero_amount_rejects_zero() {
         let one = Amount::<Usd>::from_units(1).non_zero().unwrap();
-        assert_eq!(serde_json::to_value(one).unwrap(), json!("1"));
+        assert_eq!(serde_json::to_value(one).unwrap(), json!(1));
         let back: NonZeroAmount<Usd> = serde_json::from_value(json!("1")).unwrap();
         assert_eq!(back.get().units(), 1);
         assert!(serde_json::from_value::<NonZeroAmount<Usd>>(json!("0")).is_err());
@@ -473,9 +394,7 @@ mod tests {
 
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Row {
-        #[serde(with = "crate::integer_units")]
         amount: Amount<Usd>,
-        #[serde(with = "crate::signed_integer_units")]
         delta: SignedAmount<Usd>,
     }
 

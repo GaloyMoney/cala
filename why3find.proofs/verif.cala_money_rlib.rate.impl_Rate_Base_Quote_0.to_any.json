@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_exponent_Base": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_exponent_Quote": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_ratio": { "prover": "z3", "time": 0.006 },
+      "vc_to_any_Base": { "prover": "z3", "time": 0.524 },
+      "vc_try_new": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_widen": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

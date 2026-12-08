@@ -5,7 +5,27 @@
       "vc_checked_add": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_law_mul_ratio_split_C": { "prover": "z3", "time": 0.382 },
+      "vc_law_mul_ratio_split_C": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.005 },
+              { "prover": "alt-ergo", "time": 0.017 },
+              { "prover": "alt-ergo", "time": 0.025 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.012 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "z3", "time": 0.028 },
+              { "prover": "alt-ergo", "time": 0.013 }
+            ]
+          }
+        ]
+      },
       "vc_mul_ratio_C": { "prover": "alt-ergo", "time": 0.006 }
     }
   }

@@ -6,11 +6,16 @@
 //! then once, as the [`RoundingSpec`] says. A conversion of an amount in the
 //! wrong currency is a rejection.
 
+use core::cmp::Ordering;
+
 use crate::{
-    AmountRejection, AnyAmount, CurrencyCode, CurrencyMismatch, Decimal, DecimalAmount,
-    DivisionByZero, Overflow, Ratio, RatioRejection, RoundingSpec, raw,
+    Amount, AmountRejection, AnyAmount, AnyCurrency, CurrencyCode, CurrencyMismatch, Decimal,
+    DecimalAmount, DivisionByZero, Overflow, Rate, Ratio, RatioRejection, RoundingSpec,
+    StaticCurrency, raw,
 };
 
+#[cfg(creusot)]
+use crate::amount::amount_exponent_log;
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
@@ -207,6 +212,191 @@ impl AnyRate {
                 ratio,
             }),
             Err(e) => Err(e),
+        }
+    }
+
+    /// This rate multiplied by `factor`, between the same currencies. Exact,
+    /// as [`Ratio::checked_mul`]. For a price with a spread, multiply by
+    /// `1 + spread` as a ratio and convert once.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.base_log() == self.base_log()
+            && r.quote_log() == self.quote_log()
+            && r.ratio_log().num_log() == self.ratio_log().num_log() * factor.num_log()
+            && r.ratio_log().den_log() == self.ratio_log().den_log() * factor.den_log(),
+        Err(_) => self.ratio_log().num_log() * factor.num_log() > u128::MAX@
+            || self.ratio_log().den_log() * factor.den_log() > u128::MAX@,
+    }))]
+    pub fn checked_mul_ratio(self, factor: Ratio) -> Result<Self, Overflow> {
+        match self.ratio.checked_mul(factor) {
+            Ok(ratio) => Ok(Self {
+                base: self.base,
+                quote: self.quote,
+                ratio,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The order of the two ratios when both rates are between the same
+    /// currencies, exactly, as [`Ratio::cmp_ratio`]; `None` when the base or
+    /// the quote differs.
+    #[cfg_attr(creusot, ensures(match result {
+        Some(o) => self.base_log().deep_model() == other.base_log().deep_model()
+            && self.quote_log().deep_model() == other.quote_log().deep_model()
+            && match o {
+                Ordering::Less => self.ratio_log().num_log() * other.ratio_log().den_log()
+                    < other.ratio_log().num_log() * self.ratio_log().den_log(),
+                Ordering::Equal => self.ratio_log().num_log() * other.ratio_log().den_log()
+                    == other.ratio_log().num_log() * self.ratio_log().den_log(),
+                Ordering::Greater => self.ratio_log().num_log() * other.ratio_log().den_log()
+                    > other.ratio_log().num_log() * self.ratio_log().den_log(),
+            },
+        None => self.base_log().deep_model() != other.base_log().deep_model()
+            || self.quote_log().deep_model() != other.quote_log().deep_model(),
+    }))]
+    pub fn partial_cmp_same_pair(&self, other: &Self) -> Option<Ordering> {
+        if self.base != other.base || self.quote != other.quote {
+            return None;
+        }
+        Some(self.ratio.cmp_ratio(other.ratio))
+    }
+
+    /// `amount` of the base currency, in units, as units of the quote
+    /// currency: `amount * num * 10^qe / (den * 10^be)`, rounded once with
+    /// `rounding`. `be` is the exponent of a unit of `amount` and `qe` that of
+    /// a unit of the result, each the minor exponent of its currency plus the
+    /// `SUB` of its type.
+    ///
+    /// `CurrencyMismatch` exactly when `amount` is not in the base currency.
+    /// `Overflow` exactly when the currency matches and `num * 10^qe`,
+    /// `den * 10^be` or the rounded result does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => amount.code_log().deep_model() == self.base_log().deep_model()
+            && r.currency_log() == self.quote_log()
+            && r.units_log() == round_div(
+                amount.units_log() * (self.ratio_log().num_log()
+                    * pow10_spec(amount_exponent_log::<AnyCurrency, OUT>(self.quote_log()))),
+                self.ratio_log().den_log() * pow10_spec(amount.unit_exponent_log()),
+                rounding),
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            amount.code_log().deep_model() != self.base_log().deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            amount.code_log().deep_model() == self.base_log().deep_model()
+            && (self.ratio_log().num_log()
+                    * pow10_spec(amount_exponent_log::<AnyCurrency, OUT>(self.quote_log()))
+                    > u128::MAX@
+                || self.ratio_log().den_log() * pow10_spec(amount.unit_exponent_log())
+                    > u128::MAX@
+                || round_div(
+                    amount.units_log() * (self.ratio_log().num_log()
+                        * pow10_spec(amount_exponent_log::<AnyCurrency, OUT>(self.quote_log()))),
+                    self.ratio_log().den_log() * pow10_spec(amount.unit_exponent_log()),
+                    rounding) > u128::MAX@),
+    }))]
+    pub fn convert_units<const SUB: u8, const OUT: u8>(
+        self,
+        amount: Amount<AnyCurrency, SUB>,
+        rounding: raw::Rounding,
+    ) -> Result<Amount<AnyCurrency, OUT>, AmountRejection> {
+        if amount.currency() != self.base {
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+        }
+        let zero = Amount::<AnyCurrency, OUT>::zero_of(self.quote);
+        let (be, qe) = (amount.unit_exponent(), zero.unit_exponent());
+        proof_assert!(zero.currency_log() == self.quote_log());
+        proof_assert!(qe@ == amount_exponent_log::<AnyCurrency, OUT>(self.quote_log()));
+        proof_assert!(be@ == amount.unit_exponent_log());
+        let num = match raw::widen(self.ratio.num(), qe) {
+            Some(num) => num,
+            None => return Err(AmountRejection::Overflow(Overflow)),
+        };
+        let den = match raw::widen(self.ratio.den(), be) {
+            Some(den) => den,
+            None => return Err(AmountRejection::Overflow(Overflow)),
+        };
+        proof_assert!({
+            lemma_pow10_pos(be@);
+            lemma_mul_grows(self.ratio_log().den_log(), pow10_spec(be@));
+            den@ >= 1
+        });
+        proof_assert!(
+            num@ == self.ratio_log().num_log()
+                * pow10_spec(amount_exponent_log::<AnyCurrency, OUT>(self.quote_log()))
+        );
+        proof_assert!(
+            den@ == self.ratio_log().den_log() * pow10_spec(amount.unit_exponent_log())
+        );
+        let units = amount.units();
+        match raw::mul_div(units, num, den, rounding) {
+            Some(converted) => {
+                proof_assert!(converted@ == round_div(units@ * num@, den@, rounding));
+                Ok(Amount::of(self.quote, converted))
+            }
+            None => {
+                proof_assert!(round_div(units@ * num@, den@, rounding) > u128::MAX@);
+                Err(AmountRejection::Overflow(Overflow))
+            }
+        }
+    }
+
+    /// This rate between the static currencies `Base` and `Quote`, in units:
+    /// `quote_units = num * 10^qe` and `base_units = den * 10^be`. Exact.
+    ///
+    /// `CurrencyMismatch` exactly when the base or the quote of this rate is
+    /// not that of the type. `Overflow` exactly when they match and one of the
+    /// two products does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.base_log().deep_model() == Base::CODE.deep_model()
+            && self.quote_log().deep_model() == Quote::CODE.deep_model()
+            && r.quote_log() == self.ratio_log().num_log()
+                * pow10_spec(Amount::<Quote, QSUB>::exponent_log())
+            && r.base_log() == self.ratio_log().den_log()
+                * pow10_spec(Amount::<Base, BSUB>::exponent_log()),
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            self.base_log().deep_model() != Base::CODE.deep_model()
+            || self.quote_log().deep_model() != Quote::CODE.deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            self.base_log().deep_model() == Base::CODE.deep_model()
+            && self.quote_log().deep_model() == Quote::CODE.deep_model()
+            && (self.ratio_log().num_log()
+                    * pow10_spec(Amount::<Quote, QSUB>::exponent_log()) > u128::MAX@
+                || self.ratio_log().den_log()
+                    * pow10_spec(Amount::<Base, BSUB>::exponent_log()) > u128::MAX@),
+    }))]
+    pub fn try_into_static<
+        Base: StaticCurrency,
+        Quote: StaticCurrency,
+        const BSUB: u8,
+        const QSUB: u8,
+    >(
+        self,
+    ) -> Result<Rate<Base, Quote, BSUB, QSUB>, AmountRejection> {
+        if self.base != Base::CODE || self.quote != Quote::CODE {
+            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+        }
+        let be = Amount::<Base, BSUB>::exponent();
+        let qe = Amount::<Quote, QSUB>::exponent();
+        let quote_units = match raw::widen(self.ratio.num(), qe) {
+            Some(quote_units) => quote_units,
+            None => return Err(AmountRejection::Overflow(Overflow)),
+        };
+        let base_units = match raw::widen(self.ratio.den(), be) {
+            Some(base_units) => base_units,
+            None => return Err(AmountRejection::Overflow(Overflow)),
+        };
+        proof_assert!({
+            lemma_pow10_pos(be@);
+            lemma_mul_grows(self.ratio_log().den_log(), pow10_spec(be@));
+            base_units@ >= 1
+        });
+        match Rate::try_from_units(quote_units, base_units) {
+            Ok(rate) => Ok(rate),
+            // Proved unreachable: the denominator is not zero, and widening
+            // keeps it so.
+            Err(_) => {
+                proof_assert!(false);
+                Err(AmountRejection::Overflow(Overflow))
+            }
         }
     }
 }

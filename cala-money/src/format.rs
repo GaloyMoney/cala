@@ -13,7 +13,6 @@
 
 use crate::{
     Amount, Currency, CurrencyCode, DecimalAmount, SignedAmount, SignedDecimalAmount,
-    StaticCurrency,
     format_table::{Region, style},
     raw,
 };
@@ -105,27 +104,37 @@ pub trait FormatMoney {
     fn formatted(&self) -> String;
 }
 
-impl<C: StaticCurrency, const SUB: u8> FormatMoney for Amount<C, SUB> {
+impl<C: Currency, const SUB: u8> FormatMoney for Amount<C, SUB> {
     #[cfg_attr(creusot, trusted)]
     fn canonical(&self) -> String {
-        canonical(false, self.units(), Self::exponent(), C::CODE)
+        canonical(false, self.units(), self.unit_exponent(), self.currency())
     }
 
     #[cfg_attr(creusot, trusted)]
     fn formatted(&self) -> String {
-        formatted(false, self.units(), Self::exponent(), C::CODE)
+        formatted(false, self.units(), self.unit_exponent(), self.currency())
     }
 }
 
-impl<C: StaticCurrency, const SUB: u8> FormatMoney for SignedAmount<C, SUB> {
+impl<C: Currency, const SUB: u8> FormatMoney for SignedAmount<C, SUB> {
     #[cfg_attr(creusot, trusted)]
     fn canonical(&self) -> String {
-        canonical(self.is_negative(), self.units(), Self::exponent(), C::CODE)
+        canonical(
+            self.is_negative(),
+            self.units(),
+            self.unit_exponent(),
+            self.currency(),
+        )
     }
 
     #[cfg_attr(creusot, trusted)]
     fn formatted(&self) -> String {
-        formatted(self.is_negative(), self.units(), Self::exponent(), C::CODE)
+        formatted(
+            self.is_negative(),
+            self.units(),
+            self.unit_exponent(),
+            self.currency(),
+        )
     }
 }
 

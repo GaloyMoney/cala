@@ -2,7 +2,32 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_check_balanced": { "prover": "cvc4", "time": 1.1 },
+      "vc_check_balanced": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.017 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.022 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.02 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.021 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.022 },
+              { "prover": "cvc5", "time": 0.116 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.007 }
+            ]
+          }
+        ]
+      },
       "vc_checked_add": { "prover": "z3", "time": 0.007 },
       "vc_elim_Err": { "prover": "z3", "time": 0.007 },
       "vc_elim_Ok": { "prover": "z3", "time": 0.004 },

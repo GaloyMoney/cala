@@ -7,7 +7,7 @@
       "vc_widen": { "prover": "alt-ergo", "time": 0.007 },
       "vc_widen_into_SignedAmount_C": {
         "tactic": "compute_specified",
-        "children": [ { "prover": "z3", "time": 0.621 } ]
+        "children": [ { "prover": "z3", "time": 0.08 } ]
       }
     }
   }

@@ -238,6 +238,33 @@ pub enum AmountSubRejection {
     Overflow(Overflow),
 }
 
+/// Why a period could not be added to an interest accrual.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum AccrualRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    CurrencyMismatch(CurrencyMismatch),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PrecisionTooFine(PrecisionTooFine),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
+/// Why a subtraction of two unit amounts was rejected.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum UnitSubRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    CurrencyMismatch(CurrencyMismatch),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Negative(Negative),
+}
+
 /// Why a text input could not be read as a money value.
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(creusot)]

@@ -504,6 +504,27 @@ impl Decimal {
         exponent: 0,
     };
 
+    /// One, at exponent 0. Opaque to proofs, as [`Decimal::ZERO`].
+    #[cfg_attr(creusot, trusted)]
+    pub const ONE: Self = Self {
+        units: 1,
+        exponent: 0,
+    };
+
+    /// Ten, at exponent 0. Opaque to proofs, as [`Decimal::ZERO`].
+    #[cfg_attr(creusot, trusted)]
+    pub const TEN: Self = Self {
+        units: 10,
+        exponent: 0,
+    };
+
+    /// One hundred, at exponent 0. Opaque to proofs, as [`Decimal::ZERO`].
+    #[cfg_attr(creusot, trusted)]
+    pub const ONE_HUNDRED: Self = Self {
+        units: 100,
+        exponent: 0,
+    };
+
     /// `units / 10^exponent`. `PrecisionTooFine` exactly when `exponent > 38`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(s) => s.units_log() == units@ && s.exponent_log() == exponent@,
@@ -943,6 +964,41 @@ impl Decimal {
         }
     }
 
+    /// The value rounded to a whole number with `rounding`, as a `u64`.
+    /// `Overflow` exactly when the rounded value is above `u64::MAX`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(n) => n@ == round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding),
+        Err(_) => round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding)
+            > u64::MAX@,
+    }))]
+    // The range is checked on the line before the cast, and Creusot proves
+    // the cast keeps the value (the `ensures`).
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn to_u64(self, rounding: Rounding) -> Result<u64, Overflow> {
+        let whole = self.to_integer(rounding);
+        if whole > MAX_U64 {
+            return Err(Overflow);
+        }
+        Ok(whole as u64)
+    }
+
+    /// The value rounded to a whole number with `rounding`, as a `u32`.
+    /// `Overflow` exactly when the rounded value is above `u32::MAX`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(n) => n@ == round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding),
+        Err(_) => round_div(self.units_log(), pow10_spec(self.exponent_log()), rounding)
+            > u32::MAX@,
+    }))]
+    // As `to_u64`: the range is checked before the cast.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn to_u32(self, rounding: Rounding) -> Result<u32, Overflow> {
+        let whole = self.to_integer(rounding);
+        if whole > MAX_U32 {
+            return Err(Overflow);
+        }
+        Ok(whole as u32)
+    }
+
     /// The same value with trailing zeros removed: `exponent == 0` or the units
     /// are not a multiple of 10.
     #[cfg_attr(creusot, ensures(
@@ -1101,6 +1157,12 @@ impl From<u32> for Decimal {
         }
     }
 }
+
+/// `u64::MAX`, as a `u128`.
+const MAX_U64: u128 = 18_446_744_073_709_551_615;
+
+/// `u32::MAX`, as a `u128`.
+const MAX_U32: u128 = 4_294_967_295;
 
 // ------------------------------------------------------------------ signed
 
@@ -1526,6 +1588,32 @@ impl SignedDecimal {
     ))]
     pub fn normalize(self) -> Self {
         Self::from_parts(self.negative, self.magnitude.normalize())
+    }
+
+    /// The value rounded to a whole number, as an `i64`. Rounding is on the
+    /// magnitude, as everywhere for a signed value: `TowardZero` rounds toward
+    /// zero for a negative value too. `Overflow` exactly when the rounded
+    /// magnitude is above `i64::MAX`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(n) => n@ == (if self.negative_log() { -1 } else { 1 }) * round_div(
+            self.magnitude_log().units_log(), pow10_spec(self.exponent_log()), rounding),
+        Err(_) => round_div(
+            self.magnitude_log().units_log(), pow10_spec(self.exponent_log()), rounding)
+            > i64::MAX@,
+    }))]
+    // The `match` is written out, as in `raw`.
+    #[allow(clippy::question_mark)]
+    pub fn to_i64(self, rounding: Rounding) -> Result<i64, Overflow> {
+        let whole = self.magnitude.to_integer(rounding);
+        let magnitude = match crate::amount::units_to_i64(whole) {
+            Ok(magnitude) => magnitude,
+            Err(e) => return Err(e),
+        };
+        if self.negative {
+            crate::amount::negate_i64(magnitude)
+        } else {
+            Ok(magnitude)
+        }
     }
 
     /// As [`Decimal::rescale`] on the magnitude: rounding is toward or away from

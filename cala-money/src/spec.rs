@@ -63,6 +63,18 @@ pub(crate) fn lemma_rescale_value(u: Int, e: Int, u2: Int, e2: Int) {
     lemma_pow10_add(e - e2, 38 - e);
 }
 
+/// [`lemma_rescale_value`] as a fact to assert at a call site: asserting
+/// `rescaled_value(u, e, u2, e2)` gives the equality for exactly these
+/// arguments.
+#[logic]
+#[requires(0 <= e2 && e2 <= e && e <= 38)]
+#[requires(u == u2 * pow10_spec(e - e2))]
+#[ensures(result && u * pow10_spec(38 - e) == u2 * pow10_spec(38 - e2))]
+pub(crate) fn rescaled_value(u: Int, e: Int, u2: Int, e2: Int) -> bool {
+    lemma_rescale_value(u, e, u2, e2);
+    true
+}
+
 /// `10^k` is positive.
 #[logic]
 #[variant(k)]

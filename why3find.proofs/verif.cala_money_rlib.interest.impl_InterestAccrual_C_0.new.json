@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_checked_mul": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Some'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_is_none_u128": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_new_C": { "prover": "alt-ergo", "time": 0.037 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

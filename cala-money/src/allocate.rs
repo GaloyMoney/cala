@@ -6,7 +6,7 @@
 //! so the parts add up to the amount exactly, and each part is its exact share
 //! `a * w / W` rounded down or up.
 
-use crate::{AllocateRejection, Amount, DivisionByZero, Overflow, StaticCurrency, raw};
+use crate::{AllocateRejection, Amount, Currency, DivisionByZero, Overflow, raw};
 
 #[cfg(creusot)]
 use crate::spec::*;
@@ -35,7 +35,7 @@ pub fn total_weight(weights: Seq<u128>) -> Int {
 #[cfg(creusot)]
 #[logic(open)]
 #[variant(parts.len())]
-pub fn sum_units<C: StaticCurrency, const SUB: u8>(parts: Seq<Amount<C, SUB>>) -> Int {
+pub fn sum_units<C: Currency, const SUB: u8>(parts: Seq<Amount<C, SUB>>) -> Int {
     pearlite! {
         if parts.len() <= 0 {
             0
@@ -67,7 +67,7 @@ pub fn lemma_total_snoc(weights: Seq<u128>, weight: u128) {
 #[cfg(creusot)]
 #[logic]
 #[ensures(sum_units(parts.snoc(part)) == sum_units(parts) + part.units_log())]
-pub fn lemma_sum_snoc<C: StaticCurrency, const SUB: u8>(
+pub fn lemma_sum_snoc<C: Currency, const SUB: u8>(
     parts: Seq<Amount<C, SUB>>,
     part: Amount<C, SUB>,
 ) {
@@ -142,11 +142,11 @@ fn sum_weights(weights: &[u128]) -> Option<u128> {
     Some(total)
 }
 
-impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
+impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     /// Divides this amount among `weights`, in proportion, losing nothing.
     ///
-    /// On success there is one part for each weight, the parts add up to
-    /// `self` exactly, and each part is its exact share `self * w / W`
+    /// On success there is one part for each weight, each in the currency of
+    /// `self`, the parts add up to `self` exactly, and each part is its exact share `self * w / W`
     /// rounded down or up (`W` is the sum of the weights). Part `i` is
     /// `floor(self * C(i + 1) / W) - floor(self * C(i) / W)`, with `C(i)` the
     /// sum of the first `i` weights, so the result depends on the order of the
@@ -157,6 +157,8 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     #[cfg_attr(creusot, ensures(match result {
         Ok(parts) => parts@.len() == weights@.len()
             && sum_units(parts@) == self.units_log()
+            && (forall<j: Int> 0 <= j && j < weights@.len() ==>
+                parts@[j].currency_log() == self.currency_log())
             && (forall<j: Int> 0 <= j && j < weights@.len() ==>
                 parts@[j].units_log()
                     == running_share(self.units_log(), weights@, j + 1)
@@ -194,6 +196,8 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         #[cfg_attr(creusot, invariant(running@ == total_weight(weights@.subsequence(0, i@))))]
         #[cfg_attr(creusot, invariant(handed@ == running_share(units@, weights@, i@)))]
         #[cfg_attr(creusot, invariant(sum_units(parts@) == handed@))]
+        #[cfg_attr(creusot, invariant(forall<j: Int> 0 <= j && j < i@ ==>
+            parts@[j].currency_log() == self.currency_log()))]
         #[cfg_attr(creusot, invariant(forall<j: Int> 0 <= j && j < i@ ==>
             parts@[j].units_log()
                 == running_share(units@, weights@, j + 1) - running_share(units@, weights@, j)))]
@@ -263,7 +267,7 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
                     return Err(AllocateRejection::Overflow(Overflow));
                 }
             };
-            let piece = Self::from_units(part);
+            let piece = Self::of(self.currency_instance(), part);
             proof_assert!({
                 lemma_sum_snoc(parts@, piece);
                 sum_units(parts@.snoc(piece)) == sum_units(parts@) + piece.units_log()

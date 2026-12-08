@@ -1,4 +1,0 @@
-{
-  "profile": [],
-  "proofs": { "Coma": { "refines": { "prover": "z3", "time": 0.007 } } }
-}

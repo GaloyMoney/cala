@@ -10,14 +10,14 @@ use core::cmp::Ordering;
 use core::marker::PhantomData;
 
 use crate::{
-    Amount, Decimal, DivRejection, DivisionByZero, Overflow, Ratio, RescaleRejection,
+    Amount, AnyRate, Decimal, DivRejection, DivisionByZero, Overflow, Ratio, RescaleRejection,
     StaticCurrency, raw, raw::Rounding,
 };
 
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
-use creusot_std::{invariant::Invariant, logic::Int, macros::*};
+use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel};
 
 /// `base_units` units of `Amount<Base, BSUB>` are worth `quote_units` units of
 /// `Amount<Quote, QSUB>`. `base_units` is never zero.
@@ -225,6 +225,121 @@ impl<Base: StaticCurrency, Quote: StaticCurrency, const BSUB: u8, const QSUB: u8
                     Ok(rate)
                 }
                 None => Err(Overflow),
+            }
+        }
+    }
+
+    /// The rate at which `base_units` units of `Base` are worth `quote_units`
+    /// units of `Quote`. `DivisionByZero` exactly when `base_units == 0`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.quote_log() == quote_units@ && r.base_log() == base_units@,
+        Err(_) => base_units@ == 0,
+    }))]
+    pub fn try_from_units(quote_units: u128, base_units: u128) -> Result<Self, DivisionByZero> {
+        if base_units == 0 {
+            return Err(DivisionByZero);
+        }
+        Ok(Self {
+            quote_units,
+            base_units,
+            _pair: PhantomData,
+        })
+    }
+
+    /// Compares this rate with `other`, exactly: the order of
+    /// `quote_units * other.base_units` against
+    /// `other.quote_units * base_units`, on the full 256-bit products. Both
+    /// base counts are positive, so that is the order of the two prices.
+    #[cfg_attr(creusot, ensures(match result {
+        Ordering::Less =>
+            self.quote_log() * other.base_log() < other.quote_log() * self.base_log(),
+        Ordering::Equal =>
+            self.quote_log() * other.base_log() == other.quote_log() * self.base_log(),
+        Ordering::Greater =>
+            self.quote_log() * other.base_log() > other.quote_log() * self.base_log(),
+    }))]
+    pub fn cmp_rate(self, other: Self) -> Ordering {
+        raw::cmp_products(
+            self.quote_units,
+            other.base_units,
+            other.quote_units,
+            self.base_units,
+        )
+    }
+
+    /// This rate multiplied by `ratio`: `quote_units * num` over
+    /// `base_units * den`. Exact. For a price with a spread, multiply by
+    /// `1 + spread` as a ratio and convert once.
+    ///
+    /// `Overflow` exactly when one of the two products does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.quote_log() == self.quote_log() * ratio.num_log()
+            && r.base_log() == self.base_log() * ratio.den_log(),
+        Err(_) => self.quote_log() * ratio.num_log() > u128::MAX@
+            || self.base_log() * ratio.den_log() > u128::MAX@,
+    }))]
+    pub fn checked_mul_ratio(self, ratio: Ratio) -> Result<Self, Overflow> {
+        let quote_units = match self.quote_units.checked_mul(ratio.num()) {
+            Some(quote_units) => quote_units,
+            None => return Err(Overflow),
+        };
+        let base_units = match self.base_units.checked_mul(ratio.den()) {
+            Some(base_units) => base_units,
+            None => return Err(Overflow),
+        };
+        proof_assert!({
+            lemma_mul_grows(self.base_log(), ratio.den_log());
+            self.base_log() * ratio.den_log() >= 1
+        });
+        Ok(Self {
+            quote_units,
+            base_units,
+            _pair: PhantomData,
+        })
+    }
+
+    /// The same rate between the two currencies as values, for use with
+    /// amounts whose currency is carried at run time: one major unit of
+    /// `Base` is worth `num / den` major units of `Quote`, with
+    /// `num = quote_units * 10^be` and `den = base_units * 10^qe` (`be` and
+    /// `qe` the exponents of a base and a quote unit). Exact.
+    ///
+    /// `Overflow` exactly when one of the two products does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.base_log().deep_model() == Base::CODE.deep_model()
+            && r.quote_log().deep_model() == Quote::CODE.deep_model()
+            && r.ratio_log().num_log() == self.quote_log()
+                * pow10_spec(Amount::<Base, BSUB>::exponent_log())
+            && r.ratio_log().den_log() == self.base_log()
+                * pow10_spec(Amount::<Quote, QSUB>::exponent_log()),
+        Err(_) => self.quote_log() * pow10_spec(Amount::<Base, BSUB>::exponent_log())
+                > u128::MAX@
+            || self.base_log() * pow10_spec(Amount::<Quote, QSUB>::exponent_log())
+                > u128::MAX@,
+    }))]
+    pub fn to_any(self) -> Result<AnyRate, Overflow> {
+        let be = Amount::<Base, BSUB>::exponent();
+        let qe = Amount::<Quote, QSUB>::exponent();
+        let num = match raw::widen(self.quote_units, be) {
+            Some(num) => num,
+            None => return Err(Overflow),
+        };
+        let den = match raw::widen(self.base_units, qe) {
+            Some(den) => den,
+            None => return Err(Overflow),
+        };
+        proof_assert!({
+            lemma_pow10_pos(qe@);
+            lemma_mul_grows(self.base_log(), pow10_spec(qe@));
+            den@ >= 1
+        });
+        match Ratio::try_new(num, den) {
+            Ok(ratio) => Ok(AnyRate::from_ratio(Base::CODE, Quote::CODE, ratio)),
+            // Proved unreachable: the base units are not zero, and widening
+            // keeps them so.
+            Err(_) => {
+                proof_assert!(false);
+                Err(Overflow)
             }
         }
     }

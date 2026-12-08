@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_abs_diff'0": { "prover": "z3", "time": 0.006 },
+      "vc_checked_add": { "prover": "z3", "time": 0.008 },
+      "vc_checked_add_C": { "prover": "cvc5", "time": 0.533 },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.008 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.008 },
+      "vc_ne_CurrencyCode": { "prover": "alt-ergo", "time": 0.198 },
+      "vc_of_C": { "prover": "z3", "time": 0.008 }
+    }
+  }
+}

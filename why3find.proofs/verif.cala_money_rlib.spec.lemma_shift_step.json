@@ -11,9 +11,9 @@
               {
                 "tactic": "split_vc",
                 "children": [
-                  { "prover": "cvc4", "time": 1.0 },
-                  { "prover": "z3", "time": 0.005 },
-                  { "prover": "z3", "time": 0.009 }
+                  { "prover": "cvc4", "time": 0.963 },
+                  { "prover": "z3", "time": 0.006 },
+                  { "prover": "alt-ergo", "time": 0.105 }
                 ]
               }
             ]

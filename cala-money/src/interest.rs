@@ -6,14 +6,15 @@
 //! amount.
 
 use crate::{
-    Amount, AnnualRateRejection, Currency, Decimal, DecimalAmount, InterestDueRejection, Negative,
-    Overflow, PrecisionTooFine, Ratio, RoundingSpec, StaticCurrency, raw, raw::Rounding,
+    AccrualRejection, Amount, AnnualRateRejection, Currency, CurrencyMismatch, Decimal,
+    DecimalAmount, InterestDueRejection, Negative, Overflow, PrecisionTooFine, Ratio, RoundingSpec,
+    StaticCurrency, raw, raw::Rounding,
 };
 
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
-use creusot_std::{invariant::Invariant, logic::Int, macros::*};
+use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel};
 
 /// The longest year a day count uses, in days.
 const LONGEST_YEAR: u128 = 366;
@@ -128,6 +129,7 @@ impl AnnualRate {
 
 /// How days are counted into a fraction of a year.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 pub enum DayCount {
     /// Actual days over a year of 365 days.
     Actual365Fixed,
@@ -198,12 +200,14 @@ fn interest_ratio(rate: AnnualRate, days: u32, day_count: DayCount) -> (u128, u1
     (num, den)
 }
 
-impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
+impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     /// Simple interest on this principal at `rate` for `days` days:
     /// `self * rate.units * days / (rate.scale * days_in_year)`, rounded once
-    /// with `rounding`. `Overflow` exactly when the result does not fit.
+    /// with `rounding`, in the same currency. `Overflow` exactly when the
+    /// result does not fit.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.units_log() == round_div(
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.units_log() == round_div(
             self.units_log() * (rate.units_log() * days@),
             rate.scale_log() * year_days(day_count),
             rounding),
@@ -221,18 +225,21 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     ) -> Result<Self, Overflow> {
         let (num, den) = interest_ratio(rate, days, day_count);
         match raw::mul_div(self.units(), num, den, rounding) {
-            Some(units) => Ok(Self::from_units(units)),
+            Some(units) => Ok(Self::of(self.currency_instance(), units)),
             None => Err(Overflow),
         }
     }
+}
 
+impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
     /// The interest still to post: the interest for `days` days, as
     /// [`Amount::simple_interest`], less what was `posted` before. Posting the
     /// result brings the total posted to exactly the rounded interest, so
     /// rounding never builds up from one period to the next.
     ///
     /// `Overflow` exactly when the interest does not fit, `Negative` exactly
-    /// when it fits and is below `posted`.
+    /// when it fits and is below `posted`. Where a reversal is a normal
+    /// outcome, use [`Amount::signed_diff`] on the interest instead.
     #[cfg_attr(creusot, ensures(match result {
         Ok(due) => due.units_log() + posted.units_log() == round_div(
             self.units_log() * (rate.units_log() * days@),
@@ -299,6 +306,266 @@ impl<C: Currency> DecimalAmount<C> {
                 Err(Overflow)
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ accrual
+
+/// Interest accruing over a series of periods, each with its own balance and
+/// rate, kept exact and rounded once at the end.
+///
+/// The accrual holds the numerator of
+/// `sum(balance_i * rate_i * days_i) / (100 * days_in_year)` as one integer,
+/// with every rate taken at `exponent` decimal places of a percent. Adding a
+/// period is exact; [`InterestAccrual::total`] is the only rounding. A daily
+/// accrual adds one period of one day for each day.
+///
+/// `scale` is `10^(exponent + 2)`, and `scale * 366` fits in 128 bits.
+#[derive(Debug)]
+pub struct InterestAccrual<C: Currency, const SUB: u8 = 0> {
+    numerator: u128,
+    exponent: u8,
+    scale: u128,
+    currency: C,
+}
+
+impl<C: Currency, const SUB: u8> Clone for InterestAccrual<C, SUB> {
+    #[cfg_attr(creusot, ensures(result == *self))]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<C: Currency, const SUB: u8> Copy for InterestAccrual<C, SUB> {}
+
+#[cfg(creusot)]
+impl<C: Currency, const SUB: u8> Invariant for InterestAccrual<C, SUB> {
+    #[logic(open)]
+    fn invariant(self) -> bool {
+        pearlite! {
+            self.exponent_log() <= 36
+                && self.scale_log() == pow10_spec(self.exponent_log() + 2)
+                && self.scale_log() >= 1
+                && self.scale_log() * 366 <= u128::MAX@
+        }
+    }
+}
+
+#[cfg(creusot)]
+impl<C: Currency, const SUB: u8> InterestAccrual<C, SUB> {
+    /// The numerator: the sum of `balance * rate.units * 10^(exponent -
+    /// rate.exponent) * days` over the periods added.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn numerator_log(self) -> Int {
+        pearlite! { self.numerator@ }
+    }
+
+    /// The decimal places of a percent at which rates are taken.
+    #[logic]
+    #[ensures(0 <= result)]
+    pub fn exponent_log(self) -> Int {
+        pearlite! { self.exponent@ }
+    }
+
+    /// `10^(exponent + 2)`.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn scale_log(self) -> Int {
+        pearlite! { self.scale@ }
+    }
+
+    /// The currency.
+    #[logic]
+    pub fn currency_log(self) -> C {
+        self.currency
+    }
+}
+
+impl<C: Currency, const SUB: u8> InterestAccrual<C, SUB> {
+    /// An empty accrual in `currency`, taking rates at `rate_exponent` decimal
+    /// places of a percent. A rate with more decimal places is rejected when
+    /// it is added, so choose the finest precision the rates use.
+    ///
+    /// `PrecisionTooFine` exactly when `10^(rate_exponent + 2) * 366` does not
+    /// fit in 128 bits (a `rate_exponent` above 33).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.numerator_log() == 0
+            && a.exponent_log() == rate_exponent@
+            && a.currency_log() == currency,
+        Err(_) => rate_exponent@ + 2 > 38
+            || pow10_spec(rate_exponent@ + 2) * 366 > u128::MAX@,
+    }))]
+    pub fn new(currency: C, rate_exponent: u8) -> Result<Self, PrecisionTooFine> {
+        let exponent = match rate_exponent.checked_add(2) {
+            Some(exponent) => exponent,
+            None => return Err(PrecisionTooFine),
+        };
+        proof_assert!({
+            lemma_pow10_pos(exponent@);
+            true
+        });
+        let scale = match raw::pow10(exponent) {
+            Some(scale) => scale,
+            None => return Err(PrecisionTooFine),
+        };
+        if scale.checked_mul(LONGEST_YEAR).is_none() {
+            return Err(PrecisionTooFine);
+        }
+        Ok(Self {
+            numerator: 0,
+            exponent: rate_exponent,
+            scale,
+            currency,
+        })
+    }
+
+    /// Adds a period: `balance` outstanding at `rate` for `days` days. Exact:
+    /// the numerator grows by
+    /// `balance * rate.units * days * 10^(exponent - rate.exponent)`.
+    ///
+    /// `CurrencyMismatch` exactly when `balance` is in another currency (never
+    /// for a static currency). `PrecisionTooFine` exactly when the currency
+    /// matches and `rate` has more decimal places than this accrual takes.
+    /// `Overflow` exactly when both are fine and the numerator does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => balance.code_log().deep_model() == self.currency_log().code_log().deep_model()
+            && rate.percent_log().exponent_log() <= self.exponent_log()
+            && a.currency_log() == self.currency_log()
+            && a.exponent_log() == self.exponent_log()
+            && a.numerator_log() == self.numerator_log()
+                + balance.units_log() * ((rate.units_log() * days@)
+                    * pow10_spec(self.exponent_log() - rate.percent_log().exponent_log())),
+        Err(AccrualRejection::CurrencyMismatch(_)) =>
+            balance.code_log().deep_model() != self.currency_log().code_log().deep_model(),
+        Err(AccrualRejection::PrecisionTooFine(_)) =>
+            balance.code_log().deep_model() == self.currency_log().code_log().deep_model()
+            && rate.percent_log().exponent_log() > self.exponent_log(),
+        Err(AccrualRejection::Overflow(_)) =>
+            balance.code_log().deep_model() == self.currency_log().code_log().deep_model()
+            && rate.percent_log().exponent_log() <= self.exponent_log()
+            && self.numerator_log()
+                + balance.units_log() * ((rate.units_log() * days@)
+                    * pow10_spec(self.exponent_log() - rate.percent_log().exponent_log()))
+                > u128::MAX@,
+    }))]
+    pub fn add(
+        self,
+        balance: Amount<C, SUB>,
+        rate: AnnualRate,
+        days: u32,
+    ) -> Result<Self, AccrualRejection> {
+        if balance.currency() != self.currency.currency_code() {
+            return Err(AccrualRejection::CurrencyMismatch(CurrencyMismatch));
+        }
+        let shift = match self.exponent.checked_sub(rate.percent.exponent()) {
+            Some(shift) => shift,
+            None => return Err(AccrualRejection::PrecisionTooFine(PrecisionTooFine)),
+        };
+        proof_assert!({
+            lemma_pow10_pos(shift@);
+            pow10_spec(shift@) >= 1
+        });
+        // `rate.units * days`: a 64-bit value times a 32-bit one always fits.
+        let (per_unit, _) = interest_ratio(rate, days, DayCount::Actual360);
+        let units = balance.units();
+        // A zero factor makes the period contribute nothing, whatever the
+        // other factors are.
+        if units == 0 || per_unit == 0 {
+            proof_assert!(units@ * (per_unit@ * pow10_spec(shift@)) == 0);
+            return Ok(self);
+        }
+        // Both factors are at least one from here, so a product that does not
+        // fit means the whole term does not fit.
+        let power = match raw::pow10(shift) {
+            Some(power) => power,
+            // Proved unreachable: `shift` is at most 33.
+            None => {
+                proof_assert!(false);
+                return Err(AccrualRejection::Overflow(Overflow));
+            }
+        };
+        proof_assert!({
+            lemma_mul_grows(per_unit@ * power@, units@);
+            (per_unit@ * power@) * units@ >= per_unit@ * power@
+        });
+        proof_assert!(units@ * (per_unit@ * power@) == (per_unit@ * power@) * units@);
+        let scaled = match per_unit.checked_mul(power) {
+            Some(scaled) => scaled,
+            None => return Err(AccrualRejection::Overflow(Overflow)),
+        };
+        let term = match units.checked_mul(scaled) {
+            Some(term) => term,
+            None => return Err(AccrualRejection::Overflow(Overflow)),
+        };
+        match raw::checked_add(self.numerator, term) {
+            Some(numerator) => Ok(Self {
+                numerator,
+                exponent: self.exponent,
+                scale: self.scale,
+                currency: self.currency,
+            }),
+            None => Err(AccrualRejection::Overflow(Overflow)),
+        }
+    }
+
+    /// The interest accrued: the numerator divided by
+    /// `10^(exponent + 2) * days_in_year`, rounded once with `rounding`.
+    /// Cannot fail: the result is at most the numerator.
+    #[cfg_attr(creusot, ensures(
+        result.currency_log() == self.currency_log()
+            && result.units_log() == round_div(
+                self.numerator_log(),
+                self.scale_log() * year_days(day_count),
+                rounding)
+    ))]
+    // The `match` arms are written out: the `None` arms carry the
+    // `proof_assert`, which a normal build erases.
+    #[allow(clippy::manual_unwrap_or_default)]
+    pub fn total(self, day_count: DayCount, rounding: Rounding) -> Amount<C, SUB> {
+        proof_assert!({
+            lemma_mul_mono(year_days(day_count), 366, self.scale_log());
+            lemma_mul_grows(self.scale_log(), year_days(day_count));
+            true
+        });
+        proof_assert!(self.scale_log() * year_days(day_count) <= self.scale_log() * 366);
+        let den = match self.scale.checked_mul(u128::from(day_count.days_in_year())) {
+            Some(den) => den,
+            // Proved unreachable: `scale * 366` fits.
+            None => {
+                proof_assert!(false);
+                1
+            }
+        };
+        proof_assert!({
+            lemma_mul_grows(self.numerator_log(), den@);
+            self.numerator_log() * 1 <= den@ * self.numerator_log()
+        });
+        proof_assert!({
+            lemma_round_div_upper(self.numerator_log() * 1, den@, self.numerator_log(), rounding);
+            true
+        });
+        let units = match raw::mul_div(self.numerator, 1, den, rounding) {
+            Some(units) => units,
+            // Proved unreachable: the quotient is at most the numerator.
+            None => {
+                proof_assert!(false);
+                0
+            }
+        };
+        Amount::of(self.currency, units)
+    }
+
+    /// Whether nothing has accrued.
+    #[cfg_attr(creusot, ensures(result == (self.numerator_log() == 0)))]
+    pub fn is_zero(self) -> bool {
+        self.numerator == 0
+    }
+
+    /// The decimal places of a percent at which rates are taken.
+    #[cfg_attr(creusot, ensures(result@ == self.exponent_log()))]
+    pub fn rate_exponent(self) -> u8 {
+        self.exponent
     }
 }
 
