@@ -3,3 +3,4 @@ extend-exclude = ["CHANGELOG.md", "fuzz/seeds", "fuzz/corpus", "fuzz/artifacts",
 
 [default.extend-words]
 accoun = "accoun"
+ede = "ede"

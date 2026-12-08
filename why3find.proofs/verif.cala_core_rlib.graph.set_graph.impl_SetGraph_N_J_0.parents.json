@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_deref_Vec_N_Global": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_get_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_parents_N": { "prover": "alt-ergo", "time": 0.014 }
+    }
+  }
+}

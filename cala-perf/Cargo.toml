@@ -19,6 +19,16 @@ serde = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
+[dev-dependencies]
+# Benches only: the ledger's `fuzz` feature exposes `cala_ledger::fuzz`, the
+# internal harness `graph_benchmarks` drives. A dev-dependency keeps the
+# feature out of every non-bench build of this crate.
+cala-ledger = { workspace = true, features = ["fuzz"] }
+
 [[bench]]
 name = "ledger_benchmarks"
+harness = false
+
+[[bench]]
+name = "graph_benchmarks"
 harness = false

@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_known_sets_N": { "prover": "z3", "time": 0.03 } }
+  }
+}

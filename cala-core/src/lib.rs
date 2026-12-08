@@ -3,6 +3,9 @@
 //! Everything in this crate is proved by Creusot; nothing unproved belongs
 //! here. The rules are proved correct for all inputs; see `VERIFICATION.md`.
 
+// The assumed `HashMap` and `HashSet` contracts (`std_spec`) must name the
+// allocator parameter. Only the Creusot toolchain sees this.
+#![cfg_attr(creusot, feature(allocator_api))]
 #![cfg_attr(
     not(test),
     deny(
@@ -32,8 +35,12 @@ macro_rules! proof_assert {
 #[cfg(creusot)]
 pub mod spec;
 
+#[cfg(creusot)]
+mod std_spec;
+
 mod error;
 mod fit;
+pub mod graph;
 mod legs;
 mod primitives;
 mod totals;

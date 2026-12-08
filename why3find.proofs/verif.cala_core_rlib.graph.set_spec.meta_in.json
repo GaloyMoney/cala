@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_meta_in_N": { "prover": "alt-ergo", "time": 0.004 } }
+  }
+}
