@@ -21,7 +21,7 @@ use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     balance::{BalanceSnapshot, EffectiveBalanceSnapshot},
     entry::EntryValues,
     primitives::*,

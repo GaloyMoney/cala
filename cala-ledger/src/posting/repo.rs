@@ -73,7 +73,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot, journal::JournalValues, velocity::VelocityContextAccountValues,
 };
 

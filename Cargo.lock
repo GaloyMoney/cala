@@ -323,7 +323,7 @@ version = "0.37.2-dev"
 dependencies = [
  "anyhow",
  "cached",
- "cala-ledger-kernel",
+ "cala-core",
  "cala-money",
  "cel",
  "chrono",
@@ -337,6 +337,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-core"
+version = "0.37.1-dev"
+dependencies = [
+ "cala-money",
+ "creusot-std",
+ "errlanes",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "strum",
+]
+
+[[package]]
 name = "cala-ledger"
 version = "0.37.2-dev"
 dependencies = [
@@ -344,8 +358,7 @@ dependencies = [
  "bon",
  "cached",
  "cala-cel-interpreter",
- "cala-ledger-core-types",
- "cala-ledger-kernel",
+ "cala-core",
  "cala-money",
  "chrono",
  "es-entity",
@@ -367,23 +380,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cala-ledger-core-types"
-version = "0.37.2-dev"
-dependencies = [
- "cala-cel-interpreter",
- "cala-ledger-kernel",
- "cala-money",
- "chrono",
- "es-entity",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "strum",
- "uuid",
-]
-
-[[package]]
 name = "cala-ledger-example-rust"
 version = "0.37.2-dev"
 dependencies = [
@@ -392,20 +388,6 @@ dependencies = [
  "rand 0.10.4",
  "sqlx",
  "tokio",
-]
-
-[[package]]
-name = "cala-ledger-kernel"
-version = "0.37.1-dev"
-dependencies = [
- "cala-money",
- "creusot-std",
- "errlanes",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "strum",
 ]
 
 [[package]]
@@ -426,7 +408,6 @@ version = "0.37.2-dev"
 dependencies = [
  "anyhow",
  "cala-ledger",
- "cala-ledger-core-types",
  "chrono",
  "criterion",
  "rand 0.10.4",

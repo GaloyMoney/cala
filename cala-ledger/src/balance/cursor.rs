@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use cala_types::{
+use crate::{
     balance::EffectiveBalanceSnapshot,
     primitives::{AccountId, Currency},
 };

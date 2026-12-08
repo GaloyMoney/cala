@@ -5,6 +5,7 @@ pub mod error;
 mod graph_cache;
 mod graph_validation;
 mod repo;
+mod values;
 
 use es_entity::{clock::ClockHandle, Ensured};
 use sqlx::PgPool;
@@ -25,6 +26,7 @@ pub(crate) use graph_validation::AccountMembership;
 use graph_validation::SetMembership;
 pub use repo::account_set_cursor::*;
 use repo::*;
+pub use values::*;
 
 #[derive(Clone)]
 pub struct AccountSets {

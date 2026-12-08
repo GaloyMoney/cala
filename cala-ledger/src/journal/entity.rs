@@ -1,8 +1,9 @@
 use es_entity::*;
 use serde::{Deserialize, Serialize};
 
+use super::values::*;
+pub use crate::primitives::JournalId;
 use crate::primitives::*;
-pub use cala_types::{journal::*, primitives::JournalId};
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

@@ -85,7 +85,7 @@ use chrono::{DateTime, Utc};
 use es_entity::AtomicOperation;
 
 use crate::balance::FoldFail;
-use cala_types::{balance::BalanceSnapshot, entry::EntryValues};
+use crate::{balance::BalanceSnapshot, entry::EntryValues};
 
 use crate::effective::delta::DateDelta;
 
@@ -385,7 +385,7 @@ impl Postings {
         // Velocity for the whole batch: one lock, one read, one write — or
         // nothing at all, when no limit's window matches (the common case for
         // a deployment with controls attached to only some accounts).
-        let for_enforcement: Vec<(&cala_types::transaction::TransactionValues, &[EntryValues])> =
+        let for_enforcement: Vec<(&crate::transaction::TransactionValues, &[EntryValues])> =
             hydrated
                 .iter()
                 .zip(entry_values.iter())

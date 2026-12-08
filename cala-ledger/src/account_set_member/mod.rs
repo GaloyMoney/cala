@@ -93,7 +93,7 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMember,
+            crate::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
         crate::error::CalaFault,
@@ -108,7 +108,7 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMember,
+            crate::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
         crate::error::CalaFault,
@@ -122,7 +122,7 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByExternalIdCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMemberByExternalId,
+            crate::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
         crate::error::CalaFault,
@@ -137,7 +137,7 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByExternalIdCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMemberByExternalId,
+            crate::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
         crate::error::CalaFault,

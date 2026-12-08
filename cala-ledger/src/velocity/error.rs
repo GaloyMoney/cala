@@ -66,7 +66,7 @@ pub enum AttachVelocityControlRejection {
     /// Coercing a supplied parameter to its declared type.
     #[error("{0}")]
     #[rejection(code = "CALA_VELOCITY_PARAMETER_INVALID", from)]
-    Param(cala_types::param::ParamValueRejection),
+    Param(crate::param::ParamValueRejection),
     /// Evaluating and coercing the default for an omitted parameter.
     #[error("{0}")]
     #[rejection(code = "CALA_VELOCITY_PARAMETER_DEFAULT_FAILED")]

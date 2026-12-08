@@ -58,7 +58,7 @@ use obix::{
     EventSequence,
 };
 
-use cala_types::entry::EntryValues;
+use crate::entry::EntryValues;
 
 use crate::{
     balance::{Balances, EcRollupTxn},

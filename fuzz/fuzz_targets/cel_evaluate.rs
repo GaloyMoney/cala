@@ -21,7 +21,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = expr.evaluate(&ctx);
 
     // Coercion paths hit TryFrom<CelResult> impls in cala-cel-interpreter
-    // and cala-ledger-core-types.
+    // and cala-ledger.
     let _ = expr.try_evaluate::<bool>(&ctx);
     let _ = expr.try_evaluate::<String>(&ctx);
     let _ = expr.try_evaluate::<cala_ledger::money::SignedDecimal>(&ctx);
@@ -29,9 +29,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = expr.try_evaluate::<chrono::NaiveDate>(&ctx);
     let _ = expr.try_evaluate::<chrono::DateTime<chrono::Utc>>(&ctx);
     let _ = expr.try_evaluate::<serde_json::Value>(&ctx);
-    let _ = expr.try_evaluate::<cala_types::primitives::Currency>(&ctx);
-    let _ = expr.try_evaluate::<cala_types::primitives::Layer>(&ctx);
-    let _ = expr.try_evaluate::<cala_types::primitives::DebitOrCredit>(&ctx);
+    let _ = expr.try_evaluate::<cala_ledger::primitives::Currency>(&ctx);
+    let _ = expr.try_evaluate::<cala_ledger::primitives::Layer>(&ctx);
+    let _ = expr.try_evaluate::<cala_ledger::primitives::DebitOrCredit>(&ctx);
 });
 
 fn production_like_context() -> CelContext {

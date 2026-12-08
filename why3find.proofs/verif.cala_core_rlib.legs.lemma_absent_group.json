@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_absent_group": { "prover": "z3", "time": 0.021 } }
+  }
+}

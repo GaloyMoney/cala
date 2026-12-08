@@ -12,8 +12,8 @@ use es_entity::errlanes::{Fail, Fatal, FatalKind};
 
 use std::{collections::HashMap, hash::Hash};
 
-use cala_types::{
-    balance::{BalanceTotals, EntryInAnotherCurrency},
+use crate::{
+    balance::{error::EntryInAnotherCurrency, BalanceTotals},
     entry::EntryValues,
     primitives::{AccountId, Currency, EntryId, Layer},
 };
@@ -66,7 +66,7 @@ pub(crate) struct DateDelta<K = ()> {
     pub last_entry_id: EntryId,
     last_position: EntryPosition,
     /// The sum of the entries folded, per layer and side. Each entry is added
-    /// by the kernel's `try_apply`, so the sums satisfy its invariant.
+    /// by `cala-core`'s `try_apply`, so the sums satisfy its invariant.
     pub totals: BalanceTotals,
     settled: LayerLast,
     pending: LayerLast,
@@ -191,8 +191,8 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::DebitOrCredit;
     use cala_money::SignedDecimal;
-    use cala_types::primitives::DebitOrCredit;
 
     fn settled_cr(delta: &DateDelta<impl Clone>) -> SignedDecimal {
         delta.totals.cr(Layer::Settled).value()
@@ -202,8 +202,8 @@ mod tests {
         EntryValues {
             id: EntryId::new(),
             version: 1,
-            transaction_id: cala_types::primitives::TransactionId::new(),
-            journal_id: cala_types::primitives::JournalId::new(),
+            transaction_id: crate::primitives::TransactionId::new(),
+            journal_id: crate::primitives::JournalId::new(),
             account_id,
             entry_type: "TEST".to_string(),
             sequence,

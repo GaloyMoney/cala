@@ -29,7 +29,7 @@ macro_rules! proof_assert {
 
 mod raw;
 /// Logic functions and lemmas, public so that the proofs of a dependent crate
-/// (`cala-ledger-kernel`) can state and discharge goals in the same terms.
+/// (`cala-core`) can state and discharge goals in the same terms.
 /// Exists only under `cfg(creusot)`.
 #[cfg(creusot)]
 pub mod spec;

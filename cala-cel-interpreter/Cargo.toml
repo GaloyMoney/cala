@@ -19,7 +19,7 @@ es-entity = { workspace = true }
 
 chrono = { workspace = true }
 cala-money = { workspace = true }
-cala-ledger-kernel = { workspace = true }
+cala-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }

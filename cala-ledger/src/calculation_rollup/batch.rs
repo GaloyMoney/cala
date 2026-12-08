@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use obix::{out::EventDelivery, EventSequence};
 
-use cala_types::{entry::EntryValues, transaction::TransactionValues};
+use crate::{entry::EntryValues, transaction::TransactionValues};
 
 use crate::{
     calculation::{CalculationRollupStats, CalculationRollupTxn, Calculations, RollupScope},

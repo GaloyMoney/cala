@@ -1,8 +1,8 @@
 #![no_main]
 
-use cala_ledger::money::SignedDecimal;
-use cala_types::{
+use cala_ledger::{
     balance::BalanceSnapshot,
+    money::SignedDecimal,
     primitives::{DebitOrCredit, Layer},
 };
 use libfuzzer_sys::fuzz_target;

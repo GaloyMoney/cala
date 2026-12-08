@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot, entry::EntryValues, transaction::TransactionValues,
     velocity::VelocityContextAccountValues,
 };
@@ -266,7 +266,7 @@ mod tests {
         use es_entity::clock::Clock;
         use std::collections::HashMap;
 
-        use cala_types::{
+        use crate::{
             balance::{BalanceTotals, LayerStamps, Stamp},
             velocity::Window,
         };

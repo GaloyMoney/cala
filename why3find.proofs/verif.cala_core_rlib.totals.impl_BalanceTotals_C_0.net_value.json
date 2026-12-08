@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cr_value_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_dr_value_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_net_value_C": { "prover": "cvc5", "time": 1.7 },
+      "vc_total_sub": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}
