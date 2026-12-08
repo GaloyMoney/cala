@@ -171,12 +171,12 @@ pub(crate) fn fold_cumulative(
 mod tests {
     use super::*;
     use crate::balance::UNASSIGNED_ENTRY_ID;
+    use cala_money::SignedDecimal;
     use cala_types::{
         balance::{BalanceAmount, BalanceSnapshot},
         primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
     };
     use chrono::Utc;
-    use rust_decimal::Decimal;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -193,8 +193,8 @@ mod tests {
     fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
         let entry_id = EntryId::new();
         let amount = |cr: i64| BalanceAmount {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::from(cr),
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::from(cr),
             entry_id,
             modified_at: Utc::now(),
         };
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(entries.len(), 4);
         let (first_date, zero) = entries[0];
         assert_eq!(first_date, date(2024, 1, 31));
-        assert_eq!(zero.settled(), Decimal::ZERO);
+        assert_eq!(zero.settled(), SignedDecimal::ZERO);
         assert_eq!(zero.details.version, 0);
         assert_eq!(zero.details.entry_id, EntryId::from(UNASSIGNED_ENTRY_ID));
         assert_eq!(zero.details.modified_at.timestamp(), 0);
@@ -339,7 +339,7 @@ mod tests {
             &real_open,
             &BalanceRange::new(Some(open.clone()), close.clone(), 3),
         );
-        assert_eq!(real_open.period.settled(), Decimal::from(50));
+        assert_eq!(real_open.period.settled(), SignedDecimal::from(50));
         assert_eq!(real_open.period.details.version, 3);
 
         let zero_open = cumulative
@@ -356,7 +356,7 @@ mod tests {
             .range(date(2024, 1, 1), date(2023, 12, 31))
             .unwrap();
         for balance in [&all_zero.open, &all_zero.period, &all_zero.close] {
-            assert_eq!(balance.settled(), Decimal::ZERO);
+            assert_eq!(balance.settled(), SignedDecimal::ZERO);
             assert_eq!(balance.details.version, 0);
         }
 

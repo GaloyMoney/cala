@@ -49,12 +49,13 @@ fn arb_value(u: &mut Unstructured, depth: u8) -> Option<CelValue> {
         }
         6 => CelValue::Bytes(Arc::new(<Vec<u8>>::arbitrary(u).ok()?)),
         7 => {
-            // Decimal from an arbitrary i128 mantissa + scale so we exercise a
-            // wide range without relying on Decimal: Arbitrary.
-            let mantissa = i64::arbitrary(u).ok()?;
-            let scale = u.int_in_range(0..=27u32).ok()?;
-            rust_decimal::Decimal::try_from_i128_with_scale(mantissa as i128, scale)
-                .unwrap_or_default()
+            // Decimal from an arbitrary sign, 128-bit magnitude and exponent so
+            // we exercise the whole range, including the most decimal places.
+            let negative = bool::arbitrary(u).ok()?;
+            let units = u128::arbitrary(u).ok()?;
+            let exponent = u.int_in_range(0..=38u8).ok()?;
+            cala_ledger::money::SignedDecimal::try_new(negative, units, exponent)
+                .unwrap_or(cala_ledger::money::SignedDecimal::ZERO)
                 .into()
         }
         8 => {

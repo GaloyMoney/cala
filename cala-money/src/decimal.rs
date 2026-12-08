@@ -1,5 +1,5 @@
-//! `Decimal` and `SignedDecimal`: decimal values in major units, the replacement
-//! for `rust_decimal::Decimal` across cala.
+//! `Decimal` and `SignedDecimal`: decimal values in major units, cala's
+//! decimal type.
 //!
 //! A value is `units / 10^exponent` with `exponent <= 38`. Every contract is
 //! stated through `value38`, the value multiplied by `10^38`, which is always a
@@ -159,7 +159,7 @@ impl Decimal {
         Ok(s) => s.units_log() == units@ && s.exponent_log() == exponent@,
         Err(_) => exponent@ > 38,
     }))]
-    pub fn new(units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
+    pub fn try_new(units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
         if exponent > raw::MAX_DIGITS {
             Err(PrecisionTooFine)
         } else {
@@ -676,8 +676,8 @@ impl SignedDecimal {
             && s.negative_log() == (negative && units@ != 0),
         Err(_) => exponent@ > 38,
     }))]
-    pub fn new(negative: bool, units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
-        match Decimal::new(units, exponent) {
+    pub fn try_new(negative: bool, units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
+        match Decimal::try_new(units, exponent) {
             Ok(magnitude) => Ok(Self::from_parts(negative, magnitude)),
             Err(e) => Err(e),
         }
@@ -1147,11 +1147,11 @@ mod tests {
     use super::*;
 
     fn s(units: u128, exponent: u8) -> Decimal {
-        Decimal::new(units, exponent).unwrap()
+        Decimal::try_new(units, exponent).unwrap()
     }
 
     fn ss(value: i128, exponent: u8) -> SignedDecimal {
-        SignedDecimal::new(value < 0, value.unsigned_abs(), exponent).unwrap()
+        SignedDecimal::try_new(value < 0, value.unsigned_abs(), exponent).unwrap()
     }
 
     fn parts(v: Decimal) -> (u128, u8) {
@@ -1166,9 +1166,9 @@ mod tests {
     fn new_checks_precision() {
         assert_eq!(parts(s(15, 1)), (15, 1));
         assert_eq!(parts(s(1, 38)), (1, 38));
-        assert!(matches!(Decimal::new(1, 39), Err(PrecisionTooFine)));
+        assert!(matches!(Decimal::try_new(1, 39), Err(PrecisionTooFine)));
         assert!(matches!(
-            SignedDecimal::new(true, 1, 39),
+            SignedDecimal::try_new(true, 1, 39),
             Err(PrecisionTooFine)
         ));
     }
@@ -1181,7 +1181,7 @@ mod tests {
         assert!(!s(1, 9).is_zero());
         assert!(SignedDecimal::ZERO.is_zero());
         // Zero is never negative.
-        let negative_zero = SignedDecimal::new(true, 0, 2).unwrap();
+        let negative_zero = SignedDecimal::try_new(true, 0, 2).unwrap();
         assert!(!negative_zero.is_negative());
         assert_eq!(negative_zero, SignedDecimal::ZERO);
     }
@@ -1356,8 +1356,8 @@ mod tests {
             signed_parts(ss(0, 0).checked_sub(ss(0, 2)).unwrap()),
             (false, 0, 2)
         );
-        let max = SignedDecimal::new(false, u128::MAX, 0).unwrap();
-        let min = SignedDecimal::new(true, u128::MAX, 0).unwrap();
+        let max = SignedDecimal::try_new(false, u128::MAX, 0).unwrap();
+        let min = SignedDecimal::try_new(true, u128::MAX, 0).unwrap();
         assert!(matches!(max.checked_add(ss(1, 0)), Err(Overflow)));
         assert!(matches!(min.checked_sub(ss(1, 0)), Err(Overflow)));
         assert_eq!(signed_parts(min.checked_add(max).unwrap()), (false, 0, 0));

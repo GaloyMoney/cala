@@ -85,7 +85,7 @@ pub struct NewEntry {
     #[builder(default)]
     pub(super) layer: Layer,
     #[builder(into)]
-    pub(super) units: rust_decimal::Decimal,
+    pub(super) units: cala_money::SignedDecimal,
     #[builder(into)]
     pub(super) currency: Currency,
     #[builder(default)]
@@ -156,7 +156,7 @@ mod tests {
             .layer(Layer::Settled)
             .entry_type("ENTRY_TYPE")
             .sequence(1u32)
-            .units(rust_decimal::Decimal::from(1))
+            .units(cala_money::SignedDecimal::from(1))
             .currency(currency)
             .direction(DebitOrCredit::Debit)
             .maybe_metadata(Some(serde_json::Value::String(String::new())))

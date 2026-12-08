@@ -321,6 +321,9 @@ impl Postings {
             .await
     }
 
+    // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
+    // cannot box it, so the rejection stays above clippy's size threshold.
+    #[allow(clippy::result_large_err)]
     async fn apply_prepared(
         &self,
         db: &mut impl AtomicOperation,
@@ -555,13 +558,15 @@ impl Postings {
         let mut ancestor_keys = BalanceKeys::default();
         let mut ancestor_ids: Vec<AccountId> = Vec::new();
         for journal_id in journals {
-            let entry_pairs: (Vec<AccountId>, Vec<&str>) = prepared
+            let distinct_pairs: HashSet<(AccountId, Currency)> = prepared
                 .iter()
                 .filter(|p| p.journal_id == journal_id)
                 .flat_map(|p| p.entries.iter())
-                .map(|e| (e.account_id(), e.currency().code()))
-                .collect::<HashSet<_>>()
-                .into_iter()
+                .map(|e| (e.account_id(), e.currency()))
+                .collect();
+            let entry_pairs: (Vec<AccountId>, Vec<&str>) = distinct_pairs
+                .iter()
+                .map(|(account_id, currency)| (*account_id, currency.code()))
                 .unzip();
             if entry_pairs.0.is_empty() {
                 continue;

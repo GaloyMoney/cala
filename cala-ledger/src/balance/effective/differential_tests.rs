@@ -15,9 +15,9 @@
 //! Needs `PG_CON` (the repo's dev Postgres); each case uses fresh random
 //! journal/account ids, so cases and other suites do not interfere.
 
+use cala_money::SignedDecimal;
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
-use rust_decimal::Decimal;
 
 use std::collections::HashMap;
 
@@ -42,6 +42,10 @@ struct OracleTxn {
     entries: Vec<(Vec<AccountId>, EntryValues)>,
 }
 
+fn units(units: u128, exponent: u8) -> SignedDecimal {
+    SignedDecimal::try_new(false, units, exponent).expect("exponent at most 38")
+}
+
 fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
     BalanceSnapshot {
         journal_id: row.journal_id,
@@ -57,12 +61,14 @@ fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
     }
 }
 
+/// Entry units are `1..=100` units at an exponent drawn from `exponents`.
 fn random_history(
     rng: &mut StdRng,
     journal_id: JournalId,
     accounts: &[AccountId],
     base_date: NaiveDate,
     base_time: DateTime<Utc>,
+    exponents: &[u8],
 ) -> Vec<Vec<OracleTxn>> {
     let batches = rng.random_range(1..=7);
     let span_days = rng.random_range(1..=9);
@@ -109,7 +115,10 @@ fn random_history(
                                 entry_type: "ENTRY".to_string(),
                                 sequence,
                                 layer,
-                                units: Decimal::from(rng.random_range(1..=100)),
+                                units: units(
+                                    rng.random_range(1..=100),
+                                    exponents[rng.random_range(0..exponents.len())],
+                                ),
                                 currency,
                                 direction,
                                 description: None,
@@ -270,6 +279,8 @@ fn diff_rows(
             out.push(("row-set", format!("{at}: key mismatch with {a:?}")));
             continue;
         }
+        // Value and exponent: Postgres keeps the finest scale of a sum, and
+        // so must the Rust fold.
         let amounts = |s: &EffectiveBalanceSnapshot| {
             [
                 s.settled.dr_balance,
@@ -279,6 +290,7 @@ fn diff_rows(
                 s.encumbrance.dr_balance,
                 s.encumbrance.cr_balance,
             ]
+            .map(|amount| (amount, amount.exponent()))
         };
         if amounts(e) != amounts(a) {
             out.push((
@@ -317,14 +329,28 @@ fn diff_rows(
     out
 }
 
-async fn run_case(seed: u64, pool: &sqlx::PgPool) -> anyhow::Result<Vec<(&'static str, String)>> {
+async fn run_case(
+    seed: u64,
+    pool: &sqlx::PgPool,
+    exponents: &[u8],
+) -> anyhow::Result<Vec<(&'static str, String)>> {
     let mut rng = StdRng::seed_from_u64(seed);
     let journal_id = JournalId::new();
     let accounts: Vec<AccountId> = (0..3).map(|_| AccountId::new()).collect();
     let base_date = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
     let base_time = Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).unwrap();
-    let history = random_history(&mut rng, journal_id, &accounts, base_date, base_time);
+    let history = random_history(
+        &mut rng, journal_id, &accounts, base_date, base_time, exponents,
+    );
+    run_history(seed, pool, journal_id, &history).await
+}
 
+async fn run_history(
+    seed: u64,
+    pool: &sqlx::PgPool,
+    journal_id: JournalId,
+    history: &[Vec<OracleTxn>],
+) -> anyhow::Result<Vec<(&'static str, String)>> {
     let repo = EffectiveBalanceRepo::new(pool);
     let mut model: HashMap<Pair, Vec<EffectiveBalanceSnapshot>> = HashMap::new();
     let mut mismatches = Vec::new();
@@ -356,10 +382,76 @@ async fn sql_delta_rule_matches_old_fold() -> anyhow::Result<()> {
     let pool = pool().await?;
     let mut all = Vec::new();
     for seed in 0..300 {
-        all.extend(run_case(seed, &pool).await?);
+        all.extend(run_case(seed, &pool, &[0]).await?);
     }
+    assert_no_mismatches(&all);
+    Ok(())
+}
+
+/// The same with entries at exponents 0, 8 and 11 on the same pairs: the SQL
+/// sums and the Rust fold must agree on value and exponent.
+#[tokio::test]
+async fn sql_delta_rule_matches_old_fold_mixed_precision() -> anyhow::Result<()> {
+    let pool = pool().await?;
+    let mut all = Vec::new();
+    for seed in 0..300 {
+        all.extend(run_case(seed, &pool, &[0, 8, 11]).await?);
+    }
+    assert_no_mismatches(&all);
+    Ok(())
+}
+
+/// A backdated entry finer than every row after it raises the exponent of
+/// those rows, in Postgres and in the fold.
+#[tokio::test]
+async fn backdated_finer_entry_rewrites_later_rows() -> anyhow::Result<()> {
+    let pool = pool().await?;
+    let journal_id = JournalId::new();
+    let account_id = AccountId::new();
+    let day = |d| NaiveDate::from_ymd_opt(2024, 1, d).unwrap();
+    let time = |s| Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, s).unwrap();
+    let txn = |effective, created_at, units| OracleTxn {
+        effective,
+        created_at,
+        entries: vec![(
+            vec![account_id],
+            EntryValues {
+                id: EntryId::new(),
+                version: 1,
+                transaction_id: TransactionId::new(),
+                journal_id,
+                account_id,
+                entry_type: "ENTRY".to_string(),
+                sequence: 0,
+                layer: Layer::Settled,
+                units,
+                currency: Currency::USD,
+                direction: DebitOrCredit::Credit,
+                description: None,
+                metadata: None,
+            },
+        )],
+    };
+    let history = vec![
+        vec![txn(day(10), time(1), units(5, 0))],
+        vec![txn(day(12), time(2), units(7, 0))],
+        vec![txn(day(5), time(3), units(1, 11))],
+    ];
+    let mismatches = run_history(0, &pool, journal_id, &history).await?;
+    assert_no_mismatches(&mismatches);
+
+    let repo = EffectiveBalanceRepo::new(&pool);
+    let rows = stored_rows(&repo, journal_id).await?;
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row.settled.cr_balance.exponent(), 11, "{}", row.effective);
+    }
+    Ok(())
+}
+
+fn assert_no_mismatches(all: &[(&'static str, String)]) {
     let mut by_kind: HashMap<&str, usize> = HashMap::new();
-    for (what, _) in &all {
+    for (what, _) in all {
         *by_kind.entry(*what).or_default() += 1;
     }
     assert!(
@@ -371,5 +463,4 @@ async fn sql_delta_rule_matches_old_fold() -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    Ok(())
 }

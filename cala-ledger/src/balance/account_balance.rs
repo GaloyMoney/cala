@@ -1,4 +1,4 @@
-use rust_decimal::Decimal;
+use cala_money::SignedDecimal;
 
 use crate::primitives::*;
 use cala_types::balance::*;
@@ -28,8 +28,8 @@ impl AccountBalance {
         let zero_time = Utc.timestamp_opt(0, 0).single().expect("0 timestamp");
         let zero_entry = EntryId::from(super::snapshot::UNASSIGNED_ENTRY_ID);
         let zero_amount = BalanceAmount {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::ZERO,
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::ZERO,
             entry_id: zero_entry,
             modified_at: zero_time,
         };
@@ -52,24 +52,42 @@ impl AccountBalance {
 
     pub(crate) fn derive_diff(mut self, since: &Self) -> Self {
         self.details.settled = BalanceAmount {
-            dr_balance: self.details.settled.dr_balance - since.details.settled.dr_balance,
-            cr_balance: self.details.settled.cr_balance - since.details.settled.cr_balance,
+            dr_balance: sub(
+                self.details.settled.dr_balance,
+                since.details.settled.dr_balance,
+            ),
+            cr_balance: sub(
+                self.details.settled.cr_balance,
+                since.details.settled.cr_balance,
+            ),
             ..self.details.settled
         };
         self.details.pending = BalanceAmount {
-            dr_balance: self.details.pending.dr_balance - since.details.pending.dr_balance,
-            cr_balance: self.details.pending.cr_balance - since.details.pending.cr_balance,
+            dr_balance: sub(
+                self.details.pending.dr_balance,
+                since.details.pending.dr_balance,
+            ),
+            cr_balance: sub(
+                self.details.pending.cr_balance,
+                since.details.pending.cr_balance,
+            ),
             ..self.details.pending
         };
         self.details.encumbrance = BalanceAmount {
-            dr_balance: self.details.encumbrance.dr_balance - since.details.encumbrance.dr_balance,
-            cr_balance: self.details.encumbrance.cr_balance - since.details.encumbrance.cr_balance,
+            dr_balance: sub(
+                self.details.encumbrance.dr_balance,
+                since.details.encumbrance.dr_balance,
+            ),
+            cr_balance: sub(
+                self.details.encumbrance.cr_balance,
+                since.details.encumbrance.cr_balance,
+            ),
             ..self.details.encumbrance
         };
         self
     }
 
-    pub fn pending(&self) -> Decimal {
+    pub fn pending(&self) -> SignedDecimal {
         BalanceWithDirection {
             direction: self.balance_type,
             details: &self.details,
@@ -77,7 +95,7 @@ impl AccountBalance {
         .pending()
     }
 
-    pub fn settled(&self) -> Decimal {
+    pub fn settled(&self) -> SignedDecimal {
         BalanceWithDirection {
             direction: self.balance_type,
             details: &self.details,
@@ -85,7 +103,7 @@ impl AccountBalance {
         .settled()
     }
 
-    pub fn encumbrance(&self) -> Decimal {
+    pub fn encumbrance(&self) -> SignedDecimal {
         BalanceWithDirection {
             direction: self.balance_type,
             details: &self.details,
@@ -93,7 +111,7 @@ impl AccountBalance {
         .encumbrance()
     }
 
-    pub fn available(&self, layer: Layer) -> Decimal {
+    pub fn available(&self, layer: Layer) -> SignedDecimal {
         BalanceWithDirection {
             direction: self.balance_type,
             details: &self.details,
@@ -112,37 +130,65 @@ impl<'a> BalanceWithDirection<'a> {
         Self { direction, details }
     }
 
-    pub fn pending(&self) -> Decimal {
+    pub fn pending(&self) -> SignedDecimal {
         if self.direction == DebitOrCredit::Credit {
-            self.details.pending.cr_balance - self.details.pending.dr_balance
+            sub(
+                self.details.pending.cr_balance,
+                self.details.pending.dr_balance,
+            )
         } else {
-            self.details.pending.dr_balance - self.details.pending.cr_balance
+            sub(
+                self.details.pending.dr_balance,
+                self.details.pending.cr_balance,
+            )
         }
     }
 
-    pub fn settled(&self) -> Decimal {
+    pub fn settled(&self) -> SignedDecimal {
         if self.direction == DebitOrCredit::Credit {
-            self.details.settled.cr_balance - self.details.settled.dr_balance
+            sub(
+                self.details.settled.cr_balance,
+                self.details.settled.dr_balance,
+            )
         } else {
-            self.details.settled.dr_balance - self.details.settled.cr_balance
+            sub(
+                self.details.settled.dr_balance,
+                self.details.settled.cr_balance,
+            )
         }
     }
 
-    pub fn encumbrance(&self) -> Decimal {
+    pub fn encumbrance(&self) -> SignedDecimal {
         if self.direction == DebitOrCredit::Credit {
-            self.details.encumbrance.cr_balance - self.details.encumbrance.dr_balance
+            sub(
+                self.details.encumbrance.cr_balance,
+                self.details.encumbrance.dr_balance,
+            )
         } else {
-            self.details.encumbrance.dr_balance - self.details.encumbrance.cr_balance
+            sub(
+                self.details.encumbrance.dr_balance,
+                self.details.encumbrance.cr_balance,
+            )
         }
     }
 
-    pub fn available(&self, layer: Layer) -> Decimal {
+    pub fn available(&self, layer: Layer) -> SignedDecimal {
         match layer {
             Layer::Settled => self.settled(),
-            Layer::Pending => self.pending() + self.settled(),
-            Layer::Encumbrance => self.encumbrance() + self.pending() + self.settled(),
+            Layer::Pending => add(self.pending(), self.settled()),
+            Layer::Encumbrance => add(self.encumbrance(), add(self.pending(), self.settled())),
         }
     }
+}
+
+// Overflow panics, as `rust_decimal`'s operators did. Making these checked is
+// left to the proof work that follows.
+fn add(a: SignedDecimal, b: SignedDecimal) -> SignedDecimal {
+    a.checked_add(b).expect("balance overflow")
+}
+
+fn sub(a: SignedDecimal, b: SignedDecimal) -> SignedDecimal {
+    a.checked_sub(b).expect("balance overflow")
 }
 
 #[cfg(test)]
@@ -155,8 +201,8 @@ mod tests {
         let entry_id = EntryId::new();
         let time = Utc::now();
         let amount = BalanceAmount {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::ZERO,
+            dr_balance: SignedDecimal::ZERO,
+            cr_balance: SignedDecimal::ZERO,
             entry_id,
             modified_at: time,
         };

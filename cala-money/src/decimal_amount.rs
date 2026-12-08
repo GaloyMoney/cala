@@ -679,15 +679,21 @@ mod tests {
     use crate::currencies::{Btc, Usd};
 
     fn s(units: u128, exponent: u8) -> Decimal {
-        Decimal::new(units, exponent).unwrap()
+        Decimal::try_new(units, exponent).unwrap()
     }
 
     fn usd(units: u128, exponent: u8) -> AnyAmount {
-        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::USD)
+        AnyAmount::new(
+            Decimal::try_new(units, exponent).unwrap(),
+            CurrencyCode::USD,
+        )
     }
 
     fn btc(units: u128, exponent: u8) -> AnyAmount {
-        AnyAmount::new(Decimal::new(units, exponent).unwrap(), CurrencyCode::BTC)
+        AnyAmount::new(
+            Decimal::try_new(units, exponent).unwrap(),
+            CurrencyCode::BTC,
+        )
     }
 
     #[test]
@@ -743,7 +749,7 @@ mod tests {
         );
         let n = SignedDecimalAmount::<Usd>::try_new(
             CurrencyCode::USD,
-            SignedDecimal::new(true, 1505, 3).unwrap(),
+            SignedDecimal::try_new(true, 1505, 3).unwrap(),
         )
         .unwrap();
         let r = n.round_to::<0>(Rounding::AwayFromZero).unwrap();
@@ -764,13 +770,16 @@ mod tests {
         ));
         assert!(b < a);
         let signed = SignedDecimalAmount::from(b);
-        assert_eq!(signed.value(), SignedDecimal::new(false, 25, 2).unwrap());
+        assert_eq!(
+            signed.value(),
+            SignedDecimal::try_new(false, 25, 2).unwrap()
+        );
         let neg = SignedDecimalAmount::from(SignedAmount::<Usd>::new(true, 25));
         assert!(neg < signed);
         assert!(neg.checked_add(signed).unwrap().value().is_zero());
         assert_eq!(
             neg.checked_sub(signed).unwrap().value(),
-            SignedDecimal::new(true, 50, 2).unwrap()
+            SignedDecimal::try_new(true, 50, 2).unwrap()
         );
     }
 
@@ -827,7 +836,7 @@ mod tests {
         let total = signed
             .checked_add(AnySignedAmount::from(usd(2, 0)))
             .unwrap();
-        assert_eq!(total.value(), SignedDecimal::new(false, 50, 2).unwrap());
+        assert_eq!(total.value(), SignedDecimal::try_new(false, 50, 2).unwrap());
         assert!(matches!(
             signed.checked_sub(AnySignedAmount::from(btc(1, 0))),
             Err(AmountRejection::CurrencyMismatch(_))

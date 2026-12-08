@@ -24,7 +24,7 @@ fuzz_target!(|data: &[u8]| {
     // and cala-ledger-core-types.
     let _ = expr.try_evaluate::<bool>(&ctx);
     let _ = expr.try_evaluate::<String>(&ctx);
-    let _ = expr.try_evaluate::<rust_decimal::Decimal>(&ctx);
+    let _ = expr.try_evaluate::<cala_ledger::money::SignedDecimal>(&ctx);
     let _ = expr.try_evaluate::<uuid::Uuid>(&ctx);
     let _ = expr.try_evaluate::<chrono::NaiveDate>(&ctx);
     let _ = expr.try_evaluate::<chrono::DateTime<chrono::Utc>>(&ctx);

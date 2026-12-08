@@ -1,5 +1,5 @@
+use cala_money::SignedDecimal;
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 
 use cala_types::{
     balance::{BalanceAmount, BalanceSnapshot},
@@ -31,20 +31,20 @@ impl Snapshots {
                 entry_id,
                 currency: entry.currency,
                 settled: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 pending: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 encumbrance: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
@@ -64,44 +64,18 @@ impl Snapshots {
         snapshot.version += 1;
         snapshot.modified_at = time;
         snapshot.entry_id = entry.id;
-        match entry.layer {
-            Layer::Settled => {
-                snapshot.settled.entry_id = entry.id;
-                snapshot.settled.modified_at = time;
-                match entry.direction {
-                    DebitOrCredit::Debit => {
-                        snapshot.settled.dr_balance += entry.units;
-                    }
-                    DebitOrCredit::Credit => {
-                        snapshot.settled.cr_balance += entry.units;
-                    }
-                }
-            }
-            Layer::Pending => {
-                snapshot.pending.entry_id = entry.id;
-                snapshot.pending.modified_at = time;
-                match entry.direction {
-                    DebitOrCredit::Debit => {
-                        snapshot.pending.dr_balance += entry.units;
-                    }
-                    DebitOrCredit::Credit => {
-                        snapshot.pending.cr_balance += entry.units;
-                    }
-                }
-            }
-            Layer::Encumbrance => {
-                snapshot.encumbrance.entry_id = entry.id;
-                snapshot.encumbrance.modified_at = time;
-                match entry.direction {
-                    DebitOrCredit::Debit => {
-                        snapshot.encumbrance.dr_balance += entry.units;
-                    }
-                    DebitOrCredit::Credit => {
-                        snapshot.encumbrance.cr_balance += entry.units;
-                    }
-                }
-            }
-        }
+        let amount = match entry.layer {
+            Layer::Settled => &mut snapshot.settled,
+            Layer::Pending => &mut snapshot.pending,
+            Layer::Encumbrance => &mut snapshot.encumbrance,
+        };
+        amount.entry_id = entry.id;
+        amount.modified_at = time;
+        let total = match entry.direction {
+            DebitOrCredit::Debit => &mut amount.dr_balance,
+            DebitOrCredit::Credit => &mut amount.cr_balance,
+        };
+        *total = total.checked_add(entry.units).expect("balance overflow");
         snapshot
     }
 
@@ -231,8 +205,8 @@ mod tests {
     mod new_snapshots {
         use super::*;
 
+        use cala_money::SignedDecimal;
         use chrono::Utc;
-        use rust_decimal::Decimal;
         use std::collections::HashMap;
 
         use cala_types::{
@@ -244,7 +218,7 @@ mod tests {
         use crate::primitives::{Currency, EntryId, JournalId, TransactionId};
 
         fn create_test_entry(
-            units: Decimal,
+            units: SignedDecimal,
             direction: DebitOrCredit,
             layer: Layer,
             currency: &str,
@@ -281,20 +255,20 @@ mod tests {
                 entry_id,
                 currency,
                 settled: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 pending: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 encumbrance: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
@@ -310,7 +284,7 @@ mod tests {
             let currency: Currency = "USD".parse().unwrap();
 
             let entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -339,12 +313,12 @@ mod tests {
             let version = 5;
             let mut current_balance =
                 create_test_balance_snapshot(account_id, JournalId::new(), currency, version);
-            current_balance.settled.dr_balance = Decimal::from(200);
-            current_balance.settled.cr_balance = Decimal::from(50);
+            current_balance.settled.dr_balance = SignedDecimal::from(200);
+            current_balance.settled.cr_balance = SignedDecimal::from(50);
             current_balances.insert((account_id, currency), Some(current_balance));
 
             let entry = create_test_entry(
-                Decimal::from(75),
+                SignedDecimal::from(75),
                 DebitOrCredit::Credit,
                 Layer::Settled,
                 "USD",
@@ -366,8 +340,8 @@ mod tests {
             let journal_id = JournalId::new();
             let currency: Currency = "USD".parse().unwrap();
 
-            let initial_debit = Decimal::from(100);
-            let initial_credit = Decimal::from(25);
+            let initial_debit = SignedDecimal::from(100);
+            let initial_credit = SignedDecimal::from(25);
             let mut current_balances = HashMap::new();
             let version = 3;
             let mut current_balance =
@@ -377,7 +351,7 @@ mod tests {
             current_balances.insert((account_id, currency), Some(current_balance));
 
             // First entry will create a latest balance
-            let entry1_debit = Decimal::from(50);
+            let entry1_debit = SignedDecimal::from(50);
             let entry1 = create_test_entry(
                 entry1_debit,
                 DebitOrCredit::Debit,
@@ -386,7 +360,7 @@ mod tests {
                 account_id,
             );
             // Second entry should use the latest balance, not the current
-            let entry2_credit = Decimal::from(30);
+            let entry2_credit = SignedDecimal::from(30);
             let entry2 = create_test_entry(
                 entry2_credit,
                 DebitOrCredit::Credit,
@@ -402,10 +376,16 @@ mod tests {
             assert_eq!(result.len(), 2);
 
             assert_eq!(result[0].version, version + 1);
-            assert_eq!(result[0].settled.dr_balance, initial_debit + entry1_debit);
+            assert_eq!(
+                result[0].settled.dr_balance,
+                initial_debit.checked_add(entry1_debit).unwrap()
+            );
 
             assert_eq!(result[1].version, version + 2);
-            assert_eq!(result[1].settled.cr_balance, initial_credit + entry2_credit);
+            assert_eq!(
+                result[1].settled.cr_balance,
+                initial_credit.checked_add(entry2_credit).unwrap()
+            );
         }
 
         #[test]
@@ -413,7 +393,7 @@ mod tests {
             let current_balances = HashMap::new();
 
             let entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -434,7 +414,7 @@ mod tests {
             let currency: Currency = "USD".parse().unwrap();
 
             let entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -459,8 +439,8 @@ mod tests {
     mod ec_set_snapshots {
         use super::*;
 
+        use cala_money::SignedDecimal;
         use chrono::Utc;
-        use rust_decimal::Decimal;
         use std::collections::{HashMap, HashSet};
 
         use cala_types::{
@@ -474,7 +454,7 @@ mod tests {
             HashSet::new()
         }
 
-        fn credit_entry(units: Decimal, account_id: AccountId) -> EntryValues {
+        fn credit_entry(units: SignedDecimal, account_id: AccountId) -> EntryValues {
             EntryValues {
                 id: EntryId::new(),
                 version: 1,
@@ -506,20 +486,20 @@ mod tests {
                 entry_id,
                 currency,
                 settled: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 pending: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
                 encumbrance: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
+                    dr_balance: SignedDecimal::ZERO,
+                    cr_balance: SignedDecimal::ZERO,
                     entry_id,
                     modified_at: time,
                 },
@@ -538,8 +518,8 @@ mod tests {
             let m2 = AccountId::new();
 
             let entries = vec![
-                credit_entry(Decimal::from(100), m1),
-                credit_entry(Decimal::from(50), m2),
+                credit_entry(SignedDecimal::from(100), m1),
+                credit_entry(SignedDecimal::from(50), m2),
             ];
 
             let mut ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
@@ -563,7 +543,7 @@ mod tests {
             assert!(snapshots.iter().all(|s| s.account_id == set_account));
             // The final (highest-version) snapshot reflects both credits.
             let final_snapshot = snapshots.iter().max_by_key(|s| s.version).unwrap();
-            assert_eq!(final_snapshot.settled.cr_balance, Decimal::from(150));
+            assert_eq!(final_snapshot.settled.cr_balance, SignedDecimal::from(150));
             assert_eq!(final_snapshot.version, 2);
         }
 
@@ -574,7 +554,7 @@ mod tests {
             let set_account = AccountId::from(&set_id);
             let member = AccountId::new();
 
-            let entries = vec![credit_entry(Decimal::from(75), member)];
+            let entries = vec![credit_entry(SignedDecimal::from(75), member)];
 
             let mut ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
             ec_mappings.insert(member, vec![set_id]);
@@ -583,8 +563,8 @@ mod tests {
                 HashMap::new();
             let version = 3;
             let mut prior = balance_snapshot(set_account, JournalId::new(), usd, version);
-            prior.settled.dr_balance = Decimal::from(200);
-            prior.settled.cr_balance = Decimal::from(50);
+            prior.settled.dr_balance = SignedDecimal::from(200);
+            prior.settled.cr_balance = SignedDecimal::from(50);
             current.insert((set_account, usd), Some(prior));
 
             let snapshots = Snapshots::from_ec_entries(
@@ -599,8 +579,8 @@ mod tests {
             let snapshot = &snapshots[0];
             assert_eq!(snapshot.account_id, set_account);
             assert_eq!(snapshot.version, version + 1);
-            assert_eq!(snapshot.settled.dr_balance, Decimal::from(200));
-            assert_eq!(snapshot.settled.cr_balance, Decimal::from(125));
+            assert_eq!(snapshot.settled.dr_balance, SignedDecimal::from(200));
+            assert_eq!(snapshot.settled.cr_balance, SignedDecimal::from(125));
         }
 
         #[test]
@@ -612,7 +592,7 @@ mod tests {
             let set_b_account = AccountId::from(&set_b_id);
             let member = AccountId::new();
 
-            let entries = vec![credit_entry(Decimal::from(100), member)];
+            let entries = vec![credit_entry(SignedDecimal::from(100), member)];
 
             let mut ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
             ec_mappings.insert(member, vec![set_a_id, set_b_id]);
@@ -634,7 +614,7 @@ mod tests {
             assert!(snapshots.iter().all(|s| s.version == 1));
             assert!(snapshots
                 .iter()
-                .all(|s| s.settled.cr_balance == Decimal::from(100)));
+                .all(|s| s.settled.cr_balance == SignedDecimal::from(100)));
             assert!(snapshots.iter().any(|s| s.account_id == set_a_account));
             assert!(snapshots.iter().any(|s| s.account_id == set_b_account));
             assert!(snapshots.iter().all(|s| s.account_id != member));
@@ -642,7 +622,7 @@ mod tests {
 
         #[test]
         fn skips_members_without_ec_ancestors() {
-            let entries = vec![credit_entry(Decimal::from(10), AccountId::new())];
+            let entries = vec![credit_entry(SignedDecimal::from(10), AccountId::new())];
             let ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
             let current: HashMap<(AccountId, Currency), Option<BalanceSnapshot>> = HashMap::new();
 
@@ -665,8 +645,8 @@ mod tests {
             let leaf = AccountId::new();
 
             let entries = vec![
-                credit_entry(Decimal::from(40), leaf),
-                credit_entry(Decimal::from(60), leaf),
+                credit_entry(SignedDecimal::from(40), leaf),
+                credit_entry(SignedDecimal::from(60), leaf),
             ];
 
             let mut ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
@@ -692,9 +672,9 @@ mod tests {
                 .filter(|s| s.account_id == set_account)
                 .max_by_key(|s| s.version)
                 .expect("EC ancestor balance must be folded");
-            assert_eq!(leaf_final.settled.cr_balance, Decimal::from(100));
+            assert_eq!(leaf_final.settled.cr_balance, SignedDecimal::from(100));
             assert_eq!(leaf_final.version, 2);
-            assert_eq!(set_final.settled.cr_balance, Decimal::from(100));
+            assert_eq!(set_final.settled.cr_balance, SignedDecimal::from(100));
             assert_eq!(set_final.version, 2);
             assert!(snapshots
                 .iter()
@@ -705,7 +685,7 @@ mod tests {
         fn folds_standalone_ec_leaf_without_ancestors() {
             let usd: Currency = "USD".parse().unwrap();
             let leaf = AccountId::new();
-            let entries = vec![credit_entry(Decimal::from(25), leaf)];
+            let entries = vec![credit_entry(SignedDecimal::from(25), leaf)];
 
             // No EC ancestor sets at all — only the leaf itself is EC.
             let ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
@@ -720,7 +700,7 @@ mod tests {
 
             assert_eq!(snapshots.len(), 1);
             assert_eq!(snapshots[0].account_id, leaf);
-            assert_eq!(snapshots[0].settled.cr_balance, Decimal::from(25));
+            assert_eq!(snapshots[0].settled.cr_balance, SignedDecimal::from(25));
         }
     }
 }

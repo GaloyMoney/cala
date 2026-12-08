@@ -19,7 +19,7 @@ pub(crate) struct CouldNotDecodeStored(#[source] serde_json::Error);
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(CorruptState), from)]
 #[error("could not decode stored ledger currency")]
-pub(crate) struct CouldNotDecodeCurrency(#[source] crate::primitives::ParseCurrencyError);
+pub(crate) struct CouldNotDecodeCurrency(#[source] cala_money::ParseMoneyRejection);
 
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]
@@ -302,7 +302,6 @@ mod rejection_code_contracts {
             ParamDefaultRejectionCode,
             UnsupportedParamTypeCode,
             ParseLayerErrorCode,
-            ParseCurrencyErrorCode,
             AccountCodeAlreadyExistsCode,
             AccountExternalIdAlreadyExistsCode,
             JournalCodeAlreadyExistsCode,

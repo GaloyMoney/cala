@@ -1,8 +1,8 @@
 mod helpers;
 
 use chrono::{NaiveDate, Utc};
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal_macros::dec;
 use std::collections::{HashMap, HashSet};
 
 use cala_ledger::{
@@ -23,11 +23,20 @@ fn assert_balance_amounts_sum(
     first: &AccountBalance,
     second: &AccountBalance,
 ) {
-    assert_eq!(actual.settled(), first.settled() + second.settled());
-    assert_eq!(actual.pending(), first.pending() + second.pending());
+    assert_eq!(
+        actual.settled(),
+        first.settled().checked_add(second.settled()).unwrap()
+    );
+    assert_eq!(
+        actual.pending(),
+        first.pending().checked_add(second.pending()).unwrap()
+    );
     assert_eq!(
         actual.encumbrance(),
-        first.encumbrance() + second.encumbrance()
+        first
+            .encumbrance()
+            .checked_add(second.encumbrance())
+            .unwrap()
     );
 }
 
@@ -155,15 +164,15 @@ async fn transaction_post_with_effective_balances() -> anyhow::Result<()> {
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::BTC, date1)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(1290));
+    assert_eq!(recipient_balance.settled(), dec("1290"));
 
     let recipient_balance = cala
         .balances()
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::USD, date1)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(100));
-    assert_eq!(recipient_balance.pending(), dec!(100));
+    assert_eq!(recipient_balance.settled(), dec("100"));
+    assert_eq!(recipient_balance.pending(), dec("100"));
 
     let mut params = Params::new();
     params.insert("journal_id", journal.id());
@@ -181,29 +190,29 @@ async fn transaction_post_with_effective_balances() -> anyhow::Result<()> {
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::BTC, date2)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(1290));
+    assert_eq!(recipient_balance.settled(), dec("1290"));
     let recipient_balance = cala
         .balances()
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::USD, date2)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(100));
-    assert_eq!(recipient_balance.pending(), dec!(100));
+    assert_eq!(recipient_balance.settled(), dec("100"));
+    assert_eq!(recipient_balance.pending(), dec("100"));
 
     let recipient_balance = cala
         .balances()
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::BTC, date1)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(2580));
+    assert_eq!(recipient_balance.settled(), dec("2580"));
 
     let recipient_balance = cala
         .balances()
         .effective()
         .find_cumulative(journal.id(), recipient_account.id(), Currency::USD, date1)
         .await?;
-    assert_eq!(recipient_balance.settled(), dec!(200));
-    assert_eq!(recipient_balance.pending(), dec!(200));
+    assert_eq!(recipient_balance.settled(), dec("200"));
+    assert_eq!(recipient_balance.pending(), dec("200"));
 
     let balances = cala
         .balances()
@@ -217,8 +226,8 @@ async fn transaction_post_with_effective_balances() -> anyhow::Result<()> {
         )
         .await?;
     assert_eq!(balances.period.details.version, 2);
-    assert_eq!(balances.period.settled(), dec!(100));
-    assert_eq!(balances.period.pending(), dec!(100));
+    assert_eq!(balances.period.settled(), dec("100"));
+    assert_eq!(balances.period.pending(), dec("100"));
 
     let balances = cala
         .balances()
@@ -232,8 +241,8 @@ async fn transaction_post_with_effective_balances() -> anyhow::Result<()> {
         )
         .await?;
     assert_eq!(balances.period.details.version, 4);
-    assert_eq!(balances.period.settled(), dec!(200));
-    assert_eq!(balances.period.pending(), dec!(200));
+    assert_eq!(balances.period.settled(), dec("200"));
+    assert_eq!(balances.period.pending(), dec("200"));
 
     Ok(())
 }
@@ -1069,7 +1078,7 @@ async fn ec_account_set_effective_balance_streaming() -> anyhow::Result<()> {
         .effective()
         .find_cumulative(journal.id(), inline_set.id(), Currency::BTC, date2)
         .await?;
-    assert_eq!(inline_d2.settled(), dec!(3870));
+    assert_eq!(inline_d2.settled(), dec("3870"));
 
     // Wait for the rollup to fold all three transactions (incl. the
     // back-dated one) into the EC set's cumulative effective balance.
@@ -1085,9 +1094,9 @@ async fn ec_account_set_effective_balance_streaming() -> anyhow::Result<()> {
 
     // EC cumulative effective balances now match inline at every date.
     for (date, expected) in [
-        (date1, dec!(1290)),
-        (date3, dec!(2580)),
-        (date2, dec!(3870)),
+        (date1, dec("1290")),
+        (date3, dec("2580")),
+        (date2, dec("3870")),
     ] {
         let ec = cala
             .balances()
@@ -1689,7 +1698,7 @@ impl BackdatingFixture {
     async fn btc_rows(
         &self,
         account_id: AccountId,
-    ) -> anyhow::Result<Vec<(NaiveDate, i32, i32, rust_decimal::Decimal)>> {
+    ) -> anyhow::Result<Vec<(NaiveDate, i32, i32, money::SignedDecimal)>> {
         Ok(sqlx::query_as(
             "SELECT effective, version, all_time_version, settled_dr_balance \
              FROM cala_cumulative_effective_balances \
@@ -1703,8 +1712,8 @@ impl BackdatingFixture {
     }
 }
 
-fn btc(n: i64) -> rust_decimal::Decimal {
-    rust_decimal::Decimal::from(n * BTC_PER_POSTING)
+fn btc(n: i64) -> money::SignedDecimal {
+    helpers::dec_int(n * BTC_PER_POSTING)
 }
 
 fn day(d: u32) -> NaiveDate {
@@ -1844,7 +1853,8 @@ async fn backdate_onto_an_existing_date() -> anyhow::Result<()> {
         .effective()
         .find_cumulative(f.journal_id, sender, Currency::BTC, day(5))
         .await?
-        .details;
+        .details
+        .clone();
     f.post(sender, recipient, day(5)).await?;
     assert_eq!(
         f.btc_rows(sender).await?,
@@ -1860,12 +1870,14 @@ async fn backdate_onto_an_existing_date() -> anyhow::Result<()> {
     let on_5th = effective
         .find_cumulative(f.journal_id, sender, Currency::BTC, day(5))
         .await?
-        .details;
+        .details
+        .clone();
     assert_ne!(on_5th.entry_id, before_posting.entry_id);
     let on_3rd = effective
         .find_cumulative(f.journal_id, sender, Currency::BTC, day(3))
         .await?
-        .details;
+        .details
+        .clone();
     assert_eq!(on_3rd.settled.dr_balance, btc(1));
     assert_eq!(on_3rd.version, 1);
     Ok(())
@@ -1917,7 +1929,7 @@ async fn find_cumulative_in_op_sees_uncommitted_entries() -> anyhow::Result<()> 
             date,
         )
         .await?;
-    assert_eq!(in_op.settled(), dec!(2580));
+    assert_eq!(in_op.settled(), dec("2580"));
 
     // Not visible outside the open operation.
     assert!(cala

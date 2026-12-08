@@ -2,8 +2,8 @@ mod helpers;
 
 use std::collections::HashMap;
 
+use helpers::dec_int;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
 use cala_ledger::{account::Account, journal::Journal, tx_template::*, *};
 
@@ -67,7 +67,7 @@ async fn transaction_post() -> anyhow::Result<()> {
         .balances()
         .find(journal.id(), recipient_account.id(), "BTC".parse().unwrap())
         .await?;
-    assert_eq!(recipient_balance.settled(), Decimal::from(1290 * 2));
+    assert_eq!(recipient_balance.settled(), dec_int(1290 * 2));
     let all_balances = cala
         .balances()
         .find_all(&[
@@ -78,7 +78,7 @@ async fn transaction_post() -> anyhow::Result<()> {
     let sender_balance = all_balances
         .get(&(journal.id(), sender_account.id(), "BTC".parse().unwrap()))
         .unwrap();
-    assert_eq!(sender_balance.settled(), Decimal::from(-1290 * 2));
+    assert_eq!(sender_balance.settled(), dec_int(-1290 * 2));
 
     Ok(())
 }
