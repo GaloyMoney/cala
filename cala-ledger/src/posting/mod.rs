@@ -199,13 +199,13 @@ impl Postings {
         }
         let codes = Self::dedup(batch.iter().map(|p| p.tx_template_code.clone()));
         let mut used = self.templates.resolve_in_op(db, &codes).await.lift()?;
-        let mut prepared = self.prepare_all(&batch, &used)?;
+        let mut prepared = self.prepare_all(&batch, &used).lift()?;
         let (mut keys, locked) = self.lock_prepared(db, &prepared, &codes).await.lift()?;
         // A stale template must be refreshed, then prepared again before reading.
         // Supplemental locks retain the original order and SQL footprint.
         if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
             used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
-            prepared = self.prepare_all(&batch, &used)?;
+            prepared = self.prepare_all(&batch, &used).lift()?;
             keys = Self::entry_balance_keys(&prepared);
             self.repo
                 .lock_balances_and_probe_templates_in_op(db, &keys, &[], db.maybe_now())
@@ -229,35 +229,44 @@ impl Postings {
     ) -> Result<Transaction, Fail<PostingRejection, lanes!(Transient, Fatal)>> {
         let codes = vec![input.tx_template_code.clone()];
         let mut used = self.templates.resolve_in_op(db, &codes).await.lift()?;
-        let mut prepared = vec![self.prepare_one(
-            &input,
-            &used,
-            PostingRef {
-                index: 0,
-                tx_id: input.tx_id,
-            },
-        )?];
-        let (mut keys, locked) = self.lock_prepared(db, &prepared, &codes).await.lift()?;
-        // A stale template must be refreshed, then prepared again before reading.
-        // Supplemental locks retain the original order and SQL footprint.
-        if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
-            used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
-            prepared = vec![self.prepare_one(
+        let mut prepared = self
+            .prepare_one(
                 &input,
                 &used,
                 PostingRef {
                     index: 0,
                     tx_id: input.tx_id,
                 },
-            )?];
-            keys = Self::entry_balance_keys(&prepared);
+            )
+            .lift()?;
+        let (mut keys, locked) = self
+            .lock_prepared(db, std::slice::from_ref(&prepared), &codes)
+            .await
+            .lift()?;
+        // A stale template must be refreshed, then prepared again before reading.
+        // Supplemental locks retain the original order and SQL footprint.
+        if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
+            used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
+            prepared = self
+                .prepare_one(
+                    &input,
+                    &used,
+                    PostingRef {
+                        index: 0,
+                        tx_id: input.tx_id,
+                    },
+                )
+                .lift()?;
+            keys = Self::entry_balance_keys(std::slice::from_ref(&prepared));
             self.repo
                 .lock_balances_and_probe_templates_in_op(db, &keys, &[], db.maybe_now())
                 .await?;
         }
-        let read = self.read_prepared(db, &prepared, &keys).await?;
+        let read = self
+            .read_prepared(db, std::slice::from_ref(&prepared), &keys)
+            .await?;
         Self::validate_one(
-            &prepared[0],
+            &prepared,
             &read,
             PostingRef {
                 index: 0,
@@ -265,13 +274,17 @@ impl Postings {
             },
         )?;
         let transactions = self
-            .apply_prepared(db, prepared, read, locked.now)
+            .apply_prepared(db, vec![prepared], read, locked.now)
             .await
             .lift()?;
-        Ok(transactions
-            .into_iter()
-            .next()
-            .expect("one posting in, one transaction out"))
+        let Some(transaction) = transactions.into_iter().next() else {
+            return Err(
+                es_entity::errlanes::Fatal::new(es_entity::errlanes::FatalKind::Invariant)
+                    .with_context("one posting in, one transaction out")
+                    .into(),
+            );
+        };
+        Ok(transaction)
     }
 
     // Supplemental locks after re-preparation use the same key class as the
@@ -351,10 +364,10 @@ impl Postings {
         let mut rows = PostingRows::default();
 
         for (new_tx, new_entries) in transactions.into_iter().zip(entries_per_posting) {
-            let transaction = rows.push_transaction(new_tx, now);
+            let transaction = rows.push_transaction(new_tx, now)?;
             let mut values = Vec::with_capacity(new_entries.len());
             for new_entry in new_entries {
-                let entry = rows.push_entry(new_entry, now);
+                let entry = rows.push_entry(new_entry, now)?;
                 values.push(entry.into_values());
             }
             entry_values.push(values);
@@ -424,22 +437,30 @@ impl Postings {
         input: &PostingInput,
         templates: &HashMap<String, ResolvedTemplate>,
         posting: PostingRef,
-    ) -> Result<PreparedTransaction, PreparePostingRejection> {
-        let template = templates
-            .get(&input.tx_template_code)
-            .expect("template resolved above");
-        posting.record_failure(self.tx_templates.prepare_transaction(
-            posting,
-            &template.values,
-            input.params.clone(),
-        ))
+    ) -> Result<PreparedTransaction, Fail<PreparePostingRejection, lanes!(Fatal)>> {
+        // The caller resolved every code of the batch first, rejecting an
+        // unknown one, so a missing template here is an invariant failure.
+        let Some(template) = templates.get(&input.tx_template_code) else {
+            return Err(
+                es_entity::errlanes::Fatal::new(es_entity::errlanes::FatalKind::Invariant)
+                    .with_context("posting template was not resolved")
+                    .into(),
+            );
+        };
+        Ok(
+            posting.record_failure(self.tx_templates.prepare_transaction(
+                posting,
+                &template.values,
+                input.params.clone(),
+            ))?,
+        )
     }
 
     fn prepare_all(
         &self,
         batch: &[PostingInput],
         templates: &HashMap<String, ResolvedTemplate>,
-    ) -> Result<Vec<PreparedTransaction>, BatchPreparePostingRejection> {
+    ) -> Result<Vec<PreparedTransaction>, Fail<BatchPreparePostingRejection, lanes!(Fatal)>> {
         let mut prepared = Vec::with_capacity(batch.len());
         let mut seen_ids = HashSet::new();
         let mut seen_external = HashSet::new();
@@ -448,13 +469,14 @@ impl Postings {
                 index,
                 tx_id: input.tx_id,
             };
-            let transaction = self.prepare_one(input, templates, posting)?;
+            let transaction = self.prepare_one(input, templates, posting).lift()?;
             if !seen_ids.insert(transaction.tx_id) {
                 return Err(
                     BatchPreparePostingRejection::DuplicateTransactionIdInBatch {
                         posting: posting.record(),
                         tx_id: transaction.tx_id,
-                    },
+                    }
+                    .into(),
                 );
             }
             if let Some(external_id) = transaction.external_id.as_ref() {
@@ -462,7 +484,8 @@ impl Postings {
                     return Err(BatchPreparePostingRejection::DuplicateExternalIdInBatch {
                         posting: posting.record(),
                         external_id: external_id.clone(),
-                    });
+                    }
+                    .into());
                 }
             }
             prepared.push(transaction);
@@ -520,13 +543,13 @@ impl Postings {
         prepared: &[PreparedTransaction],
         read: &PostingState,
     ) -> Result<(), ValidatePostingRejection> {
-        for (index, prepared) in prepared.iter().enumerate() {
+        for (index, (input, prepared)) in batch.iter().zip(prepared).enumerate() {
             Self::validate_one(
                 prepared,
                 read,
                 PostingRef {
                     index,
-                    tx_id: batch[index].tx_id,
+                    tx_id: input.tx_id,
                 },
             )?;
         }

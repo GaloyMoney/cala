@@ -403,10 +403,14 @@ impl AccountSets {
             .members_with_balance_history_in_op(op, &check_pairs)
             .await?;
         if let Some(member_id) = with_history.into_iter().next() {
-            let membership = members
-                .iter()
-                .find(|m| m.account_id == member_id)
-                .expect("member with history must be in input");
+            // The history query returns only ids it was given.
+            let Some(membership) = members.iter().find(|m| m.account_id == member_id) else {
+                return Err(es_entity::errlanes::Fatal::new(
+                    es_entity::errlanes::FatalKind::Invariant,
+                )
+                .with_context("member with balance history is not in the input")
+                .into());
+            };
             return Err(MemberHasBalanceHistory {
                 account_set_id: membership.account_set_id,
                 member_id,
@@ -606,10 +610,17 @@ impl AccountSets {
             .members_with_balance_history_in_op(op, &check_pairs)
             .await?;
         if let Some(member_id) = with_history.into_iter().next() {
-            let edge = members
+            // The history query returns only ids it was given.
+            let Some(edge) = members
                 .iter()
                 .find(|edge| AccountId::from(edge.member_account_set_id) == member_id)
-                .expect("member with history must be in input");
+            else {
+                return Err(es_entity::errlanes::Fatal::new(
+                    es_entity::errlanes::FatalKind::Invariant,
+                )
+                .with_context("member with balance history is not in the input")
+                .into());
+            };
             return Err(MemberHasBalanceHistory {
                 account_set_id: edge.account_set_id,
                 member_id,
@@ -890,10 +901,7 @@ impl AccountSets {
         es_entity::PaginatedQueryRet<AccountSetMember, AccountSetMemberByCreatedAtCursor>,
         CalaFault,
     > {
-        Ok(self
-            .account_set_members
-            .list_by_created_at(id, args)
-            .await?)
+        self.account_set_members.list_by_created_at(id, args).await
     }
 
     pub async fn list_members_by_created_at_in_op(
@@ -905,10 +913,9 @@ impl AccountSets {
         es_entity::PaginatedQueryRet<AccountSetMember, AccountSetMemberByCreatedAtCursor>,
         CalaFault,
     > {
-        Ok(self
-            .account_set_members
+        self.account_set_members
             .list_by_created_at_in_op(op, id, args)
-            .await?)
+            .await
     }
 
     pub async fn list_members_by_external_id(
@@ -922,10 +929,7 @@ impl AccountSets {
         >,
         CalaFault,
     > {
-        Ok(self
-            .account_set_members
-            .list_by_external_id(id, args)
-            .await?)
+        self.account_set_members.list_by_external_id(id, args).await
     }
 
     pub async fn list_members_by_external_id_in_op(
@@ -940,10 +944,9 @@ impl AccountSets {
         >,
         CalaFault,
     > {
-        Ok(self
-            .account_set_members
+        self.account_set_members
             .list_by_external_id_in_op(op, id, args)
-            .await?)
+            .await
     }
 
     /// Resolve each entry account's ancestor-set mappings AND take the

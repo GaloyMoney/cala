@@ -16,7 +16,7 @@
 mod repo;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail, ResultExt};
+use es_entity::errlanes::{lanes, Fail};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -152,8 +152,7 @@ impl CalculationEffectiveBalances {
         let mut ret = HashMap::new();
         for (id, (start, start_version, end, end_version)) in ranges {
             if let Some(range) =
-                BalanceRange::try_from_bounds(start, start_version, end, end_version)
-                    .classify::<crate::error::CouldNotDiffStoredBalances>()?
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)?
             {
                 ret.insert(id, range);
             }
@@ -253,7 +252,7 @@ impl CalculationEffectiveBalances {
         HashMap<CalculationBalanceId, EffectiveBalanceSeries>,
         Fail<InvalidEffectivePeriods, lanes!(Transient, Fatal)>,
     > {
-        let probes = ids.len().saturating_mul(periods.len() + 1);
+        let probes = ids.len().saturating_mul(periods.len().saturating_add(1));
         if probes > MAX_EFFECTIVE_PERIODS_WORK {
             return Err(InvalidEffectivePeriods.into());
         }

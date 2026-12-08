@@ -178,7 +178,7 @@ mod tests {
         account_id: AccountId,
         journal_id: JournalId,
         currency: Currency,
-        version: u32,
+        version: u64,
     ) -> BalanceSnapshot {
         let time = Utc::now();
         let entry_id = EntryId::new();
@@ -266,7 +266,7 @@ mod tests {
             account_id: AccountId,
             journal_id: JournalId,
             currency: Currency,
-            version: u32,
+            version: u64,
         ) -> BalanceSnapshot {
             super::zero_snapshot(account_id, journal_id, currency, version)
         }
@@ -476,7 +476,7 @@ mod tests {
             account_id: AccountId,
             journal_id: JournalId,
             currency: Currency,
-            version: u32,
+            version: u64,
         ) -> BalanceSnapshot {
             super::zero_snapshot(account_id, journal_id, currency, version)
         }

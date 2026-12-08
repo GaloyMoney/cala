@@ -138,6 +138,22 @@
 #![recursion_limit = "256"]
 #![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
 #![cfg_attr(feature = "fail-on-warnings", deny(clippy::all))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::unimplemented,
+        clippy::todo,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+    )
+)]
 
 mod account_set_member;
 mod calculation_rollup;
@@ -146,6 +162,7 @@ mod dimension;
 mod ec_rollup;
 mod effective;
 mod eval_context;
+mod limit;
 mod param;
 
 pub mod account;

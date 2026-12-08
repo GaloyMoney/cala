@@ -256,7 +256,10 @@ impl VelocityBalanceRepo {
             velocity_limit_ids.push(*velocity_limit_id);
             partition_windows.push(window.inner().clone());
             latest_entry_ids.push(snapshot.entry_id());
-            versions.push(snapshot.version() as i32);
+            versions.push(
+                i64::try_from(snapshot.version())
+                    .classify::<crate::error::IntegerOutOfColumnRange>()?,
+            );
             values.push(
                 serde_json::to_value(snapshot).classify::<crate::error::CouldNotSerialize>()?,
             );
@@ -277,7 +280,7 @@ impl VelocityBalanceRepo {
                     $5::uuid[],
                     $6::jsonb[],
                     $7::uuid[],
-                    $8::integer[],
+                    $8::int8[],
                     $9::jsonb[]
                 ) AS t(
                     journal_id, account_id, currency, velocity_control_id, velocity_limit_id,

@@ -42,6 +42,20 @@ pub(crate) struct CouldNotDiffStoredBalances(#[source] cala_money::AmountRejecti
 #[error("could not serialize a ledger value")]
 pub(crate) struct CouldNotSerialize(#[source] serde_json::Error);
 
+/// A stored integer outside the range cala writes, such as a negative
+/// balance version.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not decode a stored ledger integer")]
+pub(crate) struct CouldNotDecodeStoredInteger(#[source] std::num::TryFromIntError);
+
+/// An integer cala is about to store, such as a balance version, does not
+/// fit its column.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(Invariant), from)]
+#[error("a ledger integer does not fit its column")]
+pub(crate) struct IntegerOutOfColumnRange(#[source] std::num::TryFromIntError);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,7 +335,9 @@ mod rejection_code_contracts {
             AccountCodeAlreadyExistsCode,
             AccountExternalIdAlreadyExistsCode,
             JournalCodeAlreadyExistsCode,
+            UnknownJournalUpdateFieldCode,
             AccountSetExternalIdAlreadyExistsCode,
+            UnknownAccountSetUpdateFieldCode,
             AccountSetJournalIdMismatchCode,
             PersistAccountRejectionCode,
             AccountNotFoundCode,

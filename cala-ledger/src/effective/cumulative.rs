@@ -22,6 +22,10 @@ pub struct InvalidEffectiveDates;
 #[derive(Debug, Clone)]
 pub struct EffectiveDates {
     dates: Vec<NaiveDate>,
+    /// The first and last of `dates`, captured when the non-empty set is
+    /// checked so reading them cannot fail.
+    first: NaiveDate,
+    last: NaiveDate,
 }
 
 impl EffectiveDates {
@@ -33,10 +37,13 @@ impl EffectiveDates {
         let mut dates: Vec<NaiveDate> = dates.into_iter().collect();
         dates.sort_unstable();
         dates.dedup();
-        if dates.is_empty() || dates.len() > MAX_EFFECTIVE_DATES {
+        if dates.len() > MAX_EFFECTIVE_DATES {
             return Err(InvalidEffectiveDates);
         }
-        Ok(Self { dates })
+        let (Some(&first), Some(&last)) = (dates.first(), dates.last()) else {
+            return Err(InvalidEffectiveDates);
+        };
+        Ok(Self { dates, first, last })
     }
 
     /// The distinct dates, ascending.
@@ -54,11 +61,11 @@ impl EffectiveDates {
     }
 
     pub fn first(&self) -> NaiveDate {
-        self.dates[0]
+        self.first
     }
 
     pub fn last(&self) -> NaiveDate {
-        self.dates[self.dates.len() - 1]
+        self.last
     }
 }
 
@@ -68,7 +75,7 @@ struct CumulativeEntry {
     balance: AccountBalance,
     /// `None` when the pair had no row at or before `date` and `balance` is
     /// the zero fill.
-    all_time_version: Option<u32>,
+    all_time_version: Option<u64>,
 }
 
 /// The cumulative balances of one balance at every requested date,
@@ -83,7 +90,7 @@ impl CumulativeBalances {
         self.entries
             .binary_search_by_key(&date, |entry| entry.date)
             .ok()
-            .map(|index| &self.entries[index])
+            .and_then(|index| self.entries.get(index))
     }
 
     /// Cumulative balance as of `date`. `None` only when `date` was not
@@ -123,10 +130,13 @@ impl CumulativeBalances {
         };
         let close_version = close.all_time_version.unwrap_or(0);
         let range = match open.all_time_version {
+            // (default) `checked_sub`, as the stored range queries do: a
+            // close version below the open version is inconsistent stored
+            // data, a fatal fault.
             Some(open_version) => BalanceRange::try_new(
                 Some(open.balance.clone()),
                 close.balance.clone(),
-                close_version.saturating_sub(open_version),
+                crate::balance::stored_version_diff(open_version, close_version)?,
             ),
             None => BalanceRange::try_new(None, close.balance.clone(), close_version),
         }
@@ -136,7 +146,7 @@ impl CumulativeBalances {
 }
 
 /// A stored cumulative balance together with its `all_time_version`.
-pub(crate) type Checkpoint = (AccountBalance, u32);
+pub(crate) type Checkpoint = (AccountBalance, u64);
 
 pub(crate) type Checkpoints = HashMap<(NaiveDate, BalanceId), Checkpoint>;
 
@@ -204,7 +214,7 @@ mod tests {
         )
     }
 
-    fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
+    fn checkpoint(id: BalanceId, cumulative: i64, version: u64) -> Checkpoint {
         let entry_id = EntryId::new();
         let stamp = || Stamp::new(entry_id, Utc::now());
         let totals = BalanceTotals::try_new(

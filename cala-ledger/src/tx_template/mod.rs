@@ -304,7 +304,9 @@ impl TxTemplates {
                     continue;
                 }
             }
-            sequence += 1;
+            sequence = sequence
+                .checked_add(1)
+                .ok_or(PreparePostingRejection::TooManyEntries { posting })?;
 
             let account_id: Uuid = entry.account_id.try_evaluate(ctx).map_err(|source| {
                 PreparePostingRejection::Cel {

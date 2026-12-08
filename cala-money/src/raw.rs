@@ -106,7 +106,11 @@ pub(crate) fn pow10(k: u8) -> Option<u128> {
     if k > MAX_DIGITS {
         None
     } else {
-        Some(POWERS_OF_TEN[k as usize])
+        match POWERS_OF_TEN.get(k as usize) {
+            Some(p) => Some(*p),
+            // Proved unreachable: `k <= 38` and the table has 39 entries.
+            None => None,
+        }
     }
 }
 
@@ -116,7 +120,7 @@ pub(crate) fn pow10(k: u8) -> Option<u128> {
     None => a@ + b@ > u128::MAX@,
 }))]
 pub(crate) fn checked_add(a: u128, b: u128) -> Option<u128> {
-    if a > u128::MAX - b { None } else { Some(a + b) }
+    a.checked_add(b)
 }
 
 /// `a - b`. `None` when `b > a`.
@@ -125,7 +129,7 @@ pub(crate) fn checked_add(a: u128, b: u128) -> Option<u128> {
     None => b@ > a@,
 }))]
 pub(crate) fn checked_sub(a: u128, b: u128) -> Option<u128> {
-    if b > a { None } else { Some(a - b) }
+    a.checked_sub(b)
 }
 
 /// `units * 10^k`. `None` when `k > 38` or the product overflows.
@@ -136,15 +140,7 @@ pub(crate) fn checked_sub(a: u128, b: u128) -> Option<u128> {
 pub(crate) fn widen(units: u128, k: u8) -> Option<u128> {
     match pow10(k) {
         None => None,
-        Some(p) => {
-            if units == 0 {
-                Some(0)
-            } else if p > u128::MAX / units {
-                None
-            } else {
-                Some(units * p)
-            }
-        }
+        Some(p) => units.checked_mul(p),
     }
 }
 
@@ -160,7 +156,23 @@ pub(crate) fn widen(units: u128, k: u8) -> Option<u128> {
 pub(crate) fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
     match pow10(k) {
         None => None,
-        Some(p) => Some((units / p, units % p)),
+        Some(p) => {
+            proof_assert!(p@ >= 1);
+            // Proved unreachable: `p >= 1`, so the division is defined and
+            // `q * p <= units`.
+            let q = match units.checked_div(p) {
+                Some(q) => q,
+                None => return None,
+            };
+            let whole = match q.checked_mul(p) {
+                Some(whole) => whole,
+                None => return None,
+            };
+            match units.checked_sub(whole) {
+                Some(r) => Some((q, r)),
+                None => None,
+            }
+        }
     }
 }
 
@@ -205,7 +217,11 @@ pub(crate) fn strip_zeros(units: u128, exponent: u8) -> (u128, u8) {
     while e > 0 && u % 10 == 0 {
         proof_assert!(pow10_spec(exponent@ - e@ + 1) == 10 * pow10_spec(exponent@ - e@));
         u /= 10;
-        e -= 1;
+        e = match e.checked_sub(1) {
+            Some(next) => next,
+            // Proved unreachable: the loop runs only while `e > 0`.
+            None => break,
+        };
     }
     (u, e)
 }
@@ -253,7 +269,8 @@ pub(crate) fn cmp_scaled(au: u128, ae: u8, bu: u128, be: u8) -> Ordering {
         });
         proof_assert!(be@ <= 38 ==> au@ * pow10_spec(38 - ae@)
             == (au@ * pow10_spec(be@ - ae@)) * pow10_spec(38 - be@));
-        match widen(au, be - ae) {
+        // `ae < be`, so `be.abs_diff(ae) == be - ae`.
+        match widen(au, be.abs_diff(ae)) {
             None => Ordering::Greater,
             Some(w) => cmp_units(w, bu),
         }
@@ -266,9 +283,56 @@ pub(crate) fn cmp_scaled(au: u128, ae: u8, bu: u128, be: u8) -> Ordering {
         });
         proof_assert!(ae@ <= 38 ==> bu@ * pow10_spec(38 - be@)
             == (bu@ * pow10_spec(ae@ - be@)) * pow10_spec(38 - ae@));
-        match widen(bu, ae - be) {
+        // `ae > be`, so `ae.abs_diff(be) == ae - be`.
+        match widen(bu, ae.abs_diff(be)) {
             None => Ordering::Less,
             Some(w) => cmp_units(au, w),
+        }
+    }
+}
+
+/// `a * b` where the caller has proved the product fits. The `None` arm is
+/// proved unreachable by the precondition; it exists so that no arithmetic
+/// operator can overflow.
+#[cfg_attr(creusot, requires(a@ * b@ <= u128::MAX@))]
+#[cfg_attr(creusot, ensures(result@ == a@ * b@))]
+// The `match` is written out: its `None` arm carries the `proof_assert`, which
+// a normal build erases.
+#[allow(clippy::manual_unwrap_or_default)]
+fn mul_fitting(a: u128, b: u128) -> u128 {
+    match a.checked_mul(b) {
+        Some(product) => product,
+        None => {
+            proof_assert!(false);
+            0
+        }
+    }
+}
+
+/// `a + b` where the caller has proved the sum fits; see `mul_fitting`.
+#[cfg_attr(creusot, requires(a@ + b@ <= u128::MAX@))]
+#[cfg_attr(creusot, ensures(result@ == a@ + b@))]
+#[allow(clippy::manual_unwrap_or_default)] // see `mul_fitting`
+fn add_fitting(a: u128, b: u128) -> u128 {
+    match a.checked_add(b) {
+        Some(sum) => sum,
+        None => {
+            proof_assert!(false);
+            0
+        }
+    }
+}
+
+/// `a - b` where the caller has proved `b <= a`; see `mul_fitting`.
+#[cfg_attr(creusot, requires(b@ <= a@))]
+#[cfg_attr(creusot, ensures(result@ == a@ - b@))]
+#[allow(clippy::manual_unwrap_or_default)] // see `mul_fitting`
+fn sub_fitting(a: u128, b: u128) -> u128 {
+    match a.checked_sub(b) {
+        Some(difference) => difference,
+        None => {
+            proof_assert!(false);
+            0
         }
     }
 }
@@ -287,10 +351,10 @@ pub(crate) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     let b0 = b & LOW_64;
     let b1 = b >> 64;
     // Each partial product is below 2^128.
-    let p00 = a0 * b0;
-    let p01 = a0 * b1;
-    let p10 = a1 * b0;
-    let p11 = a1 * b1;
+    let p00 = mul_fitting(a0, b0);
+    let p01 = mul_fitting(a0, b1);
+    let p10 = mul_fitting(a1, b0);
+    let p11 = mul_fitting(a1, b1);
     proof_assert!({
         lemma_split_64(p00);
         lemma_split_64(p01);
@@ -298,7 +362,7 @@ pub(crate) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
         true
     });
     // Below 3 * 2^64.
-    let mid = (p00 >> 64) + (p01 & LOW_64) + (p10 & LOW_64);
+    let mid = add_fitting(add_fitting(p00 >> 64, p01 & LOW_64), p10 & LOW_64);
     proof_assert!({
         lemma_split_64(mid);
         lemma_join_64(p00 & LOW_64, mid & LOW_64);
@@ -323,7 +387,10 @@ pub(crate) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
         true
     });
     // The full product is below 2^256, so the high half fits.
-    let high = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    let high = add_fitting(
+        add_fitting(add_fitting(p11, p01 >> 64), p10 >> 64),
+        mid >> 64,
+    );
     proof_assert!(a@ == a1@ * 18446744073709551616 + a0@);
     proof_assert!(b@ == b1@ * 18446744073709551616 + b0@);
     proof_assert!(low == (p00 & LOW_64) | ((mid & LOW_64) << 64i32));
@@ -377,7 +444,10 @@ pub(crate) fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)>
         // Shift the next bit of `low` into `rem`; `carry` is the bit shifted out.
         let carry = rem >= TOP_BIT;
         proof_assert!((127u32 - i)@ == 127 - i@);
-        let bit = (low >> (127 - i)) & 1;
+        // `i < 128`, so `127.abs_diff(i) == 127 - i`.
+        let shift = 127u32.abs_diff(i);
+        proof_assert!(shift == 127u32 - i);
+        let bit = (low >> shift) & 1;
         proof_assert!(bit == (low >> (127u32 - i)) & 1u128);
         proof_assert!(low >> ((127u32 - i) + 1u32) == low >> (128u32 - i));
         proof_assert!(low >> (127u32 - i) == (low >> (128u32 - i)) * 2u128 + bit);
@@ -403,16 +473,20 @@ pub(crate) fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)>
         if carry {
             // The true remainder is rem + 2^128, which is below 2 * den.
             proof_assert!(rem@ < den@);
-            rem = rem + (u128::MAX - den) + 1;
+            rem = add_fitting(add_fitting(rem, sub_fitting(u128::MAX, den)), 1);
             proof_assert!(rem@ == (*old_rem)@ * 2 + bit@ - den@);
             quot |= 1;
             proof_assert!(quot@ == (*old_quot)@ * 2 + 1);
         } else if rem >= den {
-            rem -= den;
+            rem = sub_fitting(rem, den);
             quot |= 1;
             proof_assert!(quot@ == (*old_quot)@ * 2 + 1);
         }
-        i += 1;
+        i = match i.checked_add(1) {
+            Some(next) => next,
+            // Proved unreachable: `i < 128`.
+            None => return None,
+        };
     }
     Some((quot, rem))
 }
@@ -458,7 +532,7 @@ pub(crate) fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> 
                     true
                 });
                 // `remainder < den`, so `den - remainder` cannot underflow.
-                if remainder >= den - remainder {
+                if remainder >= sub_fitting(den, remainder) {
                     checked_add(quotient, 1)
                 } else {
                     Some(quotient)

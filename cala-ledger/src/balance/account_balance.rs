@@ -1,4 +1,5 @@
 use cala_money::AmountRejection;
+use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use crate::primitives::*;
 use cala_types::balance::*;
@@ -61,7 +62,7 @@ impl AccountBalance {
 
     /// The same account balance holding `totals` at `version`: the result of
     /// combining stored balances, which keeps `self`'s ids and stamps.
-    pub(crate) fn derived(self, totals: BalanceTotals, version: u32) -> Self {
+    pub(crate) fn derived(self, totals: BalanceTotals, version: u64) -> Self {
         Self {
             normal_side: self.normal_side,
             snapshot: self.snapshot.with_totals(totals).with_version(version),
@@ -118,7 +119,7 @@ impl BalanceRange {
     pub fn try_new(
         start: Option<AccountBalance>,
         end: AccountBalance,
-        version_diff: u32,
+        version_diff: u64,
     ) -> Result<Self, AmountRejection> {
         Ok(match start {
             Some(start) => {
@@ -150,15 +151,35 @@ impl BalanceRange {
     /// Build a range from its `(open, close)` bounds. Returns `None` when
     /// there is no closing balance — i.e. the account had no activity in
     /// the window, so there is no range to report.
+    ///
+    /// The bounds are stored balances, so a period that does not fit, or an
+    /// end version below the start version, is a fatal fault.
     pub fn try_from_bounds(
         start: Option<AccountBalance>,
-        start_version: u32,
+        start_version: u64,
         end: Option<AccountBalance>,
-        end_version: u32,
-    ) -> Result<Option<Self>, AmountRejection> {
-        end.map(|end| Self::try_new(start, end, end_version - start_version))
-            .transpose()
+        end_version: u64,
+    ) -> Result<Option<Self>, Fault<lanes!(Fatal)>> {
+        let Some(end) = end else {
+            return Ok(None);
+        };
+        let version_diff = stored_version_diff(start_version, end_version)?;
+        Ok(Some(
+            Self::try_new(start, end, version_diff)
+                .classify::<crate::error::CouldNotDiffStoredBalances>()?,
+        ))
     }
+}
+
+/// `end - start` for two stored all-time versions of one balance. The
+/// versions only grow, so `end < start` means the stored rows are
+/// inconsistent: a fatal fault.
+pub(crate) fn stored_version_diff(start: u64, end: u64) -> Result<u64, Fault<lanes!(Fatal)>> {
+    end.checked_sub(start).ok_or_else(|| {
+        Fatal::new(FatalKind::CorruptState)
+            .with_context("stored balance versions decrease across a range")
+            .into()
+    })
 }
 
 #[cfg(test)]

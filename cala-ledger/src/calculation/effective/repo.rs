@@ -26,7 +26,7 @@ use crate::calculation::error::{
 
 /// `(open, open all_time_version, close, close all_time_version)` per series.
 pub(super) type RangeEnds =
-    HashMap<CalculationBalanceId, (Option<AccountBalance>, u32, Option<AccountBalance>, u32)>;
+    HashMap<CalculationBalanceId, (Option<AccountBalance>, u64, Option<AccountBalance>, u64)>;
 
 /// The base effective columns plus the two series key columns, qualified
 /// with the table alias `c`.
@@ -92,7 +92,7 @@ struct CalculationEffectiveRow {
 }
 
 impl CalculationEffectiveRow {
-    fn all_time_version(&self) -> u32 {
+    fn all_time_version(&self) -> Result<u64, Fault<lanes!(Fatal)>> {
         self.account_row.all_time_version()
     }
 
@@ -391,7 +391,7 @@ impl CalculationEffectiveBalanceRepo {
 
         let mut ret: RangeEnds = HashMap::new();
         for RangeEndRow { first, row } in rows {
-            let all_time_version = row.all_time_version();
+            let all_time_version = row.all_time_version()?;
             let (id, balance) = row.into_series()?;
             let entry = ret.entry(id).or_insert((None, 0, None, 0));
             if first {
@@ -464,7 +464,7 @@ impl CalculationEffectiveBalanceRepo {
 
         let mut ret: HashMap<CalculationBalanceId, Checkpoints> = HashMap::new();
         for CheckpointRow { cutoff, row } in rows {
-            let all_time_version = row.all_time_version();
+            let all_time_version = row.all_time_version()?;
             let (id, balance) = row.into_series()?;
             let base: BalanceId = (id.journal_id, id.account_id, id.currency);
             ret.entry(id)
@@ -519,7 +519,7 @@ impl CalculationEffectiveBalanceRepo {
             ORDER BY c.currency ASC, c.dimensions::text ASC
             LIMIT $1"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(calculation_id)
         .bind(account_id)
@@ -653,7 +653,14 @@ impl CalculationEffectiveBalanceRepo {
         .execute(op.as_executor())
         .await?;
 
-        let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
+        let n: Vec<i32> = deltas
+            .iter()
+            .map(|d| {
+                es_entity::errlanes::ResultExt::classify::<crate::error::IntegerOutOfColumnRange>(
+                    i32::try_from(d.entries),
+                )
+            })
+            .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         use cala_types::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {
@@ -951,8 +958,8 @@ mod tests {
                 NaiveDate,
                 SignedDecimal,
                 SignedDecimal,
-                i32,
-                i32,
+                i64,
+                i64,
                 uuid::Uuid,
             )>,
         > {

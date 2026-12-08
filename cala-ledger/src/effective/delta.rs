@@ -8,7 +8,7 @@
 
 use cala_money::AmountRejection;
 use chrono::NaiveDate;
-use es_entity::errlanes::Fail;
+use es_entity::errlanes::{Fail, Fatal, FatalKind};
 
 use std::{collections::HashMap, hash::Hash};
 
@@ -165,7 +165,13 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
             Layer::Pending => delta.pending.push(position, entry.id),
             Layer::Encumbrance => delta.encumbrance.push(position, entry.id),
         }
-        delta.entries += 1;
+        // A batch holds far fewer entries than the counter can count.
+        let Some(entries) = delta.entries.checked_add(1) else {
+            return Err(Fatal::new(FatalKind::Invariant)
+                .with_context("the entry count of a balance delta cannot be incremented")
+                .into());
+        };
+        delta.entries = entries;
         if position >= delta.last_position {
             delta.last_position = position;
             delta.last_entry_id = entry.id;

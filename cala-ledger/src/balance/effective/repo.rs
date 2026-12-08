@@ -25,7 +25,7 @@ use crate::effective::{
 };
 
 type BalanceRangeResult =
-    HashMap<BalanceId, (Option<AccountBalance>, u32, Option<AccountBalance>, u32)>;
+    HashMap<BalanceId, (Option<AccountBalance>, u64, Option<AccountBalance>, u64)>;
 
 /// One side of a balance range: the `first` flag marks the row just before
 /// the range, otherwise the row at its end.
@@ -118,7 +118,7 @@ impl EffectiveBalanceRepo {
         currency: Currency,
         from: NaiveDate,
         until: Option<NaiveDate>,
-    ) -> Result<(Option<AccountBalance>, Option<AccountBalance>, u32), CalaFault> {
+    ) -> Result<(Option<AccountBalance>, Option<AccountBalance>, u64), CalaFault> {
         let rows = sqlx::query_as::<_, RangeEndRow>(concat!(
             "WITH first AS (
                 SELECT true AS first, ",
@@ -169,7 +169,7 @@ impl EffectiveBalanceRepo {
             account_row,
         } in rows
         {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = Some(account_row.into_account_balance()?);
             if is_first {
                 first = balance;
@@ -179,7 +179,8 @@ impl EffectiveBalanceRepo {
                 last_version = all_time_version;
             }
         }
-        Ok((first, last, last_version - first_version))
+        let version_diff = crate::balance::stored_version_diff(first_version, last_version)?;
+        Ok((first, last, version_diff))
     }
 
     #[es_entity::errlanes::instrument(
@@ -281,7 +282,7 @@ impl EffectiveBalanceRepo {
             ORDER BY c.currency ASC
             LIMIT $1"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(account_id)
         .bind(date)
@@ -362,7 +363,7 @@ impl EffectiveBalanceRepo {
         .bind(date)
         .bind(after_account_id)
         .bind(after_currency.as_deref())
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -437,7 +438,7 @@ impl EffectiveBalanceRepo {
         .bind(after_account_id)
         .bind(after_currency.as_deref())
         .bind(after_effective)
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -462,7 +463,7 @@ impl EffectiveBalanceRepo {
     fn collect_range_ends(rows: Vec<RangeEndRow>) -> Result<BalanceRangeResult, CalaFault> {
         let mut ret: BalanceRangeResult = HashMap::new();
         for RangeEndRow { first, account_row } in rows {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
             let entry = ret.entry(balance.id()).or_insert((None, 0, None, 0));
             if first {
@@ -615,7 +616,7 @@ impl EffectiveBalanceRepo {
             account_row,
         } in rows
         {
-            let all_time_version = account_row.all_time_version();
+            let all_time_version = account_row.all_time_version()?;
             let balance = account_row.into_account_balance()?;
             checkpoints.insert((cutoff, balance.id()), (balance, all_time_version));
         }
@@ -697,7 +698,7 @@ impl EffectiveBalanceRepo {
             UNION ALL
             SELECT * FROM last"
         ))
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .bind(journal_id)
         .bind(account_id)
         .bind(from)
@@ -815,7 +816,7 @@ impl EffectiveBalanceRepo {
         .bind(until)
         .bind(after_account_id)
         .bind(after_currency.as_deref())
-        .bind((first + 1) as i64)
+        .bind(crate::limit::limit_plus_one(first))
         .fetch_all(&self.pool)
         .await?;
 
@@ -839,8 +840,7 @@ impl EffectiveBalanceRepo {
         let mut ret = Vec::with_capacity(ranges.len());
         for (_, (start, start_version, end, end_version)) in ranges {
             if let Some(range) =
-                BalanceRange::try_from_bounds(start, start_version, end, end_version)
-                    .classify::<crate::error::CouldNotDiffStoredBalances>()?
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)?
             {
                 ret.push(range);
             }
@@ -948,7 +948,10 @@ impl EffectiveBalanceRepo {
         .execute(op.as_executor())
         .await?;
 
-        let n: Vec<i32> = deltas.iter().map(|d| d.entries as i32).collect();
+        let n: Vec<i32> = deltas
+            .iter()
+            .map(|d| i32::try_from(d.entries).classify::<crate::error::IntegerOutOfColumnRange>())
+            .collect::<Result<_, _>>()?;
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         use cala_types::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {

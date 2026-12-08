@@ -48,13 +48,12 @@ use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, ResultExt};
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use job::{JobType, Jobs};
 use obix::{
     out::{
         EventCtx, EventDelivery, FlushOp, Handled, InsertOrder, OutboxEventJobConfig,
-        PersistentOutboxEvent, SingletonSubscriber, Subscription,
+        SingletonSubscriber, Subscription,
     },
     EventSequence,
 };
@@ -108,36 +107,19 @@ pub(crate) async fn register_ec_balance_rollup(
 /// expected entry set, which is what makes stream-collected entries
 /// verifiable (see [`EcRollupBatch`]).
 ///
-/// The scalars are copied out (they are `Copy`); the id list is instead
-/// read back through `event`, the shared event the outbox decoded once,
-/// so collecting a transaction costs a refcount rather than a `Vec`
-/// allocation per transaction.
+/// The fields are copied out of the `TransactionCreated` event when the
+/// transaction is collected, so reading them needs no match on the event.
 struct PendingTx {
     id: TransactionId,
     journal_id: JournalId,
     effective: NaiveDate,
     created_at: DateTime<Utc>,
-    event: Arc<PersistentOutboxEvent<OutboxEventPayload>>,
+    entry_ids: Vec<EntryId>,
 }
 
 impl PendingTx {
     fn entry_ids(&self) -> &[EntryId] {
-        match &self.event.payload {
-            Some(OutboxEventPayload::TransactionCreated { transaction }) => &transaction.entry_ids,
-            _ => unreachable!(
-                "PendingTx is only built from a TransactionCreated event in handle_persistent"
-            ),
-        }
-    }
-}
-
-/// The entry carried by a collected `EntryCreated` event.
-fn entry_of(event: &PersistentOutboxEvent<OutboxEventPayload>) -> &EntryValues {
-    match &event.payload {
-        Some(OutboxEventPayload::EntryCreated { entry }) => entry,
-        _ => unreachable!(
-            "EcRollupBatch::entries only ever holds EntryCreated events, pushed in handle_persistent"
-        ),
+        &self.entry_ids
     }
 }
 
@@ -157,7 +139,8 @@ fn entry_of(event: &PersistentOutboxEvent<OutboxEventPayload>) -> &EntryValues {
 #[derive(Default)]
 struct EcRollupBatch {
     txns: Vec<PendingTx>,
-    entries: HashMap<TransactionId, Vec<Arc<PersistentOutboxEvent<OutboxEventPayload>>>>,
+    /// The entries of collected `EntryCreated` events, by transaction.
+    entries: HashMap<TransactionId, Vec<EntryValues>>,
 }
 
 impl EcRollupBatch {
@@ -165,11 +148,11 @@ impl EcRollupBatch {
         self.txns.push(tx);
     }
 
-    fn push_entry(&mut self, event: Arc<PersistentOutboxEvent<OutboxEventPayload>>) {
+    fn push_entry(&mut self, entry: EntryValues) {
         self.entries
-            .entry(entry_of(&event).transaction_id)
+            .entry(entry.transaction_id)
             .or_default()
-            .push(event);
+            .push(entry);
     }
 
     /// Entry ids that were *not* collected from the stream in this landing
@@ -182,7 +165,7 @@ impl EcRollupBatch {
                 let collected: HashSet<EntryId> = self
                     .entries
                     .get(&tx.id)
-                    .map(|events| events.iter().map(|e| entry_of(e).id).collect())
+                    .map(|entries| entries.iter().map(|e| e.id).collect())
                     .unwrap_or_default();
                 tx.entry_ids()
                     .iter()
@@ -208,7 +191,7 @@ impl EcRollupBatch {
                 let mut entry_values: Vec<&EntryValues> = self
                     .entries
                     .get(&tx.id)
-                    .map(|events| events.iter().map(|e| entry_of(e)).collect())
+                    .map(|entries| entries.iter().collect())
                     .unwrap_or_default();
                 if entry_values.len() != entry_ids.len() {
                     entry_values.extend(
@@ -251,13 +234,13 @@ impl SingletonSubscriber<OutboxEventPayload> for EcBalanceRollupHandler {
                     journal_id: transaction.journal_id,
                     effective: transaction.effective,
                     created_at: transaction.created_at,
-                    event: event.inner().clone(),
+                    entry_ids: transaction.entry_ids.clone(),
                 };
                 Ok(ctx.collect_with(|batch| batch.push_tx(tx)))
             }
-            Some(OutboxEventPayload::EntryCreated { .. }) => {
-                let event = event.inner().clone();
-                Ok(ctx.collect_with(|batch| batch.push_entry(event)))
+            Some(OutboxEventPayload::EntryCreated { entry }) => {
+                let entry = entry.clone();
+                Ok(ctx.collect_with(|batch| batch.push_entry(entry)))
             }
             _ => Ok(ctx.skip()),
         }
@@ -303,29 +286,15 @@ mod __fuzz {
         entry_ids: Vec<EntryId>,
     }
 
-    /// Wrap a payload in the shared event shape the batch now collects.
-    /// The envelope fields are inert here — only the payload is read.
-    fn event(payload: OutboxEventPayload) -> Arc<PersistentOutboxEvent<OutboxEventPayload>> {
-        Arc::new(PersistentOutboxEvent {
-            id: obix::out::OutboxEventId::new(),
-            sequence: obix::EventSequence::from(0u64),
-            payload: Some(payload),
-            tracing_context: None,
-            event_context: None,
-            recorded_at: Utc::now(),
-            commit_group: obix::CommitGroupId::from(0i64),
-        })
-    }
-
     pub fn fuzz_batch(data: &[u8]) {
         let parts: Vec<&[u8]> = data.split(|&b| b == 0xFF).collect();
-        if parts.len() < 2 {
-            return;
-        }
-        let Ok(txs) = serde_json::from_slice::<Vec<FuzzTx>>(parts[0]) else {
+        let [txs_part, entries_part, ..] = parts.as_slice() else {
             return;
         };
-        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(parts[1]) else {
+        let Ok(txs) = serde_json::from_slice::<Vec<FuzzTx>>(txs_part) else {
+            return;
+        };
+        let Ok(entries) = serde_json::from_slice::<Vec<EntryValues>>(entries_part) else {
             return;
         };
 
@@ -336,27 +305,11 @@ mod __fuzz {
                 journal_id: t.journal_id,
                 effective: t.effective,
                 created_at: t.created_at,
-                event: event(OutboxEventPayload::TransactionCreated {
-                    transaction: cala_types::transaction::TransactionValues {
-                        id: t.id,
-                        journal_id: t.journal_id,
-                        effective: t.effective,
-                        created_at: t.created_at,
-                        entry_ids: t.entry_ids.clone(),
-                        // Inert: the batch only reads the fields above.
-                        version: 1,
-                        modified_at: t.created_at,
-                        tx_template_id: crate::primitives::TxTemplateId::new(),
-                        correlation_id: String::new(),
-                        external_id: None,
-                        description: None,
-                        metadata: None,
-                    },
-                }),
+                entry_ids: t.entry_ids.clone(),
             });
         }
         for e in &entries {
-            batch.push_entry(event(OutboxEventPayload::EntryCreated { entry: e.clone() }));
+            batch.push_entry(e.clone());
         }
 
         let _missing = batch.missing_entry_ids();
