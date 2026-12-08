@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_debug_tuple_field1_finish": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_DivisionByZero": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_PrecisionTooFine": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_fmt_DivRejectionCode": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

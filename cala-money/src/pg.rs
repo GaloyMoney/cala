@@ -283,7 +283,7 @@ mod glue {
     use sqlx::{Decode, Encode, Type};
 
     use super::{NumericError, decode_binary, try_encode};
-    use crate::{Decimal, SignedDecimal, text::parse_decimal};
+    use crate::{CurrencyCode, Decimal, SignedDecimal, text::parse_decimal};
 
     fn decode_value(value: PgValueRef<'_>) -> Result<(bool, u128, u8), BoxDynError> {
         match value.format() {
@@ -349,6 +349,37 @@ mod glue {
             let (negative, units, exponent) = decode_value(value)?;
             Ok(SignedDecimal::try_new(negative, units, exponent)
                 .map_err(|_| NumericError::ScaleTooLarge)?)
+        }
+    }
+
+    // A currency code is its text: `TEXT` or `VARCHAR`.
+
+    impl Type<Postgres> for CurrencyCode {
+        fn type_info() -> PgTypeInfo {
+            <&str as Type<Postgres>>::type_info()
+        }
+
+        fn compatible(ty: &PgTypeInfo) -> bool {
+            <&str as Type<Postgres>>::compatible(ty)
+        }
+    }
+
+    impl PgHasArrayType for CurrencyCode {
+        fn array_type_info() -> PgTypeInfo {
+            <&str as PgHasArrayType>::array_type_info()
+        }
+    }
+
+    impl Encode<'_, Postgres> for CurrencyCode {
+        fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
+            <&str as Encode<'_, Postgres>>::encode(self.code(), buf)
+        }
+    }
+
+    impl Decode<'_, Postgres> for CurrencyCode {
+        /// A text that is not a code in the table is an error.
+        fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
+            Ok(<&str as Decode<'_, Postgres>>::decode(value)?.parse::<CurrencyCode>()?)
         }
     }
 }

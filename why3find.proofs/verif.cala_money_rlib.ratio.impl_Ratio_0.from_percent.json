@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some'0": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_exponent": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_percent": { "prover": "alt-ergo", "time": 0.035 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_units": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

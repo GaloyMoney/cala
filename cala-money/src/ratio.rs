@@ -1,0 +1,453 @@
+//! `Ratio` and `Share`: exact fractions of two integers.
+//!
+//! A ratio is never rounded. Rounding happens once, when a ratio is applied to
+//! an amount (`Amount::mul_ratio`, `Amount::split`, `Rate::convert`), and a
+//! comparison against a ratio is done by cross-multiplication, with no
+//! division at all.
+
+use core::cmp::Ordering;
+
+use crate::{
+    AboveWhole, Amount, Decimal, DivisionByZero, PercentShareRejection, PrecisionTooFine,
+    ShareRejection, StaticCurrency, raw,
+};
+
+#[cfg(creusot)]
+use crate::spec::*;
+#[cfg(creusot)]
+use creusot_std::{invariant::Invariant, logic::Int, macros::*};
+
+/// The fraction `num / den`, with `den != 0`. Not reduced: the two integers
+/// are kept as given.
+#[derive(Clone, Copy, Debug)]
+pub struct Ratio {
+    num: u128,
+    den: u128,
+}
+
+#[cfg(creusot)]
+impl Invariant for Ratio {
+    #[logic(open)]
+    fn invariant(self) -> bool {
+        pearlite! { self.den_log() != 0 }
+    }
+}
+
+#[cfg(creusot)]
+impl Ratio {
+    /// The numerator, as a mathematical integer.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn num_log(self) -> Int {
+        pearlite! { self.num@ }
+    }
+
+    /// The denominator, as a mathematical integer.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn den_log(self) -> Int {
+        pearlite! { self.den@ }
+    }
+}
+
+impl Ratio {
+    /// `num / den`. `DivisionByZero` exactly when `den == 0`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log() == num@ && r.den_log() == den@,
+        Err(_) => den@ == 0,
+    }))]
+    pub fn try_new(num: u128, den: u128) -> Result<Self, DivisionByZero> {
+        if den == 0 {
+            Err(DivisionByZero)
+        } else {
+            Ok(Self { num, den })
+        }
+    }
+
+    /// The ratio equal to `value`: its units over `10^exponent`. Exact, and
+    /// cannot fail.
+    #[cfg_attr(creusot, ensures(
+        result.num_log() == value.units_log()
+            && result.den_log() == pow10_spec(value.exponent_log())
+    ))]
+    pub fn from_decimal(value: Decimal) -> Self {
+        proof_assert!({
+            lemma_pow10_pos(value.exponent_log());
+            true
+        });
+        match raw::pow10(value.exponent()) {
+            Some(den) => Self {
+                num: value.units(),
+                den,
+            },
+            // Proved unreachable: the exponent of a `Decimal` is at most 38.
+            None => {
+                proof_assert!(false);
+                Self { num: 0, den: 1 }
+            }
+        }
+    }
+
+    /// The ratio `percent / 100`: its units over `10^(exponent + 2)`. Exact.
+    /// `PrecisionTooFine` exactly when `percent` has more than 36 decimal
+    /// places.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log() == percent.units_log()
+            && r.den_log() == pow10_spec(percent.exponent_log() + 2),
+        Err(_) => percent.exponent_log() > 36,
+    }))]
+    pub fn from_percent(percent: Decimal) -> Result<Self, PrecisionTooFine> {
+        // The exponent is at most 38, so the sum fits in a `u8`.
+        let exponent = match percent.exponent().checked_add(2) {
+            Some(exponent) => exponent,
+            None => return Err(PrecisionTooFine),
+        };
+        proof_assert!({
+            lemma_pow10_pos(exponent@);
+            true
+        });
+        match raw::pow10(exponent) {
+            Some(den) => Ok(Self {
+                num: percent.units(),
+                den,
+            }),
+            None => Err(PrecisionTooFine),
+        }
+    }
+
+    /// The numerator.
+    #[cfg_attr(creusot, ensures(result@ == self.num_log()))]
+    pub fn num(self) -> u128 {
+        self.num
+    }
+
+    /// The denominator. Never zero.
+    #[cfg_attr(creusot, ensures(result@ == self.den_log() && result@ != 0))]
+    pub fn den(self) -> u128 {
+        self.den
+    }
+
+    /// `den / num`. Exact. `DivisionByZero` exactly when the numerator is zero.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log() == self.den_log() && r.den_log() == self.num_log(),
+        Err(_) => self.num_log() == 0,
+    }))]
+    pub fn inverse(self) -> Result<Self, DivisionByZero> {
+        Self::try_new(self.den, self.num)
+    }
+
+    /// Compares the fraction `a / b` with this ratio, exactly: the result is
+    /// the order of `a * den` against `num * b`, computed on the full 256-bit
+    /// products. There is no division, no rounding and no overflow.
+    ///
+    /// For `b != 0` that is the order of `a / b` against `num / den`. For
+    /// `b == 0` it is `Greater` unless `a` is zero too.
+    #[cfg_attr(creusot, ensures(match result {
+        Ordering::Less => a@ * self.den_log() < self.num_log() * b@,
+        Ordering::Equal => a@ * self.den_log() == self.num_log() * b@,
+        Ordering::Greater => a@ * self.den_log() > self.num_log() * b@,
+    }))]
+    pub fn cmp_fraction(self, a: u128, b: u128) -> Ordering {
+        raw::cmp_products(a, self.den, self.num, b)
+    }
+
+    /// Compares `part / whole` with this ratio, exactly, as
+    /// [`Ratio::cmp_fraction`] on the units. Both amounts have the same
+    /// currency and precision, so the units compare as the values do.
+    #[cfg_attr(creusot, ensures(match result {
+        Ordering::Less => part.units_log() * self.den_log() < self.num_log() * whole.units_log(),
+        Ordering::Equal => part.units_log() * self.den_log() == self.num_log() * whole.units_log(),
+        Ordering::Greater => part.units_log() * self.den_log() > self.num_log() * whole.units_log(),
+    }))]
+    pub fn cmp_amounts<C: StaticCurrency, const SUB: u8>(
+        self,
+        part: Amount<C, SUB>,
+        whole: Amount<C, SUB>,
+    ) -> Ordering {
+        self.cmp_fraction(part.units(), whole.units())
+    }
+}
+
+/// A share of a whole, from none to all of it: a [`Ratio`] with
+/// `num <= den`.
+#[derive(Clone, Copy, Debug)]
+pub struct Share {
+    ratio: Ratio,
+}
+
+#[cfg(creusot)]
+impl Invariant for Share {
+    #[logic(open)]
+    fn invariant(self) -> bool {
+        pearlite! { self.num_log() <= self.den_log() && self.den_log() != 0 }
+    }
+}
+
+#[cfg(creusot)]
+impl Share {
+    /// The numerator, as a mathematical integer.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn num_log(self) -> Int {
+        pearlite! { self.ratio.num_log() }
+    }
+
+    /// The denominator, as a mathematical integer.
+    #[logic]
+    #[ensures(0 <= result && result <= u128::MAX@)]
+    pub fn den_log(self) -> Int {
+        pearlite! { self.ratio.den_log() }
+    }
+}
+
+impl Share {
+    /// The share `num / den`. `DivisionByZero` exactly when `den == 0`,
+    /// `AboveWhole` exactly when `den != 0` and `num > den`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(s) => s.num_log() == num@ && s.den_log() == den@,
+        Err(ShareRejection::DivisionByZero(_)) => den@ == 0,
+        Err(ShareRejection::AboveWhole(_)) => den@ != 0 && num@ > den@,
+    }))]
+    pub fn try_new(num: u128, den: u128) -> Result<Self, ShareRejection> {
+        if den == 0 {
+            return Err(ShareRejection::DivisionByZero(DivisionByZero));
+        }
+        if num > den {
+            return Err(ShareRejection::AboveWhole(AboveWhole));
+        }
+        Ok(Self {
+            ratio: Ratio { num, den },
+        })
+    }
+
+    /// The share `percent / 100`. Exact. `PrecisionTooFine` exactly when
+    /// `percent` has more than 36 decimal places, `AboveWhole` exactly when it
+    /// has at most 36 and is above 100.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(s) => s.num_log() == percent.units_log()
+            && s.den_log() == pow10_spec(percent.exponent_log() + 2),
+        Err(PercentShareRejection::PrecisionTooFine(_)) => percent.exponent_log() > 36,
+        Err(PercentShareRejection::AboveWhole(_)) => percent.exponent_log() <= 36
+            && percent.units_log() > pow10_spec(percent.exponent_log() + 2),
+    }))]
+    pub fn from_percent(percent: Decimal) -> Result<Self, PercentShareRejection> {
+        match Ratio::from_percent(percent) {
+            Err(e) => Err(PercentShareRejection::PrecisionTooFine(e)),
+            Ok(ratio) => {
+                if ratio.num > ratio.den {
+                    Err(PercentShareRejection::AboveWhole(AboveWhole))
+                } else {
+                    Ok(Self { ratio })
+                }
+            }
+        }
+    }
+
+    /// No part of the whole: `0 / 1`.
+    #[cfg_attr(creusot, ensures(result.num_log() == 0 && result.den_log() == 1))]
+    pub fn none() -> Self {
+        Self {
+            ratio: Ratio { num: 0, den: 1 },
+        }
+    }
+
+    /// All of the whole: `1 / 1`.
+    #[cfg_attr(creusot, ensures(result.num_log() == 1 && result.den_log() == 1))]
+    pub fn whole() -> Self {
+        Self {
+            ratio: Ratio { num: 1, den: 1 },
+        }
+    }
+
+    /// The numerator. At most the denominator.
+    #[cfg_attr(creusot, ensures(result@ == self.num_log() && result@ <= self.den_log()))]
+    pub fn num(self) -> u128 {
+        self.ratio.num
+    }
+
+    /// The denominator. Never zero.
+    #[cfg_attr(creusot, ensures(result@ == self.den_log() && result@ != 0))]
+    pub fn den(self) -> u128 {
+        self.ratio.den
+    }
+
+    /// This share as a plain ratio.
+    #[cfg_attr(creusot, ensures(
+        result.num_log() == self.num_log() && result.den_log() == self.den_log()
+    ))]
+    pub fn ratio(self) -> Ratio {
+        self.ratio
+    }
+
+    /// The rest of the whole: `(den - num) / den`. Exact.
+    #[cfg_attr(creusot, ensures(
+        result.num_log() == self.den_log() - self.num_log()
+            && result.den_log() == self.den_log()
+    ))]
+    pub fn complement(self) -> Self {
+        match raw::checked_sub(self.ratio.den, self.ratio.num) {
+            Some(num) => Self {
+                ratio: Ratio {
+                    num,
+                    den: self.ratio.den,
+                },
+            },
+            // Proved unreachable: a share has `num <= den`.
+            None => {
+                proof_assert!(false);
+                self
+            }
+        }
+    }
+}
+
+impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
+    /// Splits `share` off this amount: `(part, rest)` with `part` equal to
+    /// `self * share` rounded with `rounding`, and `rest` what is left. The two
+    /// always add back to `self`, whatever the rounding, and the split cannot
+    /// fail: `part` is at most `self`.
+    #[cfg_attr(creusot, ensures(
+        result.0.units_log() == round_div(
+            self.units_log() * share.num_log(), share.den_log(), rounding)
+            && result.0.units_log() + result.1.units_log() == self.units_log()
+    ))]
+    pub fn split_share(self, share: Share, rounding: raw::Rounding) -> (Self, Self) {
+        proof_assert!(self.units_log() * share.num_log() <= share.den_log() * self.units_log());
+        proof_assert!({
+            lemma_round_div_upper(
+                self.units_log() * share.num_log(),
+                share.den_log(),
+                self.units_log(),
+                rounding,
+            );
+            true
+        });
+        let units = self.units();
+        let part = match raw::mul_div(units, share.num(), share.den(), rounding) {
+            Some(part) => part,
+            // Proved unreachable: the rounded part is at most `units`.
+            None => {
+                proof_assert!(false);
+                return (self, Self::from_units(0));
+            }
+        };
+        match raw::checked_sub(units, part) {
+            Some(rest) => (Self::from_units(part), Self::from_units(rest)),
+            // Proved unreachable: `part <= units`.
+            None => {
+                proof_assert!(false);
+                (self, Self::from_units(0))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Rounding, currencies::Usd};
+
+    fn d(units: u128, exponent: u8) -> Decimal {
+        Decimal::try_new(units, exponent).unwrap()
+    }
+
+    #[test]
+    fn a_ratio_keeps_its_integers() {
+        let r = Ratio::try_new(6, 4).unwrap();
+        assert_eq!((r.num(), r.den()), (6, 4));
+        assert!(Ratio::try_new(1, 0).is_err());
+        let inv = r.inverse().unwrap();
+        assert_eq!((inv.num(), inv.den()), (4, 6));
+        assert!(Ratio::try_new(0, 4).unwrap().inverse().is_err());
+    }
+
+    #[test]
+    fn a_ratio_from_a_decimal_is_exact() {
+        let r = Ratio::from_decimal(d(6712345, 2));
+        assert_eq!((r.num(), r.den()), (6712345, 100));
+        let r = Ratio::from_decimal(d(7, 0));
+        assert_eq!((r.num(), r.den()), (7, 1));
+        let r = Ratio::from_percent(d(1255, 1)).unwrap();
+        assert_eq!((r.num(), r.den()), (1255, 1000));
+        assert!(Ratio::from_percent(d(1, 36)).is_ok());
+        assert!(Ratio::from_percent(d(1, 37)).is_err());
+    }
+
+    #[test]
+    fn comparing_a_fraction_does_not_divide() {
+        // 150 %
+        let limit = Ratio::from_percent(d(150, 0)).unwrap();
+        assert_eq!(limit.cmp_fraction(150, 100), Ordering::Equal);
+        assert_eq!(limit.cmp_fraction(149, 100), Ordering::Less);
+        assert_eq!(limit.cmp_fraction(151, 100), Ordering::Greater);
+        // One unit either side of the boundary, at a scale where a rounded
+        // quotient would not tell them apart.
+        let big = 10u128.pow(30);
+        assert_eq!(limit.cmp_fraction(3 * big, 2 * big), Ordering::Equal);
+        assert_eq!(limit.cmp_fraction(3 * big - 1, 2 * big), Ordering::Less);
+        assert_eq!(limit.cmp_fraction(3 * big + 1, 2 * big), Ordering::Greater);
+        // The products are above 128 bits.
+        let r = Ratio::try_new(u128::MAX, u128::MAX - 1).unwrap();
+        assert_eq!(r.cmp_fraction(u128::MAX, u128::MAX - 1), Ordering::Equal);
+        assert_eq!(r.cmp_fraction(u128::MAX - 1, u128::MAX - 1), Ordering::Less);
+        // A zero divisor.
+        assert_eq!(limit.cmp_fraction(1, 0), Ordering::Greater);
+        assert_eq!(limit.cmp_fraction(0, 0), Ordering::Equal);
+        let a = Amount::<Usd>::from_units(301);
+        let b = Amount::<Usd>::from_units(200);
+        assert_eq!(limit.cmp_amounts(a, b), Ordering::Greater);
+    }
+
+    #[test]
+    fn a_share_is_at_most_the_whole() {
+        assert!(Share::try_new(1, 1).is_ok());
+        assert!(matches!(
+            Share::try_new(2, 1),
+            Err(ShareRejection::AboveWhole(_))
+        ));
+        assert!(matches!(
+            Share::try_new(0, 0),
+            Err(ShareRejection::DivisionByZero(_))
+        ));
+        let s = Share::from_percent(d(25, 1)).unwrap();
+        assert_eq!((s.num(), s.den()), (25, 1000));
+        let c = s.complement();
+        assert_eq!((c.num(), c.den()), (975, 1000));
+        assert!(Share::from_percent(d(100, 0)).is_ok());
+        assert!(matches!(
+            Share::from_percent(d(10001, 2)),
+            Err(PercentShareRejection::AboveWhole(_))
+        ));
+        assert!(matches!(
+            Share::from_percent(d(1, 37)),
+            Err(PercentShareRejection::PrecisionTooFine(_))
+        ));
+        assert_eq!((Share::none().num(), Share::none().den()), (0, 1));
+        assert_eq!((Share::whole().num(), Share::whole().den()), (1, 1));
+    }
+
+    #[test]
+    fn a_split_adds_back() {
+        let amount = Amount::<Usd>::from_units(1001);
+        let third = Share::try_new(1, 3).unwrap();
+        for (rounding, part) in [
+            (Rounding::TowardZero, 333),
+            (Rounding::AwayFromZero, 334),
+            (Rounding::HalfAwayFromZero, 334),
+        ] {
+            let (p, rest) = amount.split_share(third, rounding);
+            assert_eq!(p.units(), part);
+            assert_eq!(p.units() + rest.units(), 1001);
+        }
+        let (p, rest) = amount.split_share(Share::none(), Rounding::AwayFromZero);
+        assert_eq!((p.units(), rest.units()), (0, 1001));
+        let (p, rest) = amount.split_share(Share::whole(), Rounding::TowardZero);
+        assert_eq!((p.units(), rest.units()), (1001, 0));
+        let max = Amount::<Usd>::from_units(u128::MAX);
+        let (p, rest) = max.split_share(
+            Share::try_new(u128::MAX - 1, u128::MAX).unwrap(),
+            Rounding::HalfAwayFromZero,
+        );
+        assert_eq!(p.units() + rest.units(), u128::MAX);
+    }
+}

@@ -12,7 +12,8 @@ use core::cmp::Ordering;
 
 use crate::{
     Amount, AmountRejection, AmountSubRejection, AnyCurrency, Currency, CurrencyCode,
-    CurrencyMismatch, Decimal, ExactRejection, Overflow, RescaleExactRejection, Rounding,
+    CurrencyMismatch, Decimal, DivRejection, ExactRejection, MulRejection, Overflow,
+    PrecisionTooFine, Ratio, RatioRejection, RescaleExactRejection, Rounding, RoundingSpec,
     SignedAmount, SignedDecimal, StaticCurrency, SubRejection,
 };
 
@@ -188,6 +189,158 @@ impl<C: Currency> DecimalAmount<C> {
             return None;
         }
         Some(self.value.cmp(&other.value))
+    }
+
+    /// `units / 10^exponent` of `currency`. `PrecisionTooFine` exactly when
+    /// `exponent > 38`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.value_log().units_log() == units@
+            && a.value_log().exponent_log() == exponent@
+            && a.currency_log() == currency,
+        Err(_) => exponent@ > 38,
+    }))]
+    pub fn from_units(currency: C, units: u128, exponent: u8) -> Result<Self, PrecisionTooFine> {
+        match Decimal::try_new(units, exponent) {
+            Ok(value) => Ok(Self { value, currency }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The units of this amount at `exponent` decimal places, exactly: as
+    /// [`Decimal::rescale_exact`]. `Inexact` when digits below `exponent`
+    /// would be lost.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(units) => exponent@ <= 38
+            && units@ * pow10_spec(38 - exponent@) == self.value38(),
+        Err(RescaleExactRejection::PrecisionTooFine(_)) => exponent@ > 38,
+        Err(RescaleExactRejection::Overflow(_)) => exponent@ <= 38
+            && exponent@ >= self.value_log().exponent_log()
+            && self.value_log().units_log()
+                * pow10_spec(exponent@ - self.value_log().exponent_log()) > u128::MAX@,
+        Err(RescaleExactRejection::Inexact(_)) => exponent@ < self.value_log().exponent_log()
+            && self.value_log().units_log()
+                % pow10_spec(self.value_log().exponent_log() - exponent@) != 0,
+    }))]
+    pub fn units_at(self, exponent: u8) -> Result<u128, RescaleExactRejection> {
+        match self.value.rescale_exact(exponent) {
+            Ok(value) => Ok(value.units()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `units` minor units of `currency`: cents for USD, satoshis for BTC.
+    /// [`DecimalAmount::from_units`] at the currency's minor exponent.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.value_log().units_log() == units@ && a.currency_log() == currency,
+        Err(_) => true,
+    }))]
+    pub fn from_minor_units(currency: C, units: u128) -> Result<Self, PrecisionTooFine> {
+        Self::from_units(currency, units, currency.currency_code().minor_exponent())
+    }
+
+    /// This amount in minor units of its currency, exactly:
+    /// [`DecimalAmount::units_at`] at the currency's minor exponent. `Inexact`
+    /// when the amount has digits below the minor unit.
+    pub fn minor_units(self) -> Result<u128, RescaleExactRejection> {
+        self.units_at(self.currency.currency_code().minor_exponent())
+    }
+
+    /// `self * factor`, rounded as `spec` says, in the same currency: as
+    /// [`Decimal::mul_round`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && r.value_log().units_log() == round_div(
+                self.value38() * factor.value38(),
+                pow10_spec(76 - spec.exponent_log()), spec.rounding_log()),
+        Err(MulRejection::Overflow(_)) => round_div(
+            self.value38() * factor.value38(),
+            pow10_spec(76 - spec.exponent_log()), spec.rounding_log()) > u128::MAX@,
+        Err(MulRejection::PrecisionTooFine(_)) =>
+            self.value_log().exponent_log() + factor.exponent_log() - spec.exponent_log() > 38,
+    }))]
+    pub fn mul_round(self, factor: Decimal, spec: RoundingSpec) -> Result<Self, MulRejection> {
+        match self
+            .value
+            .mul_round(factor, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self / divisor`, rounded as `spec` says, in the same currency: as
+    /// [`Decimal::checked_div`]. `DivisionByZero` exactly when `divisor` is
+    /// zero, `Overflow` exactly when the rounded units do not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && divisor.value38() != 0
+            && r.value_log().units_log() == round_div(
+                self.value38() * pow10_spec(spec.exponent_log()),
+                divisor.value38(), spec.rounding_log()),
+        Err(RatioRejection::DivisionByZero(_)) => divisor.value38() == 0,
+        Err(RatioRejection::Overflow(_)) => divisor.value38() != 0 && round_div(
+            self.value38() * pow10_spec(spec.exponent_log()),
+            divisor.value38(), spec.rounding_log()) > u128::MAX@,
+    }))]
+    pub fn checked_div(self, divisor: Decimal, spec: RoundingSpec) -> Result<Self, RatioRejection> {
+        match self
+            .value
+            .checked_div(divisor, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(DivRejection::DivisionByZero(e)) => Err(RatioRejection::DivisionByZero(e)),
+            Err(DivRejection::Overflow(e)) => Err(RatioRejection::Overflow(e)),
+            // Proved unreachable: the exponent of a spec is at most 38.
+            Err(DivRejection::PrecisionTooFine(_)) => {
+                proof_assert!(false);
+                Err(RatioRejection::Overflow(Overflow))
+            }
+        }
+    }
+
+    /// `self * ratio`, rounded as `spec` says, in the same currency: as
+    /// [`Decimal::mul_ratio`]. `Overflow` when the rounded units do not fit,
+    /// or the ratio cannot be scaled to the exponent of the spec.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && r.value_log().units_log() == round_div(
+                (self.value38() * ratio.num_log()) * pow10_spec(spec.exponent_log()),
+                ratio.den_log() * pow10_spec(38), spec.rounding_log()),
+        Err(_) => round_div(
+                (self.value38() * ratio.num_log()) * pow10_spec(spec.exponent_log()),
+                ratio.den_log() * pow10_spec(38), spec.rounding_log()) > u128::MAX@
+            || (spec.exponent_log() >= self.value_log().exponent_log()
+                && ratio.num_log() * pow10_spec(
+                    spec.exponent_log() - self.value_log().exponent_log()) > u128::MAX@)
+            || (spec.exponent_log() < self.value_log().exponent_log()
+                && ratio.den_log() * pow10_spec(
+                    self.value_log().exponent_log() - spec.exponent_log()) > u128::MAX@),
+    }))]
+    pub fn mul_ratio(self, ratio: Ratio, spec: RoundingSpec) -> Result<Self, Overflow> {
+        match self
+            .value
+            .mul_ratio(ratio, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(MulRejection::Overflow(e)) => Err(e),
+            // Proved unreachable: the exponent of a spec is at most 38.
+            Err(MulRejection::PrecisionTooFine(_)) => {
+                proof_assert!(false);
+                Err(Overflow)
+            }
+        }
     }
 }
 
@@ -498,6 +651,126 @@ impl<C: Currency> SignedDecimalAmount<C> {
         }
         Some(self.value.cmp(&other.value))
     }
+
+    /// `self * factor`, rounded as `spec` says, in the same currency: as
+    /// [`SignedDecimal::mul_round`]. Rounding is toward or away from zero,
+    /// whatever the sign.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && r.value_log().magnitude_log().units_log() == round_div(
+                self.value_log().magnitude_log().value38() * factor.magnitude_log().value38(),
+                pow10_spec(76 - spec.exponent_log()), spec.rounding_log())
+            && r.value_log().negative_log()
+                == (self.value_log().negative_log() != factor.negative_log()
+                    && r.value_log().magnitude_log().units_log() != 0),
+        Err(MulRejection::Overflow(_)) => round_div(
+            self.value_log().magnitude_log().value38() * factor.magnitude_log().value38(),
+            pow10_spec(76 - spec.exponent_log()), spec.rounding_log()) > u128::MAX@,
+        Err(MulRejection::PrecisionTooFine(_)) =>
+            self.value_log().exponent_log() + factor.exponent_log() - spec.exponent_log() > 38,
+    }))]
+    pub fn mul_round(
+        self,
+        factor: SignedDecimal,
+        spec: RoundingSpec,
+    ) -> Result<Self, MulRejection> {
+        match self
+            .value
+            .mul_round(factor, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self / divisor`, rounded as `spec` says, in the same currency: as
+    /// [`SignedDecimal::checked_div`]. `DivisionByZero` exactly when
+    /// `divisor` is zero, `Overflow` exactly when the rounded units do not
+    /// fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && divisor.value38() != 0
+            && r.value_log().magnitude_log().units_log() == round_div(
+                self.value_log().magnitude_log().value38() * pow10_spec(spec.exponent_log()),
+                divisor.magnitude_log().value38(), spec.rounding_log())
+            && r.value_log().negative_log()
+                == (self.value_log().negative_log() != divisor.negative_log()
+                    && r.value_log().magnitude_log().units_log() != 0),
+        Err(RatioRejection::DivisionByZero(_)) => divisor.value38() == 0,
+        Err(RatioRejection::Overflow(_)) => divisor.value38() != 0 && round_div(
+            self.value_log().magnitude_log().value38() * pow10_spec(spec.exponent_log()),
+            divisor.magnitude_log().value38(), spec.rounding_log()) > u128::MAX@,
+    }))]
+    pub fn checked_div(
+        self,
+        divisor: SignedDecimal,
+        spec: RoundingSpec,
+    ) -> Result<Self, RatioRejection> {
+        match self
+            .value
+            .checked_div(divisor, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(DivRejection::DivisionByZero(e)) => Err(RatioRejection::DivisionByZero(e)),
+            Err(DivRejection::Overflow(e)) => Err(RatioRejection::Overflow(e)),
+            // Proved unreachable: the exponent of a spec is at most 38.
+            Err(DivRejection::PrecisionTooFine(_)) => {
+                proof_assert!(false);
+                Err(RatioRejection::Overflow(Overflow))
+            }
+        }
+    }
+
+    /// `self * ratio`, rounded as `spec` says, in the same currency: as
+    /// [`SignedDecimal::mul_ratio`]. The sign is kept unless the result
+    /// rounds to zero. `Overflow` when the rounded units do not fit, or the
+    /// ratio cannot be scaled to the exponent of the spec.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.currency_log() == self.currency_log()
+            && r.value_log().exponent_log() == spec.exponent_log()
+            && r.value_log().magnitude_log().units_log() == round_div(
+                (self.value_log().magnitude_log().value38() * ratio.num_log())
+                    * pow10_spec(spec.exponent_log()),
+                ratio.den_log() * pow10_spec(38), spec.rounding_log())
+            && r.value_log().negative_log()
+                == (self.value_log().negative_log()
+                    && r.value_log().magnitude_log().units_log() != 0),
+        Err(_) => round_div(
+                (self.value_log().magnitude_log().value38() * ratio.num_log())
+                    * pow10_spec(spec.exponent_log()),
+                ratio.den_log() * pow10_spec(38), spec.rounding_log()) > u128::MAX@
+            || (spec.exponent_log() >= self.value_log().exponent_log()
+                && ratio.num_log() * pow10_spec(
+                    spec.exponent_log() - self.value_log().exponent_log()) > u128::MAX@)
+            || (spec.exponent_log() < self.value_log().exponent_log()
+                && ratio.den_log() * pow10_spec(
+                    self.value_log().exponent_log() - spec.exponent_log()) > u128::MAX@),
+    }))]
+    pub fn mul_ratio(self, ratio: Ratio, spec: RoundingSpec) -> Result<Self, Overflow> {
+        match self
+            .value
+            .mul_ratio(ratio, spec.exponent(), spec.rounding())
+        {
+            Ok(value) => Ok(Self {
+                value,
+                currency: self.currency,
+            }),
+            Err(MulRejection::Overflow(e)) => Err(e),
+            // Proved unreachable: the exponent of a spec is at most 38.
+            Err(MulRejection::PrecisionTooFine(_)) => {
+                proof_assert!(false);
+                Err(Overflow)
+            }
+        }
+    }
 }
 
 impl<C: StaticCurrency> SignedDecimalAmount<C> {
@@ -694,6 +967,136 @@ mod tests {
             Decimal::try_new(units, exponent).unwrap(),
             CurrencyCode::BTC,
         )
+    }
+
+    fn parts<C: Currency>(amount: DecimalAmount<C>) -> (u128, u8) {
+        (amount.value().units(), amount.value().exponent())
+    }
+
+    #[test]
+    fn minor_units_round_trip() {
+        let cents = AnyAmount::from_minor_units(CurrencyCode::USD, 1050).unwrap();
+        assert_eq!(parts(cents), (1050, 2));
+        assert_eq!(cents.minor_units().unwrap(), 1050);
+        let sats = AnyAmount::from_minor_units(CurrencyCode::BTC, 1).unwrap();
+        assert_eq!(parts(sats), (1, 8));
+        // A coarser stored precision widens; a finer one must be exact.
+        assert_eq!(usd(7, 0).minor_units().unwrap(), 700);
+        assert_eq!(usd(10500, 3).minor_units().unwrap(), 1050);
+        assert!(matches!(
+            usd(10501, 3).minor_units(),
+            Err(RescaleExactRejection::Inexact(_))
+        ));
+        assert_eq!(usd(10501, 3).units_at(3).unwrap(), 10501);
+        assert!(AnyAmount::from_units(CurrencyCode::USD, 1, 39).is_err());
+        let typed = DecimalAmount::from_minor_units(Usd, 5).unwrap();
+        assert_eq!(parts(typed), (5, 2));
+    }
+
+    #[test]
+    fn signed_calculations_round_the_magnitude() {
+        fn sd(negative: bool, units: u128, exponent: u8) -> SignedDecimal {
+            SignedDecimal::try_new(negative, units, exponent).unwrap()
+        }
+        fn parts(amount: AnySignedAmount) -> (bool, u128, u8) {
+            let value = amount.value();
+            (value.is_negative(), value.units(), value.exponent())
+        }
+        let down = RoundingSpec::try_new(2, Rounding::TowardZero).unwrap();
+        let up = RoundingSpec::try_new(2, Rounding::AwayFromZero).unwrap();
+        // -10.00
+        let loss = AnySignedAmount::new(sd(true, 1000, 2), CurrencyCode::USD);
+        // -10.00 * 0.333 = -3.33; away from zero is -3.34.
+        assert_eq!(
+            parts(loss.mul_round(sd(false, 333, 3), down).unwrap()),
+            (true, 333, 2)
+        );
+        assert_eq!(
+            parts(loss.mul_round(sd(false, 3333, 4), up).unwrap()),
+            (true, 334, 2)
+        );
+        // Two negatives give a positive.
+        assert_eq!(
+            parts(loss.mul_round(sd(true, 5, 1), down).unwrap()),
+            (false, 500, 2)
+        );
+        // -10.00 / 3 = -3.33...
+        assert_eq!(
+            parts(loss.checked_div(sd(false, 3, 0), down).unwrap()),
+            (true, 333, 2)
+        );
+        assert_eq!(
+            parts(loss.checked_div(sd(true, 3, 0), up).unwrap()),
+            (false, 334, 2)
+        );
+        assert!(matches!(
+            loss.checked_div(sd(false, 0, 0), down),
+            Err(RatioRejection::DivisionByZero(_))
+        ));
+        // -10.00 * 2/3 = -6.66...
+        let two_thirds = Ratio::try_new(2, 3).unwrap();
+        assert_eq!(
+            parts(loss.mul_ratio(two_thirds, down).unwrap()),
+            (true, 666, 2)
+        );
+        assert_eq!(
+            parts(loss.mul_ratio(two_thirds, up).unwrap()),
+            (true, 667, 2)
+        );
+        // A result that rounds to zero is not negative.
+        let tiny = AnySignedAmount::new(sd(true, 1, 2), CurrencyCode::USD);
+        assert_eq!(
+            parts(tiny.mul_ratio(Ratio::try_new(1, 3).unwrap(), down).unwrap()),
+            (false, 0, 2)
+        );
+        assert_eq!(
+            loss.mul_ratio(two_thirds, down).unwrap().currency(),
+            CurrencyCode::USD
+        );
+    }
+
+    #[test]
+    fn calculations_round_as_the_spec_says() {
+        let down = RoundingSpec::try_new(2, Rounding::TowardZero).unwrap();
+        let up = RoundingSpec::try_new(2, Rounding::AwayFromZero).unwrap();
+        let fine = RoundingSpec::try_new(6, Rounding::HalfAwayFromZero).unwrap();
+        // 10.00 * 0.333 = 3.33
+        let ten = usd(1000, 2);
+        assert_eq!(parts(ten.mul_round(s(333, 3), down).unwrap()), (333, 2));
+        assert_eq!(parts(ten.mul_round(s(3333, 4), up).unwrap()), (334, 2));
+        assert_eq!(
+            ten.mul_round(s(333, 3), down).unwrap().currency(),
+            CurrencyCode::USD
+        );
+        // 10.00 / 3 = 3.333333...
+        assert_eq!(parts(ten.checked_div(s(3, 0), down).unwrap()), (333, 2));
+        assert_eq!(parts(ten.checked_div(s(3, 0), up).unwrap()), (334, 2));
+        assert_eq!(
+            parts(ten.checked_div(s(3, 0), fine).unwrap()),
+            (3_333_333, 6)
+        );
+        assert!(matches!(
+            ten.checked_div(s(0, 0), down),
+            Err(RatioRejection::DivisionByZero(_))
+        ));
+        // 10.00 * 2/3 = 6.666...
+        let two_thirds = Ratio::try_new(2, 3).unwrap();
+        assert_eq!(parts(ten.mul_ratio(two_thirds, down).unwrap()), (666, 2));
+        assert_eq!(parts(ten.mul_ratio(two_thirds, up).unwrap()), (667, 2));
+        assert_eq!(
+            parts(ten.mul_ratio(two_thirds, fine).unwrap()),
+            (6_666_667, 6)
+        );
+        // A coarser spec than the amount: 1.2345 * 1/2 = 0.61725 to two places.
+        let fine_amount = usd(12_345, 4);
+        let half = Ratio::try_new(1, 2).unwrap();
+        assert_eq!(parts(fine_amount.mul_ratio(half, down).unwrap()), (61, 2));
+        assert_eq!(parts(fine_amount.mul_ratio(half, up).unwrap()), (62, 2));
+        assert!(
+            usd(u128::MAX, 0)
+                .mul_ratio(Ratio::try_new(2, 1).unwrap(), down)
+                .is_err()
+        );
     }
 
     #[test]

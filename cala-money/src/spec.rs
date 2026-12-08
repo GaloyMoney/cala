@@ -144,6 +144,26 @@ pub fn lemma_scale_cmp(x: Int, y: Int, s: Int) {}
 #[ensures((x + y) * s == x * s + y * s)]
 pub(crate) fn lemma_distrib(x: Int, y: Int, s: Int) {}
 
+/// Multiplying a non-negative value by at least one does not shrink it.
+#[logic]
+#[requires(x >= 0 && s >= 1)]
+#[ensures(x * s >= x)]
+pub(crate) fn lemma_mul_grows(x: Int, s: Int) {
+    pearlite! {
+        proof_assert!(x * s == x + x * (s - 1))
+    }
+}
+
+/// Multiplying by a non-negative value keeps the order.
+#[logic]
+#[requires(a <= b && s >= 0)]
+#[ensures(a * s <= b * s)]
+pub(crate) fn lemma_mul_mono(a: Int, b: Int, s: Int) {
+    pearlite! {
+        proof_assert!(b * s == a * s + (b - a) * s)
+    }
+}
+
 /// Split conservation over math integers:
 /// `ceil(v*n/d) + floor(v*(d-n)/d) = v` for `0 <= n <= d`, `d > 0`.
 #[logic]
@@ -167,6 +187,375 @@ pub(crate) fn lemma_round_half(a: Int, d: Int, q: Int, r: Int) {
             proof_assert!(2 * a + d == (2 * d) * q + (2 * r + d));
             proof_assert!(0 <= 2 * r + d && 2 * r + d < 2 * d);
             lemma_div_unique(2 * a + d, 2 * d, q, 2 * r + d)
+        }
+    }
+}
+
+// ----------------------------------------------------------- rounding lemmas
+
+/// A lower bound on a quotient: `a >= d * m` gives `a / d >= m`.
+#[logic]
+#[requires(d > 0 && m >= 0 && a >= d * m)]
+#[ensures(a / d >= m)]
+pub(crate) fn lemma_div_lower(a: Int, d: Int, m: Int) {
+    pearlite! {
+        proof_assert!(a == d * (a / d) + a % d && 0 <= a % d && a % d < d);
+        proof_assert!(a / d <= m - 1 ==> d * (a / d) <= d * (m - 1));
+        proof_assert!(a / d >= m)
+    }
+}
+
+/// An upper bound on a quotient: `0 <= a < d * (m + 1)` gives `a / d <= m`.
+#[logic]
+#[requires(d > 0 && m >= 0 && 0 <= a && a < d * (m + 1))]
+#[ensures(a / d <= m)]
+pub(crate) fn lemma_div_upper(a: Int, d: Int, m: Int) {
+    pearlite! {
+        proof_assert!(a == d * (a / d) + a % d && 0 <= a % d && a % d < d);
+        proof_assert!(a / d >= m + 1 ==> d * (a / d) >= d * (m + 1));
+        proof_assert!(a / d <= m)
+    }
+}
+
+/// A common factor cancels in a division, and scales the remainder.
+#[logic]
+#[requires(n >= 0 && d > 0 && s > 0)]
+#[ensures((n * s) / (d * s) == n / d)]
+#[ensures((n * s) % (d * s) == (n % d) * s)]
+pub(crate) fn lemma_div_cancel(n: Int, d: Int, s: Int) {
+    pearlite! {
+        proof_assert!(n == d * (n / d) + n % d && 0 <= n % d && n % d < d);
+        proof_assert!(n / d >= 0);
+        proof_assert!(n * s == (d * s) * (n / d) + (n % d) * s);
+        proof_assert!(0 <= (n % d) * s && (n % d) * s < d * s);
+        lemma_div_unique(n * s, d * s, n / d, (n % d) * s)
+    }
+}
+
+/// A common factor cancels in a rounded division.
+#[logic]
+#[requires(n >= 0 && d > 0 && s > 0)]
+#[ensures(round_div(n * s, d * s, rounding) == round_div(n, d, rounding))]
+pub(crate) fn lemma_round_div_cancel(n: Int, d: Int, s: Int, rounding: Rounding) {
+    pearlite! {
+        lemma_div_cancel(n, d, s);
+        lemma_div_cancel(2 * n + d, 2 * d, s);
+        proof_assert!(n == d * (n / d) + n % d && 0 <= n % d && n % d < d);
+        proof_assert!(((n % d) * s == 0) == (n % d == 0));
+        proof_assert!(2 * (n * s) + d * s == (2 * n + d) * s);
+        proof_assert!(2 * (d * s) == (2 * d) * s)
+    }
+}
+
+/// Whole multiples of the divisor come out of a rounded division:
+/// `round(h * d + t, d) == h + round(t, d)`.
+#[logic]
+#[requires(d > 0 && h >= 0 && t >= 0)]
+#[ensures(round_div(h * d + t, d, rounding) == h + round_div(t, d, rounding))]
+pub(crate) fn lemma_round_div_shift(h: Int, t: Int, d: Int, rounding: Rounding) {
+    pearlite! {
+        proof_assert!(t == d * (t / d) + t % d && 0 <= t % d && t % d < d);
+        proof_assert!(t / d >= 0);
+        proof_assert!(h * d + t == d * (h + t / d) + t % d);
+        lemma_div_unique(h * d + t, d, h + t / d, t % d);
+        proof_assert!(
+            2 * t + d == (2 * d) * ((2 * t + d) / (2 * d)) + (2 * t + d) % (2 * d)
+                && 0 <= (2 * t + d) % (2 * d)
+                && (2 * t + d) % (2 * d) < 2 * d
+        );
+        proof_assert!((2 * t + d) / (2 * d) >= 0);
+        proof_assert!(
+            2 * (h * d + t) + d
+                == (2 * d) * (h + (2 * t + d) / (2 * d)) + (2 * t + d) % (2 * d)
+        );
+        lemma_div_unique(
+            2 * (h * d + t) + d,
+            2 * d,
+            h + (2 * t + d) / (2 * d),
+            (2 * t + d) % (2 * d),
+        )
+    }
+}
+
+/// A lower bound on a rounded quotient: `n >= d * m` gives a result of at
+/// least `m`.
+#[logic]
+#[requires(d > 0 && m >= 0 && n >= d * m)]
+#[ensures(round_div(n, d, rounding) >= m)]
+pub(crate) fn lemma_round_div_lower(n: Int, d: Int, m: Int, rounding: Rounding) {
+    pearlite! {
+        lemma_div_lower(n, d, m);
+        proof_assert!(2 * n + d >= (2 * d) * m);
+        lemma_div_lower(2 * n + d, 2 * d, m)
+    }
+}
+
+/// An upper bound on a rounded quotient: `0 <= n <= d * m` gives a result of
+/// at most `m`.
+#[logic]
+#[requires(d > 0 && m >= 0 && 0 <= n && n <= d * m)]
+#[ensures(round_div(n, d, rounding) <= m)]
+pub(crate) fn lemma_round_div_upper(n: Int, d: Int, m: Int, rounding: Rounding) {
+    pearlite! {
+        proof_assert!(d * (m + 1) == d * m + d);
+        lemma_div_upper(n, d, m);
+        proof_assert!(n == d * (n / d) + n % d && 0 <= n % d && n % d < d);
+        proof_assert!(n % d != 0 ==> d * (n / d) < d * m);
+        proof_assert!(n % d != 0 ==> n / d < m);
+        proof_assert!(2 * n + d < (2 * d) * (m + 1));
+        lemma_div_upper(2 * n + d, 2 * d, m)
+    }
+}
+
+/// Multiplication is associative.
+#[logic]
+#[ensures((a * b) * c == a * (b * c))]
+pub(crate) fn lemma_mul_assoc(a: Int, b: Int, c: Int) {}
+
+/// The last two factors of a product swap.
+#[logic]
+#[ensures((a * b) * c == (a * c) * b)]
+pub(crate) fn lemma_mul_swap(a: Int, b: Int, c: Int) {}
+
+/// Regrouping for a price widened to the quote exponent: with
+/// `k * pe == qe`, `((u * k) * pe) * be == (u * qe) * be`.
+#[logic]
+#[requires(k * pe == qe)]
+#[ensures(((u * k) * pe) * be == (u * qe) * be)]
+pub(crate) fn lemma_price_widen(u: Int, k: Int, pe: Int, qe: Int, be: Int) {
+    lemma_mul_assoc(u, k, pe)
+}
+
+/// Regrouping for a price finer than the quote exponent: with
+/// `pe == k * qe`, `(u * pe) * be == (u * qe) * (be * k)`.
+#[logic]
+#[requires(pe == k * qe)]
+#[ensures((u * pe) * be == (u * qe) * (be * k))]
+pub(crate) fn lemma_price_narrow(u: Int, k: Int, pe: Int, qe: Int, be: Int) {
+    pearlite! {
+        proof_assert!(u * pe == (u * qe) * k);
+        lemma_mul_swap(u * qe, k, be);
+        lemma_mul_assoc(u * qe, be, k)
+    }
+}
+
+/// Regrouping for a ratio applied at a finer exponent: with
+/// `pk * p38 == pa * pe`, `(u * (num * pk)) * p38 == ((u * pa) * num) * pe`.
+#[logic]
+#[requires(pk * p38 == pa * pe)]
+#[ensures((u * (num * pk)) * p38 == ((u * pa) * num) * pe)]
+pub(crate) fn lemma_ratio_scale_up(u: Int, num: Int, pk: Int, p38: Int, pa: Int, pe: Int) {
+    pearlite! {
+        lemma_mul_assoc(u, num * pk, p38);
+        lemma_mul_assoc(num, pk, p38);
+        proof_assert!((u * (num * pk)) * p38 == u * (num * (pa * pe)));
+        lemma_mul_assoc(u * pa, num, pe);
+        lemma_mul_assoc(u, pa, num * pe);
+        proof_assert!(((u * pa) * num) * pe == u * (pa * (num * pe)));
+        lemma_mul_assoc(pa, num, pe);
+        lemma_mul_assoc(num, pa, pe);
+        proof_assert!(pa * (num * pe) == num * (pa * pe))
+    }
+}
+
+/// Regrouping for a ratio applied at a coarser exponent: with
+/// `pa * pe == s` and `pk * s == p38`, `(u * num) * s == ((u * pa) * num) * pe`
+/// and `(den * pk) * s == den * p38`.
+#[logic]
+#[requires(pa * pe == s && pk * s == p38)]
+#[ensures((u * num) * s == ((u * pa) * num) * pe)]
+#[ensures((den * pk) * s == den * p38)]
+pub(crate) fn lemma_ratio_scale_down(
+    u: Int,
+    num: Int,
+    den: Int,
+    pk: Int,
+    s: Int,
+    pa: Int,
+    pe: Int,
+    p38: Int,
+) {
+    pearlite! {
+        lemma_mul_assoc(den, pk, s);
+        lemma_mul_assoc(u, num, pa * pe);
+        proof_assert!((u * num) * s == u * (num * (pa * pe)));
+        lemma_mul_assoc(u * pa, num, pe);
+        lemma_mul_assoc(u, pa, num * pe);
+        proof_assert!(((u * pa) * num) * pe == u * (pa * (num * pe)));
+        lemma_mul_assoc(pa, num, pe);
+        lemma_mul_assoc(num, pa, pe);
+        proof_assert!(pa * (num * pe) == num * (pa * pe))
+    }
+}
+
+/// A whole multiple of the divisor divides exactly, whatever the rounding.
+#[logic]
+#[requires(d > 0 && h >= 0)]
+#[ensures(round_div(h * d, d, rounding) == h)]
+pub(crate) fn lemma_round_div_exact(h: Int, d: Int, rounding: Rounding) {
+    pearlite! {
+        lemma_div_unique(h * d, d, h, 0);
+        proof_assert!(2 * (h * d) + d == (2 * d) * h + d);
+        lemma_div_unique(2 * (h * d) + d, 2 * d, h, d)
+    }
+}
+
+/// Division in two steps. With `p = (v * f) * s` and `v * f = q * d + r`,
+/// `0 <= r < d`: `round(p / d) = q * s + round(r * s / d)`, and the second
+/// term is between 0 and `s`.
+#[logic]
+#[requires(d > 0 && s >= 1 && q >= 0 && 0 <= r && r < d)]
+#[requires(vf == q * d + r && p == vf * s)]
+#[ensures(round_div(p, d, rounding) == q * s + round_div(r * s, d, rounding))]
+#[ensures(0 <= round_div(r * s, d, rounding) && round_div(r * s, d, rounding) <= s)]
+pub(crate) fn lemma_two_step_div(
+    p: Int,
+    vf: Int,
+    s: Int,
+    d: Int,
+    q: Int,
+    r: Int,
+    rounding: Rounding,
+) {
+    pearlite! {
+        proof_assert!((q * d + r) * s == (q * s) * d + r * s);
+        proof_assert!(p == (q * s) * d + r * s);
+        lemma_mul_mono(r, d, s);
+        proof_assert!(0 <= r * s && r * s <= d * s);
+        proof_assert!(q * s >= 0);
+        lemma_round_div_shift(q * s, r * s, d, rounding);
+        lemma_round_div_upper(r * s, d, s, rounding);
+        lemma_round_div_lower(r * s, d, 0, rounding)
+    }
+}
+
+/// When the first step of a two-step division is already at least `m`, so is
+/// the whole: `p = vf * s`, `s >= 1` and `vf >= d * m` give `round(p / d) >= m`.
+#[logic]
+#[requires(d > 0 && s >= 1 && m >= 0 && vf >= d * m && p == vf * s)]
+#[ensures(round_div(p, d, rounding) >= m)]
+pub(crate) fn lemma_two_step_lower(p: Int, vf: Int, s: Int, d: Int, m: Int, rounding: Rounding) {
+    pearlite! {
+        proof_assert!(d * m >= 0);
+        lemma_mul_grows(vf, s);
+        proof_assert!(p >= d * m);
+        lemma_round_div_lower(p, d, m, rounding)
+    }
+}
+
+// Facts by name. A lemma called from program code is used by the provers only
+// when they can match every one of its arguments in its conclusion. Each
+// function below is opaque, returns `true`, and states its fact as a second
+// postcondition. Program code asserts the call: the call carries all the
+// arguments, so the provers find the fact at the assertion and wherever the
+// assertion is later a hypothesis.
+
+/// Division in two steps, as a fact about `vf * s`: see
+/// [`lemma_two_step_div`].
+#[logic]
+#[requires(d > 0 && s >= 1 && q >= 0 && 0 <= r && r < d && vf == q * d + r)]
+#[ensures(result
+    && round_div(vf * s, d, rounding) == q * s + round_div(r * s, d, rounding)
+    && 0 <= round_div(r * s, d, rounding) && round_div(r * s, d, rounding) <= s)]
+pub(crate) fn two_step_div(vf: Int, s: Int, d: Int, q: Int, r: Int, rounding: Rounding) -> bool {
+    pearlite! {
+        lemma_two_step_div(vf * s, vf, s, d, q, r, rounding);
+        true
+    }
+}
+
+/// A lower bound from the first of two steps, as a fact about `vf * s`: see
+/// [`lemma_two_step_lower`].
+#[logic]
+#[requires(d > 0 && s >= 1 && m >= 0 && vf >= d * m)]
+#[ensures(result && round_div(vf * s, d, rounding) >= m)]
+pub(crate) fn two_step_lower(vf: Int, s: Int, d: Int, m: Int, rounding: Rounding) -> bool {
+    pearlite! {
+        lemma_two_step_lower(vf * s, vf, s, d, m, rounding);
+        true
+    }
+}
+
+/// `0 <= a <= d * m` gives `0 <= a / d <= m`.
+#[logic]
+#[requires(d > 0 && m >= 0 && 0 <= a && a <= d * m)]
+#[ensures(result && 0 <= a / d && a / d <= m)]
+pub(crate) fn quotient_at_most(a: Int, d: Int, m: Int) -> bool {
+    pearlite! {
+        proof_assert!(d * (m + 1) == d * m + d);
+        lemma_div_upper(a, d, m);
+        lemma_div_lower(a, d, 0);
+        true
+    }
+}
+
+/// `(u * d) / d == u`.
+#[logic]
+#[requires(d > 0 && u >= 0)]
+#[ensures(result && (u * d) / d == u)]
+pub(crate) fn exact_quotient(u: Int, d: Int) -> bool {
+    pearlite! {
+        lemma_div_unique(u * d, d, u, 0);
+        true
+    }
+}
+
+/// Adding to a dividend adds the floor of what was added, or one more, with
+/// the quotients non-negative: see [`lemma_floor_step`].
+#[logic]
+#[requires(d > 0 && x >= 0 && y >= 0)]
+#[ensures(result
+    && (x + y) / d - x / d >= y / d && (x + y) / d - x / d <= y / d + 1
+    && x / d >= 0 && y / d >= 0)]
+pub(crate) fn floor_step(x: Int, y: Int, d: Int) -> bool {
+    pearlite! {
+        lemma_floor_step(x, y, d);
+        lemma_div_lower(x, d, 0);
+        lemma_div_lower(y, d, 0);
+        true
+    }
+}
+
+/// A larger dividend never rounds to less.
+#[logic]
+#[requires(d > 0 && 0 <= n1 && n1 <= n2)]
+#[ensures(round_div(n1, d, rounding) <= round_div(n2, d, rounding))]
+pub(crate) fn lemma_round_div_mono(n1: Int, n2: Int, d: Int, rounding: Rounding) {
+    pearlite! {
+        proof_assert!(n1 == d * (n1 / d) + n1 % d && 0 <= n1 % d && n1 % d < d);
+        proof_assert!(n2 == d * (n2 / d) + n2 % d && 0 <= n2 % d && n2 % d < d);
+        proof_assert!(n1 / d >= 0);
+        lemma_div_lower(n2, d, n1 / d);
+        // Rounding up: with equal quotients, a remainder of `n1` is one of `n2`.
+        proof_assert!(n2 / d == n1 / d ==> n2 % d >= n1 % d);
+        proof_assert!(ceil_div(n1, d) <= ceil_div(n2, d));
+        // Rounding half up is a floor of `2n + d` over `2d`.
+        proof_assert!(
+            2 * n1 + d == (2 * d) * ((2 * n1 + d) / (2 * d)) + (2 * n1 + d) % (2 * d)
+                && 0 <= (2 * n1 + d) % (2 * d)
+        );
+        proof_assert!((2 * n1 + d) / (2 * d) >= 0);
+        lemma_div_lower(2 * n2 + d, 2 * d, (2 * n1 + d) / (2 * d))
+    }
+}
+
+/// Adding to a dividend adds the floor of what was added, or one more:
+/// `floor((x + y) / d) - floor(x / d)` is `floor(y / d)` or `floor(y / d) + 1`.
+#[logic]
+#[requires(d > 0 && x >= 0 && y >= 0)]
+#[ensures((x + y) / d - x / d >= y / d)]
+#[ensures((x + y) / d - x / d <= y / d + 1)]
+pub(crate) fn lemma_floor_step(x: Int, y: Int, d: Int) {
+    pearlite! {
+        proof_assert!(x == d * (x / d) + x % d && 0 <= x % d && x % d < d);
+        proof_assert!(y == d * (y / d) + y % d && 0 <= y % d && y % d < d);
+        proof_assert!(x / d >= 0 && y / d >= 0);
+        proof_assert!(x + y == d * (x / d + y / d) + (x % d + y % d));
+        if x % d + y % d < d {
+            lemma_div_unique(x + y, d, x / d + y / d, x % d + y % d)
+        } else {
+            proof_assert!(x + y == d * (x / d + y / d + 1) + (x % d + y % d - d));
+            lemma_div_unique(x + y, d, x / d + y / d + 1, x % d + y % d - d)
         }
     }
 }

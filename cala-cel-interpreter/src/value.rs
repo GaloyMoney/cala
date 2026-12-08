@@ -1,5 +1,5 @@
 use cala_core::{DebitOrCredit, Layer};
-use cala_money::{CurrencyCode, SignedDecimal};
+use cala_money::{CurrencyCode, Decimal, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use uuid::Uuid;
@@ -238,6 +238,12 @@ impl From<i64> for CelValue {
 impl From<SignedDecimal> for CelValue {
     fn from(d: SignedDecimal) -> Self {
         CelValue::Decimal(d)
+    }
+}
+
+impl From<Decimal> for CelValue {
+    fn from(d: Decimal) -> Self {
+        CelValue::Decimal(d.into())
     }
 }
 

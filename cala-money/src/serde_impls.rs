@@ -22,10 +22,16 @@ use crate::{
 };
 
 /// Reads a decimal from a string or a JSON integer.
-struct DecimalVisitor<T>(PhantomData<T>);
+///
+/// With `floats`, also from a JSON number with a fraction, through its
+/// shortest decimal text (`1.178` reads as `1.178`).
+pub(crate) struct DecimalVisitor<T> {
+    pub(crate) floats: bool,
+    pub(crate) target: PhantomData<T>,
+}
 
 /// What a decimal visitor needs from its target type.
-trait FromDecimalInput: Sized {
+pub(crate) trait FromDecimalInput: Sized {
     const EXPECTED: &'static str;
     fn from_text(text: &str) -> Option<Self>;
     fn from_integer(negative: bool, magnitude: u128) -> Option<Self>;
@@ -84,6 +90,15 @@ impl<'de, T: FromDecimalInput> Visitor<'de> for DecimalVisitor<T> {
     fn visit_i128<E: de::Error>(self, v: i128) -> Result<T, E> {
         T::from_integer(v < 0, v.unsigned_abs()).ok_or_else(|| E::custom(T::EXPECTED))
     }
+
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<T, E> {
+        if !self.floats || !v.is_finite() {
+            return Err(E::custom(T::EXPECTED));
+        }
+        // `Display` of a float is its shortest text that reads back to the
+        // same float, without an exponent.
+        T::from_text(&v.to_string()).ok_or_else(|| E::custom(T::EXPECTED))
+    }
 }
 
 impl Serialize for Decimal {
@@ -94,7 +109,10 @@ impl Serialize for Decimal {
 
 impl<'de> Deserialize<'de> for Decimal {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(DecimalVisitor(PhantomData))
+        deserializer.deserialize_any(DecimalVisitor {
+            floats: false,
+            target: PhantomData,
+        })
     }
 }
 
@@ -106,7 +124,10 @@ impl Serialize for SignedDecimal {
 
 impl<'de> Deserialize<'de> for SignedDecimal {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(DecimalVisitor(PhantomData))
+        deserializer.deserialize_any(DecimalVisitor {
+            floats: false,
+            target: PhantomData,
+        })
     }
 }
 
@@ -137,8 +158,8 @@ impl<'de> Deserialize<'de> for CurrencyCode {
 }
 
 /// Reads an integer unit count from a string or a JSON integer.
-struct UnitsVisitor {
-    allow_negative: bool,
+pub(crate) struct UnitsVisitor {
+    pub(crate) allow_negative: bool,
 }
 
 const UNITS_EXPECTED: &str = "an integer unit count as a string or integer";

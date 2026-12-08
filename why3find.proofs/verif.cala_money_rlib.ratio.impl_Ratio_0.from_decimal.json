@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_exponent": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_decimal": { "prover": "alt-ergo", "time": 0.018 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_units": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

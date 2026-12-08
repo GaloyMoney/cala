@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_AboveWhole": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_PrecisionTooFine": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_level_AboveWhole": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_level_PercentShareRejection": {
+        "prover": "alt-ergo",
+        "time": 0.009
+      },
+      "vc_level_PrecisionTooFine": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}
