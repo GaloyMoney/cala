@@ -17,8 +17,12 @@ use crate::{
     SignedAmount, SignedDecimal, StaticCurrency, SubRejection,
 };
 
+use crate::amount::amount_exponent;
 #[cfg(creusot)]
-use crate::{amount::unit_exponent_log, spec::*};
+use crate::{
+    amount::{amount_exponent_log, unit_exponent_log},
+    spec::*,
+};
 #[cfg(creusot)]
 use creusot_std::{
     logic::{
@@ -41,6 +45,25 @@ pub struct DecimalAmount<C: Currency> {
 /// There is no `Ord`: amounts in different currencies have no order. Use
 /// [`DecimalAmount::partial_cmp_same_currency`].
 pub type AnyAmount = DecimalAmount<AnyCurrency>;
+
+impl Decimal {
+    /// This value as an amount of `currency`: [`DecimalAmount::new`], written
+    /// so a conversion reads left to right, as in
+    /// `value.in_currency(code).to_minor()`.
+    #[cfg_attr(creusot, ensures(result.value_log() == self && result.currency_log() == currency))]
+    pub fn in_currency<C: Currency>(self, currency: C) -> DecimalAmount<C> {
+        DecimalAmount::new(self, currency)
+    }
+}
+
+impl SignedDecimal {
+    /// This value as a signed amount of `currency`:
+    /// [`SignedDecimalAmount::new`], as [`Decimal::in_currency`].
+    #[cfg_attr(creusot, ensures(result.value_log() == self && result.currency_log() == currency))]
+    pub fn in_currency<C: Currency>(self, currency: C) -> SignedDecimalAmount<C> {
+        SignedDecimalAmount::new(self, currency)
+    }
+}
 
 impl<C: Currency> Clone for DecimalAmount<C> {
     #[cfg_attr(creusot, ensures(result == *self))]
@@ -232,6 +255,77 @@ impl<C: Currency> DecimalAmount<C> {
     /// when the amount has digits below the minor unit.
     pub fn minor_units(self) -> Result<u128, RescaleExactRejection> {
         self.units_at(self.currency.currency_code().minor_exponent())
+    }
+
+    /// The same value in whole minor units of its currency: cents for USD,
+    /// satoshis for BTC, for a static or a runtime currency. As
+    /// [`DecimalAmount::to_exact`] with no extra digits: `Inexact` when the
+    /// amount has digits below the minor unit, `Overflow` when the units do
+    /// not fit. Never rounds; see [`DecimalAmount::to_minor_rounded`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.scaled38() == self.value38() && a.currency_log() == self.currency_log(),
+        Err(ExactRejection::Overflow(_)) =>
+            amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+            && self.value_log().units_log() * pow10_spec(
+                amount_exponent_log::<C, 0>(self.currency_log()) - self.value_log().exponent_log())
+                > u128::MAX@,
+        Err(ExactRejection::Inexact(_)) =>
+            amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+            && self.value_log().units_log() % pow10_spec(
+                self.value_log().exponent_log() - amount_exponent_log::<C, 0>(self.currency_log()))
+                != 0,
+    }))]
+    pub fn to_minor(self) -> Result<Amount<C>, ExactRejection> {
+        match self
+            .value
+            .rescale_exact(amount_exponent::<C, 0>(self.currency))
+        {
+            Ok(decimal) => Ok(Amount::of(self.currency, decimal.units())),
+            Err(RescaleExactRejection::Inexact(e)) => Err(ExactRejection::Inexact(e)),
+            Err(RescaleExactRejection::Overflow(e)) => Err(ExactRejection::Overflow(e)),
+            // The exponent of an amount is at most 38, so this arm cannot be
+            // reached: the contract is proved for it too.
+            Err(RescaleExactRejection::PrecisionTooFine(_)) => {
+                Err(ExactRejection::Overflow(Overflow))
+            }
+        }
+    }
+
+    /// As [`DecimalAmount::to_minor`], but rounds with `rounding` where
+    /// `to_minor` would return `Inexact`. It can still return `Overflow`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.currency_log() == self.currency_log()
+            && (amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+                ==> a.scaled38() == self.value38())
+            && (amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+                ==> a.units_log() == round_div(
+                    self.value_log().units_log(),
+                    pow10_spec(self.value_log().exponent_log()
+                        - amount_exponent_log::<C, 0>(self.currency_log())),
+                    rounding)),
+        Err(_) =>
+            (amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+                && self.value_log().units_log() * pow10_spec(
+                    amount_exponent_log::<C, 0>(self.currency_log())
+                        - self.value_log().exponent_log())
+                    > u128::MAX@)
+            || (amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+                && round_div(
+                    self.value_log().units_log(),
+                    pow10_spec(self.value_log().exponent_log()
+                        - amount_exponent_log::<C, 0>(self.currency_log())),
+                    rounding) > u128::MAX@),
+    }))]
+    pub fn to_minor_rounded(self, rounding: Rounding) -> Result<Amount<C>, Overflow> {
+        match self
+            .value
+            .rescale(amount_exponent::<C, 0>(self.currency), rounding)
+        {
+            Ok(decimal) => Ok(Amount::of(self.currency, decimal.units())),
+            // The exponent of an amount is at most 38, so `PrecisionTooFine`
+            // cannot be returned: the contract is proved for that arm too.
+            Err(_) => Err(Overflow),
+        }
     }
 
     /// `self * factor`, rounded as `spec` says, in the same currency: as
@@ -741,6 +835,91 @@ impl<C: Currency> SignedDecimalAmount<C> {
                 proof_assert!(false);
                 Err(Overflow)
             }
+        }
+    }
+}
+
+impl<C: Currency> SignedDecimalAmount<C> {
+    /// The same value in whole minor units of its currency, for a static or a
+    /// runtime currency; as [`DecimalAmount::to_minor`] on the magnitude.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.scaled38() == self.value38() && a.currency_log() == self.currency_log(),
+        Err(ExactRejection::Overflow(_)) =>
+            amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+            && self.value_log().magnitude_log().units_log() * pow10_spec(
+                amount_exponent_log::<C, 0>(self.currency_log()) - self.value_log().exponent_log())
+                > u128::MAX@,
+        Err(ExactRejection::Inexact(_)) =>
+            amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+            && self.value_log().magnitude_log().units_log() % pow10_spec(
+                self.value_log().exponent_log() - amount_exponent_log::<C, 0>(self.currency_log()))
+                != 0,
+    }))]
+    pub fn to_minor(self) -> Result<SignedAmount<C>, ExactRejection> {
+        match self
+            .value
+            .rescale_exact(amount_exponent::<C, 0>(self.currency))
+        {
+            Ok(decimal) => {
+                proof_assert!({
+                    lemma_pow10_pos(38 - decimal.exponent_log());
+                    true
+                });
+                proof_assert!(decimal.negative_log() == (decimal.value38() < 0));
+                Ok(SignedAmount::of(
+                    self.currency,
+                    decimal.is_negative(),
+                    decimal.units(),
+                ))
+            }
+            Err(RescaleExactRejection::Inexact(e)) => Err(ExactRejection::Inexact(e)),
+            Err(RescaleExactRejection::Overflow(e)) => Err(ExactRejection::Overflow(e)),
+            // Unreachable, as in `DecimalAmount::to_minor`.
+            Err(RescaleExactRejection::PrecisionTooFine(_)) => {
+                Err(ExactRejection::Overflow(Overflow))
+            }
+        }
+    }
+
+    /// As [`SignedDecimalAmount::to_minor`], but rounds the magnitude with
+    /// `rounding` where `to_minor` would return `Inexact`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.currency_log() == self.currency_log()
+            && (amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+                ==> a.scaled38() == self.value38())
+            && (amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+                ==> a.magnitude_log() == round_div(
+                    self.value_log().magnitude_log().units_log(),
+                    pow10_spec(self.value_log().exponent_log()
+                        - amount_exponent_log::<C, 0>(self.currency_log())),
+                    rounding)
+                && a.negative_log()
+                    == (self.value_log().negative_log() && a.magnitude_log() != 0)),
+        Err(_) =>
+            (amount_exponent_log::<C, 0>(self.currency_log()) >= self.value_log().exponent_log()
+                && self.value_log().magnitude_log().units_log() * pow10_spec(
+                    amount_exponent_log::<C, 0>(self.currency_log())
+                        - self.value_log().exponent_log())
+                    > u128::MAX@)
+            || (amount_exponent_log::<C, 0>(self.currency_log()) < self.value_log().exponent_log()
+                && round_div(
+                    self.value_log().magnitude_log().units_log(),
+                    pow10_spec(self.value_log().exponent_log()
+                        - amount_exponent_log::<C, 0>(self.currency_log())),
+                    rounding) > u128::MAX@),
+    }))]
+    pub fn to_minor_rounded(self, rounding: Rounding) -> Result<SignedAmount<C>, Overflow> {
+        match self
+            .value
+            .rescale(amount_exponent::<C, 0>(self.currency), rounding)
+        {
+            Ok(decimal) => Ok(SignedAmount::of(
+                self.currency,
+                decimal.is_negative(),
+                decimal.units(),
+            )),
+            // Unreachable for `PrecisionTooFine`, as in `DecimalAmount::to_minor_rounded`.
+            Err(_) => Err(Overflow),
         }
     }
 }

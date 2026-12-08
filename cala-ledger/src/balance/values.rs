@@ -7,7 +7,7 @@ use crate::primitives::*;
 
 use super::error::EntryInAnotherCurrency;
 
-pub use cala_core::{BalanceTotals, NetBalances};
+pub use cala_core::{BalanceTotals, LayerTotals, NetBalances};
 
 /// The entry that last changed something, and when.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

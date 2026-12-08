@@ -80,7 +80,7 @@ pub(crate) fn lemma_unit_exponents<C: StaticCurrency, const A: u8, const B: u8>(
 /// extra digits: the minor exponent of the currency plus `SUB` (capped at 12,
 /// as in [`unit_exponent`]). For a static currency this is `unit_exponent`.
 #[cfg_attr(creusot, ensures(result@ == amount_exponent_log::<C, SUB>(currency) && result@ <= 38))]
-fn amount_exponent<C: Currency, const SUB: u8>(currency: C) -> u8 {
+pub(crate) fn amount_exponent<C: Currency, const SUB: u8>(currency: C) -> u8 {
     let sub = if SUB > MAX_SUB { MAX_SUB } else { SUB };
     // Both parts are capped (26 + 12), so the sum fits.
     match currency.minor_exponent().checked_add(sub) {
@@ -231,6 +231,18 @@ impl<C: StaticCurrency, const SUB: u8> Amount<C, SUB> {
         }
     }
 
+    /// `units` units of `10^-EXPONENT`, from a `u64`.
+    #[cfg_attr(creusot, ensures(result.units_log() == units@))]
+    pub const fn from_u64(units: u64) -> Self {
+        Self::from_units(units as u128)
+    }
+
+    /// `units` units of `10^-EXPONENT`, from a `u32`.
+    #[cfg_attr(creusot, ensures(result.units_log() == units@))]
+    pub const fn from_u32(units: u32) -> Self {
+        Self::from_units(units as u128)
+    }
+
     /// Zero units.
     #[cfg_attr(creusot, ensures(result.units_log() == 0))]
     pub const fn zero() -> Self {
@@ -252,6 +264,18 @@ impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     pub const fn of(currency: C, units: u128) -> Self {
         let () = Precision::<C, SUB>::VALID;
         Self { units, currency }
+    }
+
+    /// `units` units of `currency`, from a `u64`.
+    #[cfg_attr(creusot, ensures(result.units_log() == units@ && result.currency_log() == currency))]
+    pub const fn of_u64(currency: C, units: u64) -> Self {
+        Self::of(currency, units as u128)
+    }
+
+    /// `units` units of `currency`, from a `u32`.
+    #[cfg_attr(creusot, ensures(result.units_log() == units@ && result.currency_log() == currency))]
+    pub const fn of_u32(currency: C, units: u32) -> Self {
+        Self::of(currency, units as u128)
     }
 
     /// Zero units of `currency`.

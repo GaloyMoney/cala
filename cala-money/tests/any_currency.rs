@@ -532,3 +532,63 @@ fn an_accrual_rejects_exactly_what_it_cannot_hold() {
         .total(DayCount::Actual360, Rounding::TowardZero);
     assert_eq!(accrued, AnyUnits::of(USD, 1000));
 }
+
+// ------------------------------------------------------- minor-unit conversions
+
+#[test]
+fn to_minor_converts_a_decimal_to_whole_minor_units() {
+    let cents: AnyUnits = dec!(10.50).in_currency(USD).to_minor().unwrap();
+    assert_eq!(cents, AnyUnits::of(USD, 1050));
+    let typed: Cents = dec!(7).in_currency(Usd).to_minor().unwrap();
+    assert_eq!(typed, Cents::from_units(700));
+    let sats: Sats = dec!(0.00000001).in_currency(Btc).to_minor().unwrap();
+    assert_eq!(sats, Sats::from_u64(1));
+    assert!(matches!(
+        dec!(10.501).in_currency(USD).to_minor(),
+        Err(cala_money::ExactRejection::Inexact(_))
+    ));
+}
+
+#[test]
+fn signed_to_minor_keeps_the_sign() {
+    let debit = sdec!(-10.50).in_currency(USD).to_minor().unwrap();
+    assert_eq!(debit, SignedAmount::of(USD, true, 1050));
+    let zero = sdec!(-0.00).in_currency(USD).to_minor().unwrap();
+    assert!(!zero.is_negative());
+    assert!(sdec!(-10.501).in_currency(USD).to_minor().is_err());
+}
+
+#[test]
+fn to_minor_rounded_rounds_digits_below_the_minor_unit() {
+    let down: AnyUnits = dec!(10.509)
+        .in_currency(USD)
+        .to_minor_rounded(Rounding::TowardZero)
+        .unwrap();
+    assert_eq!(down, AnyUnits::of(USD, 1050));
+    let up: AnyUnits = dec!(10.501)
+        .in_currency(USD)
+        .to_minor_rounded(Rounding::AwayFromZero)
+        .unwrap();
+    assert_eq!(up, AnyUnits::of(USD, 1051));
+    let negative = sdec!(-10.509)
+        .in_currency(USD)
+        .to_minor_rounded(Rounding::TowardZero)
+        .unwrap();
+    assert_eq!(negative, SignedAmount::of(USD, true, 1050));
+}
+
+#[test]
+fn integer_constructors_name_their_width() {
+    const FROM_U64: Sats = Sats::from_u64(u64::MAX);
+    const FROM_U32: Cents = Cents::from_u32(u32::MAX);
+    assert_eq!(FROM_U64.units(), u128::from(u64::MAX));
+    assert_eq!(FROM_U32.units(), u128::from(u32::MAX));
+    assert_eq!(AnyUnits::of_u64(BTC, 5), AnyUnits::of(BTC, 5));
+    assert_eq!(AnyUnits::of_u32(USD, 5), AnyUnits::of(USD, 5));
+}
+
+#[test]
+fn signed_decimal_constants() {
+    assert_eq!(cala_money::SignedDecimal::ONE, sdec!(1));
+    assert_eq!(cala_money::SignedDecimal::ONE_HUNDRED, sdec!(100));
+}

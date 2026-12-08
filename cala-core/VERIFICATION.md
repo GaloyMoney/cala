@@ -142,6 +142,7 @@ with `match`, so no proof depends on `PartialEq`.
 | `currency()` | the code of the stored currency | proved |
 | `dr(layer)`, `cr(layer)` | the stored total, unchanged, in the totals' currency | proved |
 | `cumulative_dr(layer)`, `cumulative_cr(layer)` | `value38 ==` the matching logic function, in the totals' currency; total | proved |
+| `layer(layer)`, `cumulative_layer(layer)` | a `LayerTotals` whose `debit` and `credit` are `dr` / `cr` (or `cumulative_dr` / `cumulative_cr`) of the layer, with the same contracts | proved |
 | `normalized(side)` | a `NetBalances` of these totals and that side | proved |
 | `try_apply(layer, direction, amount)` | `Ok(b)`: same currency; the named total is `old + amount` at the exponent `checked_add` gives; the other five unchanged. `CurrencyMismatch` exactly when the amount's code differs. `Err(Overflow)` exactly when the codes match and that addition overflows or the result fails the invariant | proved |
 | `try_add(other)` | `Ok(b)`: same currency; each total is `self + other` at the finer exponent. `CurrencyMismatch` exactly when the codes differ. `Err(Overflow)` ⇒ the codes match and an addition overflows or the result fails the invariant | proved |

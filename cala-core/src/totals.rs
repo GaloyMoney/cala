@@ -567,6 +567,34 @@ impl<C: Currency> BalanceTotals<C> {
         SignedDecimalAmount::new(self.cr_value(layer), self.currency)
     }
 
+    /// The debit and credit totals of a layer, unchanged.
+    #[cfg_attr(creusot, ensures(
+        result.debit.value_log() == self.total(layer, DebitOrCredit::Debit)
+            && result.credit.value_log() == self.total(layer, DebitOrCredit::Credit)
+            && result.debit.currency_log() == self.currency_log()
+            && result.credit.currency_log() == self.currency_log()
+    ))]
+    pub fn layer(&self, layer: Layer) -> LayerTotals<C> {
+        LayerTotals {
+            debit: self.dr(layer),
+            credit: self.cr(layer),
+        }
+    }
+
+    /// The debit and credit totals from `Settled` up to `layer`. Total.
+    #[cfg_attr(creusot, ensures(
+        result.debit.value38() == self.cumulative_dr38(layer)
+            && result.credit.value38() == self.cumulative_cr38(layer)
+            && result.debit.currency_log() == self.currency_log()
+            && result.credit.currency_log() == self.currency_log()
+    ))]
+    pub fn cumulative_layer(&self, layer: Layer) -> LayerTotals<C> {
+        LayerTotals {
+            debit: self.cumulative_dr(layer),
+            credit: self.cumulative_cr(layer),
+        }
+    }
+
     /// The debit totals from `Settled` up to `layer`. Total.
     #[cfg_attr(creusot, ensures(result.value38() == self.cumulative_dr38(layer)
         && result.currency_log() == self.currency_log()))]
@@ -892,6 +920,24 @@ impl BalanceTotals<AnyCurrency> {
     }
 }
 
+/// The debit and credit totals of one layer ([`BalanceTotals::layer`]), or of
+/// the layers up to one ([`BalanceTotals::cumulative_layer`]), in the
+/// currency of the totals.
+#[derive(Debug)]
+pub struct LayerTotals<C: Currency = AnyCurrency> {
+    pub debit: SignedDecimalAmount<C>,
+    pub credit: SignedDecimalAmount<C>,
+}
+
+impl<C: Currency> Clone for LayerTotals<C> {
+    #[cfg_attr(creusot, ensures(result == *self))]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<C: Currency> Copy for LayerTotals<C> {}
+
 /// [`BalanceTotals`] seen from an account's normal side: every accessor is one
 /// balance, positive when the account holds what its normal side says.
 ///
@@ -1119,6 +1165,20 @@ mod tests {
         fn is_mismatch(&self) -> bool {
             matches!(self, AmountRejection::CurrencyMismatch(_))
         }
+    }
+
+    #[test]
+    fn layer_pairs_the_debit_and_credit_totals() {
+        let totals = sample();
+        for layer in [Settled, Pending, Encumbrance] {
+            let one = totals.layer(layer);
+            assert_eq!(parts(one.debit), parts(totals.dr(layer)));
+            assert_eq!(parts(one.credit), parts(totals.cr(layer)));
+            let cumulative = totals.cumulative_layer(layer);
+            assert_eq!(parts(cumulative.debit), parts(totals.cumulative_dr(layer)));
+            assert_eq!(parts(cumulative.credit), parts(totals.cumulative_cr(layer)));
+        }
+        assert_eq!(parts(totals.layer(Settled).credit), (false, 25, 0));
     }
 
     fn overflow<T, E: Case>(result: Result<T, E>) -> bool {

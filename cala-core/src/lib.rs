@@ -48,4 +48,4 @@ mod totals;
 pub use error::*;
 pub use legs::*;
 pub use primitives::*;
-pub use totals::{BalanceTotals, NetBalances};
+pub use totals::{BalanceTotals, LayerTotals, NetBalances};

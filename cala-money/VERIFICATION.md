@@ -173,8 +173,22 @@ only, with their contracts unchanged.
 | G17 | `InterestAccrual::total` | `round(numerator / (10^(exponent + 2) * days_in_year))`; cannot fail | proved |
 | G18 | `Decimal::to_u64`, `to_u32`, `SignedDecimal::to_i64` | the value rounded to a whole number; `Overflow` exactly when it is above the maximum of the type (for `to_i64`, when the rounded magnitude is above `i64::MAX`) | proved |
 
-`Decimal::ONE`, `TEN` and `ONE_HUNDRED` are constants without contracts, as
-`ZERO` is.
+`Decimal::ONE`, `TEN` and `ONE_HUNDRED`, and `SignedDecimal::ONE` and
+`ONE_HUNDRED`, are constants without contracts, as `ZERO` is.
+
+### Conversions written left to right
+
+Added after the lana-bank migration review
+(`handoff-cala-money-ergonomics-from-lana-review.md`). Each is one call over a
+proved function, so a conversion needs no private helper, turbofish or sign
+handling at the call site.
+
+| Id | Function | Contract | Status |
+|---|---|---|---|
+| E1 | `Decimal::in_currency`, `SignedDecimal::in_currency` | as `DecimalAmount::new` / `SignedDecimalAmount::new`: the value and the currency given | proved |
+| E2 | `DecimalAmount::to_minor`, `SignedDecimalAmount::to_minor` | for every currency, static or runtime: the same value (`scaled38 == value38`) in whole minor units, in the same currency. `Overflow` and `Inexact` exactly as A6's `to_exact` at the minor exponent (`amount_exponent_log::<C, 0>`); signed on the magnitude | proved |
+| E3 | `DecimalAmount::to_minor_rounded`, `SignedDecimalAmount::to_minor_rounded` | as A6's `round_to` at the minor exponent, for every currency; signed rounds the magnitude, and zero is never negative | proved |
+| E4 | `Amount::from_u64`, `from_u32`, `of_u64`, `of_u32` | `const fn`s; the units are the integer given (and the currency, for `of_*`) | proved |
 
 What an accrual proves and what it leaves to the caller: each `add` is exact
 and `total` rounds once, so the result is

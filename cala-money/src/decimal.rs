@@ -1261,6 +1261,20 @@ impl SignedDecimal {
         magnitude: Decimal::ZERO,
     };
 
+    /// One, at exponent 0. Opaque to proofs, as [`SignedDecimal::ZERO`].
+    #[cfg_attr(creusot, trusted)]
+    pub const ONE: Self = Self {
+        negative: false,
+        magnitude: Decimal::ONE,
+    };
+
+    /// One hundred, at exponent 0. Opaque to proofs, as [`SignedDecimal::ZERO`].
+    #[cfg_attr(creusot, trusted)]
+    pub const ONE_HUNDRED: Self = Self {
+        negative: false,
+        magnitude: Decimal::ONE_HUNDRED,
+    };
+
     /// A value from its sign and magnitude; a zero magnitude is never negative.
     #[cfg_attr(creusot, ensures(
         result.magnitude_log() == magnitude
