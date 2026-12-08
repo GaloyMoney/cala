@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_const_POWERS_OF_TEN_def": { "prover": "alt-ergo", "time": 0.013 }
+    }
+  }
+}

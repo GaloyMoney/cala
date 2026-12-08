@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "z3", "time": 0.004 },
+      "vc_checked_add_C": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "alt-ergo", "time": 0.536 } ]
+      },
+      "vc_currency_code_C": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Err": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "z3", "time": 0.004 },
+      "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.004 }
+    }
+  }
+}

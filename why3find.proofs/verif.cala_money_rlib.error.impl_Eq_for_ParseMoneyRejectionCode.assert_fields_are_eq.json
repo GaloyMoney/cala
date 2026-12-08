@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_assert_fields_are_eq_ParseMoneyRejectionCode": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      }
+    }
+  }
+}

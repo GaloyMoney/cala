@@ -55,6 +55,7 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
+cala-money = { workspace = true, features = ["sqlx", "serde", "json-schema"] }
 anyhow = { workspace = true }
 rand = { workspace = true }
 tokio-test = "0.4"
