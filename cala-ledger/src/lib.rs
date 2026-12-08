@@ -129,7 +129,8 @@
 //!         .await?;
 //!
 //!     let expected_balance = SignedDecimal::from(-1); // Define the expected balance
-//!     assert_eq!(account_balance.settled(), expected_balance);
+//!     // `balances()` gives the balances seen from the account's normal side.
+//!     assert_eq!(account_balance.balances().settled().value(), expected_balance);
 //!     Ok(())
 //! }
 //! ```
@@ -188,6 +189,7 @@ pub use primitives::*;
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
 pub mod fuzz {
+    pub use crate::balance::fuzz_account_balance as account_balance;
     pub use crate::balance::fuzz_recalculate as effective_balance;
     pub use crate::ec_rollup::fuzz_batch as ec_rollup_batch;
     pub use crate::velocity::fuzz_enforce as velocity_enforce;

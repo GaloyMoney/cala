@@ -16,7 +16,7 @@ use crate::{
 use crate::spec::*;
 #[cfg(creusot)]
 use creusot_std::{
-    invariant::Invariant,
+    invariant::{Invariant, inv},
     logic::{
         Int,
         ord::{OrdLogic, PartialOrdLogic},
@@ -93,7 +93,7 @@ impl Decimal {
     #[requires(self.exponent_log() <= 38 && other.exponent_log() <= 38)]
     #[ensures(self.aligned_units(other) * pow10_spec(38 - self.max_exponent(other)) == self.value38())]
     #[ensures(pow10_spec(38 - self.max_exponent(other)) >= 1)]
-    pub(crate) fn lemma_aligned_value(self, other: Decimal) {
+    pub fn lemma_aligned_value(self, other: Decimal) {
         lemma_rescale_value(
             self.aligned_units(other),
             self.max_exponent(other),
@@ -640,6 +640,16 @@ impl SignedDecimal {
             }
         }
     }
+
+    /// The type invariant, stated through the logic accessors. Outside this
+    /// module `negative_log` and `magnitude_log` are opaque, so a proof in
+    /// another crate cannot read the invariant from the fields; it calls this
+    /// lemma instead.
+    #[logic]
+    #[requires(inv(self))]
+    #[ensures(self.exponent_log() <= 38)]
+    #[ensures(!(self.negative_log() && self.magnitude_log().units_log() == 0))]
+    pub fn lemma_invariant(self) {}
 }
 
 impl SignedDecimal {

@@ -73,7 +73,7 @@ impl AccountVelocityLimit {
         Ok(Some(map.into()))
     }
 
-    #[tracing::instrument(level = "debug", name = "velocity_limit.enforce", skip(self, ctx, snapshot), fields(limit_id = %self.limit_id, account_id = %snapshot.account_id, currency = %snapshot.currency, velocity.limit, velocity.requested, velocity.layer, velocity.direction))]
+    #[tracing::instrument(level = "debug", name = "velocity_limit.enforce", skip(self, ctx, snapshot), fields(limit_id = %self.limit_id, account_id = %snapshot.account_id(), currency = %snapshot.currency(), velocity.limit, velocity.requested, velocity.layer, velocity.direction))]
     // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
     // cannot box it, so the rejection stays above clippy's size threshold.
     #[allow(clippy::result_large_err)]
@@ -84,7 +84,7 @@ impl AccountVelocityLimit {
         snapshot: &BalanceSnapshot,
     ) -> Result<(), EnforceVelocityRejection> {
         if let Some(currency) = &self.currency {
-            if currency != &snapshot.currency {
+            if currency != &snapshot.currency() {
                 return Ok(());
             }
         }
@@ -102,14 +102,13 @@ impl AccountVelocityLimit {
                     continue;
                 }
             }
-            let balance =
-                crate::balance::BalanceWithDirection::new(limit.enforcement_direction, snapshot);
-            let requested = balance.available(limit.layer);
-
-            if requested > limit.amount {
+            // The balances seen from the side the limit is enforced on.
+            let balances = snapshot.totals().normalized(limit.enforcement_direction);
+            if balances.exceeds(limit.layer, limit.amount) {
+                let requested = balances.available(limit.layer).value();
                 let err = LimitExceededError {
-                    account_id: snapshot.account_id,
-                    currency: snapshot.currency,
+                    account_id: snapshot.account_id(),
+                    currency: snapshot.currency(),
                     direction: limit.enforcement_direction,
                     limit_id: self.limit_id,
                     layer: limit.layer,
@@ -321,15 +320,18 @@ mod tests {
             },
         };
         let mut entry = entry();
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
         entry.units = SignedDecimal::from(100);
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         entry.direction = DebitOrCredit::Credit;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -356,7 +358,8 @@ mod tests {
         };
         let mut entry = entry();
         entry.units = SignedDecimal::from(100);
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -384,16 +387,19 @@ mod tests {
         let mut entry = entry();
         entry.units = SignedDecimal::from(100);
         entry.layer = Layer::Settled;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         entry.layer = Layer::Pending;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
 
         entry.layer = Layer::Encumbrance;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
     }
@@ -421,7 +427,8 @@ mod tests {
         let mut entry = entry();
         entry.units = SignedDecimal::from(100);
         ctx.add_variable("time", time);
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
         ctx.add_variable("time", time - chrono::Duration::minutes(1));
@@ -454,11 +461,13 @@ mod tests {
         };
         let mut entry = entry();
         entry.direction = DebitOrCredit::Credit;
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_ok());
         entry.units = SignedDecimal::from(100);
-        let new_snapshot = crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry);
+        let new_snapshot =
+            crate::balance::Snapshots::new_snapshot(time, entry.account_id, &entry).unwrap();
         let res = limit.enforce(&ctx, time, &new_snapshot);
         assert!(res.is_err());
     }

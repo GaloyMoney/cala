@@ -1,6 +1,6 @@
 use super::error::EnforceVelocityRejection;
 use cel_interpreter::CelConversionRejection;
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod repo;
 
 use chrono::{DateTime, Utc};
@@ -199,8 +199,10 @@ impl VelocityBalances {
         time: DateTime<Utc>,
         mut current_balances: HashMap<VelocityBalanceKey, Option<BalanceSnapshot>>,
         entries_to_add: &'a HashMap<VelocityBalanceKey, Vec<(&AccountVelocityLimit, &EntryValues)>>,
-    ) -> Result<HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>, EnforceVelocityRejection>
-    {
+    ) -> Result<
+        HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>,
+        Fail<EnforceVelocityRejection, lanes!(Fatal)>,
+    > {
         let mut res = HashMap::new();
 
         for (key, entries) in entries_to_add.iter() {
@@ -213,12 +215,13 @@ impl VelocityBalances {
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry).lift()?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
-                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry),
+                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)
+                        .lift()?,
                 };
 
                 let ctx = contexts
@@ -249,7 +252,10 @@ mod tests {
         use es_entity::clock::Clock;
         use std::collections::HashMap;
 
-        use cala_types::{balance::BalanceAmount, velocity::Window};
+        use cala_types::{
+            balance::{BalanceTotals, LayerStamps, Stamp},
+            velocity::Window,
+        };
 
         use crate::{
             primitives::{
@@ -301,35 +307,46 @@ mod tests {
             currency: Currency,
             version: u32,
         ) -> BalanceSnapshot {
+            create_test_balance_snapshot_with_settled(
+                account_id,
+                journal_id,
+                currency,
+                version,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+        }
+
+        fn create_test_balance_snapshot_with_settled(
+            account_id: AccountId,
+            journal_id: JournalId,
+            currency: Currency,
+            version: u32,
+            settled_dr: SignedDecimal,
+            settled_cr: SignedDecimal,
+        ) -> BalanceSnapshot {
             let time = Utc::now();
             let entry_id = EntryId::new();
-            BalanceSnapshot {
+            let stamp = Stamp::new(entry_id, time);
+            let totals = BalanceTotals::try_new(
+                currency,
+                settled_dr,
+                settled_cr,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+            .unwrap();
+            BalanceSnapshot::new(
                 journal_id,
                 account_id,
-                entry_id,
-                currency,
-                settled: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: SignedDecimal::ZERO,
-                    cr_balance: SignedDecimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
                 version,
-                modified_at: time,
-                created_at: time,
-            }
+                time,
+                stamp,
+                totals,
+                LayerStamps::all(stamp),
+            )
         }
 
         fn create_test_key() -> VelocityBalanceKey {
@@ -426,7 +443,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, version + 1);
+            assert_eq!(snapshot.version(), version + 1);
         }
 
         #[test]
@@ -465,7 +482,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, 1);
+            assert_eq!(snapshot.version(), 1);
         }
 
         #[test]
@@ -480,10 +497,14 @@ mod tests {
             let initial_debit = SignedDecimal::from(100);
             let initial_credit = SignedDecimal::from(25);
             let version = 3;
-            let mut current_balance =
-                create_test_balance_snapshot(key.account_id, key.journal_id, key.currency, version);
-            current_balance.settled.dr_balance = initial_debit;
-            current_balance.settled.cr_balance = initial_credit;
+            let current_balance = create_test_balance_snapshot_with_settled(
+                key.account_id,
+                key.journal_id,
+                key.currency,
+                version,
+                initial_debit,
+                initial_credit,
+            );
 
             let mut current_balances = HashMap::new();
             current_balances.insert(key.clone(), Some(current_balance));
@@ -517,15 +538,15 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 2);
 
-            assert_eq!(snapshots[0].version, version + 1);
+            assert_eq!(snapshots[0].version(), version + 1);
             assert_eq!(
-                snapshots[0].settled.dr_balance,
+                snapshots[0].totals().dr(Layer::Settled).value(),
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
-            assert_eq!(snapshots[1].version, version + 2);
+            assert_eq!(snapshots[1].version(), version + 2);
             assert_eq!(
-                snapshots[1].settled.cr_balance,
+                snapshots[1].totals().cr(Layer::Settled).value(),
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
@@ -568,7 +589,7 @@ mod tests {
             .unwrap();
 
             let snapshot = &result.get(&key).unwrap()[0];
-            assert_eq!(snapshot.account_id, key.account_id);
+            assert_eq!(snapshot.account_id(), key.account_id);
         }
 
         #[test]
@@ -651,7 +672,7 @@ mod tests {
             );
             assert!(matches!(
                 result,
-                Err(EnforceVelocityRejection::LimitExceeded(_))
+                Err(Fail::Rejected(EnforceVelocityRejection::LimitExceeded(_)))
             ));
         }
     }

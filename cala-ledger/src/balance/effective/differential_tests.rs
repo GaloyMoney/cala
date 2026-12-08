@@ -47,18 +47,7 @@ fn units(units: u128, exponent: u8) -> SignedDecimal {
 }
 
 fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
-    BalanceSnapshot {
-        journal_id: row.journal_id,
-        account_id: row.account_id,
-        currency: row.currency,
-        version: row.version,
-        created_at: row.created_at,
-        modified_at: row.modified_at,
-        entry_id: row.entry_id,
-        settled: row.settled.clone(),
-        pending: row.pending.clone(),
-        encumbrance: row.encumbrance.clone(),
-    }
+    row.snapshot.clone()
 }
 
 /// Entry units are `1..=100` units at an exponent drawn from `exponents`.
@@ -186,7 +175,8 @@ fn apply_batch_with_oracle(
         for (tx_index, effective, created_at, entry) in entries {
             data.push(effective, tx_index, created_at, entry);
         }
-        data.re_calculate_snapshots(rewritten_at);
+        data.re_calculate_snapshots(rewritten_at)
+            .expect("test totals fit");
         let mut rebuilt = kept;
         rebuilt.extend(data.into_snapshots(journal_id));
         *rows = rebuilt;
@@ -203,7 +193,7 @@ async fn apply_batch_with_sql(
     for (tx_index, tx) in batch.iter().enumerate() {
         for (targets, entry) in &tx.entries {
             for &account_id in targets {
-                deltas.push(account_id, tx.effective, tx_index, entry);
+                deltas.push(account_id, tx.effective, tx_index, entry)?;
             }
         }
     }
@@ -244,13 +234,19 @@ fn last_row_per_date(
         let mut by_date: HashMap<NaiveDate, &EffectiveBalanceSnapshot> = HashMap::new();
         for row in rows {
             let slot = by_date.entry(row.effective).or_insert(row);
-            if row.version > slot.version {
+            if row.snapshot.version() > slot.snapshot.version() {
                 *slot = row;
             }
         }
         out.extend(by_date.into_values().cloned());
     }
-    out.sort_by_key(|r| (r.account_id, r.currency.code().to_string(), r.effective));
+    out.sort_by_key(|r| {
+        (
+            r.snapshot.account_id(),
+            r.snapshot.currency().code().to_string(),
+            r.effective,
+        )
+    });
     out
 }
 
@@ -261,7 +257,13 @@ fn diff_rows(
 ) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let mut actual_sorted = actual.to_vec();
-    actual_sorted.sort_by_key(|r| (r.account_id, r.currency.code().to_string(), r.effective));
+    actual_sorted.sort_by_key(|r| {
+        (
+            r.snapshot.account_id(),
+            r.snapshot.currency().code().to_string(),
+            r.effective,
+        )
+    });
     if expected.len() != actual_sorted.len() {
         out.push((
             "row-set",
@@ -274,21 +276,29 @@ fn diff_rows(
         return out;
     }
     for (e, a) in expected.iter().zip(&actual_sorted) {
-        let at = format!("{} {} {}", e.account_id, e.currency, e.effective);
-        if (e.account_id, e.currency, e.effective) != (a.account_id, a.currency, a.effective) {
+        let at = format!(
+            "{} {} {}",
+            e.snapshot.account_id(),
+            e.snapshot.currency(),
+            e.effective
+        );
+        if (e.snapshot.account_id(), e.snapshot.currency(), e.effective)
+            != (a.snapshot.account_id(), a.snapshot.currency(), a.effective)
+        {
             out.push(("row-set", format!("{at}: key mismatch with {a:?}")));
             continue;
         }
         // Value and exponent: Postgres keeps the finest scale of a sum, and
         // so must the Rust fold.
         let amounts = |s: &EffectiveBalanceSnapshot| {
+            let totals = s.snapshot.totals();
             [
-                s.settled.dr_balance,
-                s.settled.cr_balance,
-                s.pending.dr_balance,
-                s.pending.cr_balance,
-                s.encumbrance.dr_balance,
-                s.encumbrance.cr_balance,
+                totals.dr(Layer::Settled).value(),
+                totals.cr(Layer::Settled).value(),
+                totals.dr(Layer::Pending).value(),
+                totals.cr(Layer::Pending).value(),
+                totals.dr(Layer::Encumbrance).value(),
+                totals.cr(Layer::Encumbrance).value(),
             ]
             .map(|amount| (amount, amount.exponent()))
         };
@@ -298,8 +308,11 @@ fn diff_rows(
                 format!("{at}: {:?} != {:?}", amounts(e), amounts(a)),
             ));
         }
-        if e.version != a.version {
-            out.push(("version", format!("{at}: {} != {}", e.version, a.version)));
+        if e.snapshot.version() != a.snapshot.version() {
+            out.push((
+                "version",
+                format!("{at}: {} != {}", e.snapshot.version(), a.snapshot.version()),
+            ));
         }
         if e.all_time_version != a.all_time_version {
             out.push((
@@ -307,16 +320,32 @@ fn diff_rows(
                 format!("{at}: {} != {}", e.all_time_version, a.all_time_version),
             ));
         }
-        if e.entry_id != a.entry_id {
+        if e.snapshot.entry_id() != a.snapshot.entry_id() {
             out.push((
                 "entry_id",
-                format!("{at}: {} != {}", e.entry_id, a.entry_id),
+                format!(
+                    "{at}: {} != {}",
+                    e.snapshot.entry_id(),
+                    a.snapshot.entry_id()
+                ),
             ));
         }
         for (layer, el, al) in [
-            ("settled", &e.settled, &a.settled),
-            ("pending", &e.pending, &a.pending),
-            ("encumbrance", &e.encumbrance, &a.encumbrance),
+            (
+                "settled",
+                e.snapshot.stamp(Layer::Settled),
+                a.snapshot.stamp(Layer::Settled),
+            ),
+            (
+                "pending",
+                e.snapshot.stamp(Layer::Pending),
+                a.snapshot.stamp(Layer::Pending),
+            ),
+            (
+                "encumbrance",
+                e.snapshot.stamp(Layer::Encumbrance),
+                a.snapshot.stamp(Layer::Encumbrance),
+            ),
         ] {
             if el.entry_id != al.entry_id {
                 out.push((
@@ -444,7 +473,12 @@ async fn backdated_finer_entry_rewrites_later_rows() -> anyhow::Result<()> {
     let rows = stored_rows(&repo, journal_id).await?;
     assert_eq!(rows.len(), 3);
     for row in rows {
-        assert_eq!(row.settled.cr_balance.exponent(), 11, "{}", row.effective);
+        assert_eq!(
+            row.snapshot.totals().cr(Layer::Settled).value().exponent(),
+            11,
+            "{}",
+            row.effective
+        );
     }
     Ok(())
 }

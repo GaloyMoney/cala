@@ -16,7 +16,7 @@
 mod repo;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, ResultExt};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -149,13 +149,16 @@ impl CalculationEffectiveBalances {
         until: Option<NaiveDate>,
     ) -> Result<HashMap<CalculationBalanceId, BalanceRange>, CalaFault> {
         let ranges = self.repo.find_range_all(op, ids, from, until).await?;
-        Ok(ranges
-            .into_iter()
-            .filter_map(|(id, (start, start_version, end, end_version))| {
-                BalanceRange::from_bounds(start, start_version, end, end_version)
-                    .map(|range| (id, range))
-            })
-            .collect())
+        let mut ret = HashMap::new();
+        for (id, (start, start_version, end, end_version)) in ranges {
+            if let Some(range) =
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)
+                    .classify::<crate::error::CouldNotDiffStoredBalances>()?
+            {
+                ret.insert(id, range);
+            }
+        }
+        Ok(ret)
     }
 
     /// Every `(currency, dimension tuple)` series of one account or set
@@ -263,12 +266,15 @@ impl CalculationEffectiveBalances {
         ids: &[CalculationBalanceId],
         periods: &EffectivePeriods,
     ) -> Result<HashMap<CalculationBalanceId, EffectiveBalanceSeries>, CalaFault> {
-        Ok(self
+        let mut ret = HashMap::new();
+        for (id, cumulative) in self
             .find_cumulative_at_unchecked(op, ids, periods.dates())
             .await?
-            .into_iter()
-            .map(|(id, cumulative)| (id, project_series(periods, &cumulative)))
-            .collect())
+        {
+            let series = project_series(periods, &cumulative)?;
+            ret.insert(id, series);
+        }
+        Ok(ret)
     }
 
     /// The cumulative balances of one calculation series at every date in

@@ -34,6 +34,7 @@ required-features = ["json-schema"]
 
 [dependencies]
 cala-money = { workspace = true, features = ["serde", "sqlx"] }
+cala-ledger-kernel = { workspace = true }
 cala-types = { workspace = true }
 cel-interpreter = { workspace = true }
 es-entity = { workspace = true }
