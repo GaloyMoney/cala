@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_amount_exponent_C": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_is_negative": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_of_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_rescale": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_to_minor_rounded_C": { "prover": "cvc5", "time": 0.74 },
+      "vc_units": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

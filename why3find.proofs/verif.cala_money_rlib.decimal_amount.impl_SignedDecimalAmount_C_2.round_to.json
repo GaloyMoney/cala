@@ -4,8 +4,8 @@
     "Coma": {
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.004 },
       "vc_exponent_C": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_is_negative": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_new_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_is_negative": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_new_C": { "prover": "alt-ergo", "time": 0.006 },
       "vc_rescale": { "prover": "alt-ergo", "time": 0.005 },
       "vc_round_to_C": {
         "tactic": "compute_specified",
@@ -13,19 +13,19 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.004 },
               { "prover": "alt-ergo", "time": 0.005 },
-              { "prover": "alt-ergo", "time": 0.005 },
-              { "prover": "cvc5", "time": 0.372 },
-              { "prover": "alt-ergo", "time": 0.005 },
-              { "prover": "alt-ergo", "time": 0.005 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "cvc5", "time": 0.594 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.006 },
               { "prover": "z3", "time": 0.07 },
-              { "prover": "alt-ergo", "time": 0.005 }
+              { "prover": "alt-ergo", "time": 0.008 }
             ]
           }
         ]
       },
-      "vc_units": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_units": { "prover": "alt-ergo", "time": 0.004 }
     }
   }
 }
