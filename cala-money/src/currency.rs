@@ -4,7 +4,10 @@
 use core::fmt;
 use core::str::FromStr;
 
-use crate::{CurrencyMismatch, ParseMoneyRejection};
+use crate::{CurrencyMismatch, ParseMoneyRejection, raw::pow10};
+
+#[cfg(creusot)]
+use crate::spec::pow10_spec;
 
 pub use crate::currency_table::CurrencyCode;
 
@@ -16,9 +19,9 @@ use creusot_std::{
 };
 
 /// Generates [`CurrencyCode`] from the rows in `currency_table.rs`: one
-/// variant per row, with its code and minor exponent.
+/// variant per row, with its code, minor exponent and [`CurrencyKind`].
 macro_rules! currency_codes {
-    ($($variant:ident, $code:literal, $exponent:literal;)+) => {
+    ($($variant:ident, $code:literal, $exponent:literal, $kind:ident;)+) => {
         /// A currency code: one of the ISO 4217 and crypto codes in
         /// `currency_table.rs`, which is what cala accepted before
         /// `cala-money`.
@@ -101,6 +104,14 @@ macro_rules! currency_codes {
                 }
             }
 
+            /// Which list the code comes from: ISO 4217 or crypto.
+            #[cfg_attr(creusot, creusot_std::macros::trusted)]
+            pub const fn kind(self) -> $crate::CurrencyKind {
+                match self {
+                    $(CurrencyCode::$variant => $crate::CurrencyKind::$kind,)+
+                }
+            }
+
             /// The code whose text is exactly `code`.
             #[cfg_attr(creusot, creusot_std::macros::trusted)]
             pub(crate) fn lookup(code: &str) -> Option<CurrencyCode> {
@@ -125,6 +136,41 @@ impl CurrencyCode {
     pub const fn code(self) -> &'static str {
         self.as_str()
     }
+
+    /// Whether the code is in ISO 4217. That list holds national currencies
+    /// and also precious metals (`XAU`), fund and special drawing units
+    /// (`XDR`) and test codes (`XTS`, `XXX`), so it is not the same as
+    /// "fiat"; a caller that means fiat narrows it further.
+    #[cfg_attr(creusot, trusted)]
+    pub const fn is_iso4217(self) -> bool {
+        matches!(self.kind(), CurrencyKind::Iso4217)
+    }
+
+    /// Whether the code is a crypto currency.
+    #[cfg_attr(creusot, trusted)]
+    pub const fn is_crypto(self) -> bool {
+        matches!(self.kind(), CurrencyKind::Crypto)
+    }
+
+    /// How many minor units make one major unit: `10^minor_exponent`, e.g.
+    /// 100 for USD and 100 000 000 for BTC. Never overflows: every exponent
+    /// in the table is at most 26.
+    #[cfg_attr(creusot, ensures(result@ == pow10_spec(self.table_exponent_log())))]
+    pub fn minor_units_per_major(self) -> u128 {
+        // `minor_exponent` is at most 26 and `pow10` covers up to 38, so the
+        // fallback is never taken: the contract is proved for it too.
+        pow10(self.minor_exponent()).unwrap_or(1)
+    }
+}
+
+/// Which list a [`CurrencyCode`] comes from.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
+pub enum CurrencyKind {
+    /// ISO 4217: national currencies, metals, fund and test codes.
+    Iso4217,
+    /// A crypto currency.
+    Crypto,
 }
 
 impl FromStr for CurrencyCode {
@@ -441,6 +487,31 @@ mod tests {
             let [a, b] = pair else { unreachable!() };
             assert!(a.as_str().as_bytes() < b.as_str().as_bytes(), "{a} {b}");
             assert!(a < b, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn kinds_follow_the_source_lists() {
+        let iso = CurrencyCode::ALL.iter().filter(|c| c.is_iso4217()).count();
+        let crypto = CurrencyCode::ALL.iter().filter(|c| c.is_crypto()).count();
+        assert_eq!((iso, crypto), (189, 14));
+        for &code in CurrencyCode::ALL {
+            assert_ne!(code.is_iso4217(), code.is_crypto(), "{code}");
+        }
+        assert!(CurrencyCode::USD.is_iso4217());
+        assert!(CurrencyCode::Xau.is_iso4217());
+        assert!(CurrencyCode::BTC.is_crypto());
+        assert_eq!(CurrencyCode::Usdt.kind(), CurrencyKind::Crypto);
+    }
+
+    #[test]
+    fn minor_units_per_major_is_ten_to_the_exponent() {
+        assert_eq!(CurrencyCode::USD.minor_units_per_major(), 100);
+        assert_eq!(CurrencyCode::BTC.minor_units_per_major(), 100_000_000);
+        assert_eq!(CurrencyCode::Jpy.minor_units_per_major(), 1);
+        for &code in CurrencyCode::ALL {
+            let expected = 10u128.pow(u32::from(code.minor_exponent()));
+            assert_eq!(code.minor_units_per_major(), expected, "{code}");
         }
     }
 

@@ -488,8 +488,9 @@ pub(crate) fn units_to_i64(units: u128) -> Result<i64, Overflow> {
     Ok(units as i64)
 }
 
-/// `i64::MAX`, as a `u128`.
-const MAX_I64_UNITS: u128 = 9_223_372_036_854_775_807;
+/// The largest unit count that `to_i64` and the `BIGINT` encodings (feature
+/// `sqlx`) accept: `i64::MAX`, as a `u128`.
+pub const MAX_I64_UNITS: u128 = 9_223_372_036_854_775_807;
 
 /// The order of two unit counts.
 #[cfg_attr(creusot, ensures(result == a@.cmp_log(b@)))]

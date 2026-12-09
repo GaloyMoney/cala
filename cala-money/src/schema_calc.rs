@@ -149,6 +149,28 @@ mod tests {
     use super::*;
     use crate::currencies::{Btc, Usd};
 
+    #[cfg(all(feature = "serde", feature = "strum"))]
+    #[test]
+    fn rounding_text_forms_agree() {
+        use strum::{IntoEnumIterator, VariantNames};
+        let schema = schemars::schema_for!(Rounding);
+        let names: Vec<&str> = schema
+            .get("enum")
+            .and_then(|e| e.as_array())
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        assert_eq!(names, Rounding::VARIANTS);
+        for (rounding, name) in Rounding::iter().zip(names) {
+            assert_eq!(rounding.to_string(), name);
+            assert_eq!(name.parse::<Rounding>().unwrap(), rounding);
+            let json = serde_json::to_value(rounding).unwrap();
+            assert_eq!(json, serde_json::json!(name));
+            assert_eq!(serde_json::from_value::<Rounding>(json).unwrap(), rounding);
+        }
+    }
+
     #[test]
     fn schemas_match_the_serde_forms() {
         let spec = schemars::schema_for!(RoundingSpec);

@@ -87,8 +87,21 @@ const POWERS_OF_TEN: [u128; 39] = [
 ];
 
 /// How a division result is rounded, for a non-negative value.
+///
+/// Text form (feature `strum`, and the serde and schema forms): `toward_zero`,
+/// `away_from_zero`, `half_away_from_zero`.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
+#[cfg_attr(
+    all(feature = "strum", not(creusot)),
+    derive(
+        strum::Display,
+        strum::EnumString,
+        strum::VariantNames,
+        strum::EnumIter
+    ),
+    strum(serialize_all = "snake_case")
+)]
 pub enum Rounding {
     /// Round down (`floor`).
     TowardZero,
