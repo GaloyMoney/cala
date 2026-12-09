@@ -14,7 +14,7 @@ pub use crate::currency_table::CurrencyCode;
 #[cfg(creusot)]
 use creusot_std::{
     logic::Int,
-    macros::{ensures, logic, trusted},
+    macros::{ensures, logic, pearlite, trusted},
     model::DeepModel,
 };
 
@@ -146,11 +146,28 @@ impl CurrencyCode {
         matches!(self.kind(), CurrencyKind::Iso4217)
     }
 
+    /// The supply cap in minor units, in logic, by the code's deep model so
+    /// that it carries over through [`Currency::currency_code`].
+    #[cfg(creusot)]
+    #[logic(open)]
+    pub fn max_supply_log(self) -> Option<Int> {
+        pearlite! {
+            if self.deep_model() == CurrencyCode::Btc.deep_model() {
+                Some(2_100_000_000_000_000)
+            } else {
+                None
+            }
+        }
+    }
+
     /// The largest amount of the currency that can exist, in its minor units,
     /// where a cap is known: 21 000 000 BTC (2 100 000 000 000 000 satoshis).
     /// `None` means no cap is known, not that the supply is unbounded. An
     /// amount equal to the cap is within it.
-    #[cfg_attr(creusot, trusted)]
+    #[cfg_attr(creusot, ensures(match result {
+        Some(max) => self.max_supply_log() == Some(max@),
+        None => self.max_supply_log() == None,
+    }))]
     pub const fn max_supply(self) -> Option<u128> {
         match self {
             CurrencyCode::Btc => Some(2_100_000_000_000_000),
@@ -160,7 +177,10 @@ impl CurrencyCode {
 
     /// Whether `units` minor units are more than [`CurrencyCode::max_supply`].
     /// `false` when no cap is known.
-    #[cfg_attr(creusot, trusted)]
+    #[cfg_attr(creusot, ensures(result == match self.max_supply_log() {
+        Some(max) => units@ > max,
+        None => false,
+    }))]
     pub const fn exceeds_max_supply(self, units: u128) -> bool {
         match self.max_supply() {
             Some(max) => units > max,

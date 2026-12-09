@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_max_supply": { "prover": "z3", "time": 0.104 } }
+  }
+}

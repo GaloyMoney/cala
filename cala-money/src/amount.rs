@@ -476,7 +476,12 @@ impl<C: Currency, const SUB: u8> Amount<C, SUB> {
 impl<C: Currency> Amount<C> {
     /// Whether the amount is more than the most of its currency that can
     /// exist ([`CurrencyCode::max_supply`]). `false` when no cap is known.
-    #[cfg_attr(creusot, trusted)]
+    #[cfg_attr(creusot, ensures(
+        result == match self.currency_log().code_log().max_supply_log() {
+            Some(max) => self.units_log() > max,
+            None => false,
+        }
+    ))]
     pub fn exceeds_max_supply(self) -> bool {
         self.currency.currency_code().exceeds_max_supply(self.units)
     }

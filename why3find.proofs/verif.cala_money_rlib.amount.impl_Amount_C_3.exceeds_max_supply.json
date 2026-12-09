@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_currency_code_C": { "prover": "z3", "time": 0.005 },
+      "vc_exceeds_max_supply": { "prover": "z3", "time": 0.008 },
+      "vc_exceeds_max_supply_C": { "prover": "alt-ergo", "time": 0.311 }
+    }
+  }
+}
