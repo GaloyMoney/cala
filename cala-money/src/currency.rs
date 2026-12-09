@@ -146,6 +146,28 @@ impl CurrencyCode {
         matches!(self.kind(), CurrencyKind::Iso4217)
     }
 
+    /// The largest amount of the currency that can exist, in its minor units,
+    /// where a cap is known: 21 000 000 BTC (2 100 000 000 000 000 satoshis).
+    /// `None` means no cap is known, not that the supply is unbounded. An
+    /// amount equal to the cap is within it.
+    #[cfg_attr(creusot, trusted)]
+    pub const fn max_supply(self) -> Option<u128> {
+        match self {
+            CurrencyCode::Btc => Some(2_100_000_000_000_000),
+            _ => None,
+        }
+    }
+
+    /// Whether `units` minor units are more than [`CurrencyCode::max_supply`].
+    /// `false` when no cap is known.
+    #[cfg_attr(creusot, trusted)]
+    pub const fn exceeds_max_supply(self, units: u128) -> bool {
+        match self.max_supply() {
+            Some(max) => units > max,
+            None => false,
+        }
+    }
+
     /// Whether the code is a crypto currency.
     #[cfg_attr(creusot, trusted)]
     pub const fn is_crypto(self) -> bool {
@@ -502,6 +524,33 @@ mod tests {
         assert!(CurrencyCode::Xau.is_iso4217());
         assert!(CurrencyCode::BTC.is_crypto());
         assert_eq!(CurrencyCode::Usdt.kind(), CurrencyKind::Crypto);
+    }
+
+    #[test]
+    fn btc_supply_cap_is_inclusive() {
+        const CAP: u128 = 21_000_000 * 100_000_000;
+        assert_eq!(CurrencyCode::BTC.max_supply(), Some(CAP));
+        assert_eq!(CurrencyCode::USD.max_supply(), None);
+        assert!(!CurrencyCode::BTC.exceeds_max_supply(CAP));
+        assert!(CurrencyCode::BTC.exceeds_max_supply(CAP + 1));
+        assert!(!CurrencyCode::USD.exceeds_max_supply(u128::MAX));
+        assert!(!crate::Amount::<currencies::Btc>::from_units(CAP).exceeds_max_supply());
+        assert!(crate::Amount::<CurrencyCode>::of(CurrencyCode::BTC, CAP + 1).exceeds_max_supply());
+        assert!(!crate::Amount::<currencies::Usd>::from_units(u128::MAX).exceeds_max_supply());
+    }
+
+    #[test]
+    fn aliases_are_the_amount_types() {
+        use crate::aliases::*;
+        let cents: UsdCents = crate::Amount::<currencies::Usd>::from_units(5);
+        let any: AnyMinorUnits = crate::Amount::<CurrencyCode>::of(CurrencyCode::Eur, 5);
+        assert_eq!(cents.units(), any.units());
+        let _: (EurCents, GbpPence, Satoshis, SignedAnyMinorUnits) = (
+            EurCents::zero(),
+            GbpPence::zero(),
+            Satoshis::zero(),
+            SignedAnyMinorUnits::zero_of(CurrencyCode::BTC),
+        );
     }
 
     #[test]

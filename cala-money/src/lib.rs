@@ -34,6 +34,7 @@ mod raw;
 #[cfg(creusot)]
 pub mod spec;
 
+pub mod aliases;
 mod allocate;
 mod amount;
 mod any_rate;

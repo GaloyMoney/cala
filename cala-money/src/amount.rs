@@ -473,6 +473,15 @@ impl<C: Currency, const SUB: u8> Amount<C, SUB> {
     }
 }
 
+impl<C: Currency> Amount<C> {
+    /// Whether the amount is more than the most of its currency that can
+    /// exist ([`CurrencyCode::max_supply`]). `false` when no cap is known.
+    #[cfg_attr(creusot, trusted)]
+    pub fn exceeds_max_supply(self) -> bool {
+        self.currency.currency_code().exceeds_max_supply(self.units)
+    }
+}
+
 /// `units` as an `i64`. `Overflow` exactly when it is above `i64::MAX`.
 #[cfg_attr(creusot, ensures(match result {
     Ok(n) => n@ == units@,
@@ -488,9 +497,8 @@ pub(crate) fn units_to_i64(units: u128) -> Result<i64, Overflow> {
     Ok(units as i64)
 }
 
-/// The largest unit count that `to_i64` and the `BIGINT` encodings (feature
-/// `sqlx`) accept: `i64::MAX`, as a `u128`.
-pub const MAX_I64_UNITS: u128 = 9_223_372_036_854_775_807;
+/// `i64::MAX`, as a `u128`.
+const MAX_I64_UNITS: u128 = 9_223_372_036_854_775_807;
 
 /// The order of two unit counts.
 #[cfg_attr(creusot, ensures(result == a@.cmp_log(b@)))]
