@@ -146,6 +146,51 @@ pub(crate) fn checked_sub(a: u128, b: u128) -> Option<u128> {
     a.checked_sub(b)
 }
 
+/// The greatest common divisor of `a` and `b`, by Euclid. Zero only when
+/// both are zero.
+///
+/// The contract says only that the result is not zero when `b` is not. That
+/// it divides both, and is the greatest such number, is tested and not
+/// proved; [`div_exact`] lets a caller check the division instead of
+/// relying on it.
+#[cfg_attr(creusot, ensures(b@ != 0 ==> result@ != 0))]
+// `y != 0` inside the loop, so the remainder is defined; Creusot proves it.
+#[allow(clippy::arithmetic_side_effects)]
+pub(crate) fn gcd(a: u128, b: u128) -> u128 {
+    let mut x = a;
+    let mut y = b;
+    #[cfg_attr(creusot, invariant(b@ != 0 ==> x@ != 0 || y@ != 0))]
+    #[cfg_attr(creusot, variant(y@))]
+    while y != 0 {
+        let rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+
+/// `a / d` when `d` divides `a`: `Some(q)` gives `q * d == a` and `d != 0`.
+#[cfg_attr(creusot, ensures(match result {
+    Some(q) => d@ != 0 && q@ * d@ == a@,
+    None => true,
+}))]
+pub(crate) fn div_exact(a: u128, d: u128) -> Option<u128> {
+    let q = match a.checked_div(d) {
+        Some(q) => q,
+        None => return None,
+    };
+    match q.checked_mul(d) {
+        Some(back) => {
+            if back == a {
+                Some(q)
+            } else {
+                None
+            }
+        }
+        None => None,
+    }
+}
+
 /// `units * 10^k`. `None` when `k > 38` or the product overflows.
 #[cfg_attr(creusot, ensures(match result {
     Some(x) => k@ <= 38 && x@ == units@ * pow10_spec(k@),

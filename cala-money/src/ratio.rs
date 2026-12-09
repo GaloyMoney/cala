@@ -9,7 +9,7 @@ use core::cmp::Ordering;
 
 use crate::{
     AboveWhole, Amount, Currency, Decimal, DivisionByZero, Overflow, PercentShareRejection,
-    PrecisionTooFine, ShareRejection, SignedAmount, StaticCurrency, raw,
+    PrecisionTooFine, Rounding, ShareRejection, SignedAmount, StaticCurrency, raw,
 };
 
 #[cfg(creusot)]
@@ -246,6 +246,104 @@ impl Ratio {
     #[cfg_attr(creusot, ensures(result.num_log() == n@ && result.den_log() == 1))]
     pub fn from_integer(n: u128) -> Self {
         Self { num: n, den: 1 }
+    }
+
+    /// The same fraction with the numerator and the denominator divided by
+    /// their greatest common divisor: `6/4` becomes `3/2`. Use it between the
+    /// steps of a chain of [`Ratio::checked_mul`] or [`Ratio::checked_add`],
+    /// which do not reduce, to keep the two integers small.
+    ///
+    /// Proved: the value is unchanged, and neither integer grows. That the
+    /// result is in lowest terms is tested, not proved.
+    #[cfg_attr(creusot, ensures(
+        result.num_log() * self.den_log() == self.num_log() * result.den_log()
+            && result.num_log() <= self.num_log()
+            && result.den_log() <= self.den_log()
+    ))]
+    pub fn reduced(self) -> Self {
+        let divisor = raw::gcd(self.num, self.den);
+        match (
+            raw::div_exact(self.num, divisor),
+            raw::div_exact(self.den, divisor),
+        ) {
+            (Some(num), Some(den)) => {
+                proof_assert!(num@ * divisor@ == self.num_log());
+                proof_assert!(den@ * divisor@ == self.den_log());
+                proof_assert!(divisor@ >= 1 && den@ != 0);
+                proof_assert!({
+                    lemma_mul_grows(num@, divisor@);
+                    lemma_mul_grows(den@, divisor@);
+                    num@ <= self.num_log() && den@ <= self.den_log()
+                });
+                proof_assert!({
+                    lemma_mul_assoc(num@, den@, divisor@);
+                    lemma_mul_swap(num@, den@, divisor@);
+                    num@ * (den@ * divisor@) == (num@ * divisor@) * den@
+                });
+                Self { num, den }
+            }
+            // Not taken: the greatest common divisor divides both.
+            _ => self,
+        }
+    }
+
+    /// The value as a decimal with the most decimal places that fit:
+    /// `num / den` rounded once, with `rounding`, at the largest exponent in
+    /// `0..=38` whose rounded units fit in 128 bits. Cannot fail: at exponent
+    /// 0 the result is at most the numerator.
+    ///
+    /// The result is not normalised: `1/4` is `0.25` followed by zeros up to
+    /// that exponent. [`Decimal::normalize`] removes them without changing the
+    /// value.
+    #[cfg_attr(creusot, ensures(
+        result.units_log() == round_div(
+            self.num_log() * pow10_spec(result.exponent_log()), self.den_log(), rounding)
+    ))]
+    #[cfg_attr(creusot, ensures(
+        forall<e: Int> result.exponent_log() < e && e <= 38 ==> round_div(
+            self.num_log() * pow10_spec(e), self.den_log(), rounding) > u128::MAX@
+    ))]
+    pub fn to_decimal(self, rounding: Rounding) -> Decimal {
+        let mut exponent = raw::MAX_DIGITS;
+        #[cfg_attr(creusot, invariant(exponent@ <= 38))]
+        #[cfg_attr(creusot, invariant(
+            forall<e: Int> exponent@ < e && e <= 38 ==> round_div(
+                self.num_log() * pow10_spec(e), self.den_log(), rounding) > u128::MAX@
+        ))]
+        #[cfg_attr(creusot, variant(exponent@))]
+        while exponent > 0 {
+            if let Some(units) = raw::div_up(self.num, exponent, self.den, rounding) {
+                return Decimal::from_raw(units, exponent);
+            }
+            exponent = match exponent.checked_sub(1) {
+                Some(next) => next,
+                // Proved unreachable: the loop runs only while `exponent > 0`.
+                None => {
+                    proof_assert!(false);
+                    return Decimal::from_raw(0, 0);
+                }
+            };
+        }
+        proof_assert!(exponent@ == 0);
+        match raw::div_up(self.num, 0, self.den, rounding) {
+            Some(units) => Decimal::from_raw(units, 0),
+            // Proved unreachable: `num / den` rounded is at most `num`.
+            None => {
+                proof_assert!(pow10_spec(0) == 1);
+                proof_assert!(self.num_log() * pow10_spec(0) == self.num_log());
+                proof_assert!({
+                    lemma_mul_grows(self.num_log(), self.den_log());
+                    self.num_log() <= self.num_log() * self.den_log()
+                });
+                proof_assert!(self.num_log() <= self.den_log() * self.num_log());
+                proof_assert!({
+                    lemma_round_div_upper(self.num_log(), self.den_log(), self.num_log(), rounding);
+                    round_div(self.num_log(), self.den_log(), rounding) <= self.num_log()
+                });
+                proof_assert!(false);
+                Decimal::from_raw(0, 0)
+            }
+        }
     }
 }
 
@@ -489,6 +587,106 @@ mod tests {
         let inv = r.inverse().unwrap();
         assert_eq!((inv.num(), inv.den()), (4, 6));
         assert!(Ratio::try_new(0, 4).unwrap().inverse().is_err());
+    }
+
+    #[test]
+    fn reducing_keeps_the_value_and_reaches_lowest_terms() {
+        let parts = |r: Ratio| (r.num(), r.den());
+        assert_eq!(parts(Ratio::try_new(6, 4).unwrap().reduced()), (3, 2));
+        assert_eq!(parts(Ratio::try_new(0, 5).unwrap().reduced()), (0, 1));
+        assert_eq!(parts(Ratio::try_new(7, 7).unwrap().reduced()), (1, 1));
+        assert_eq!(parts(Ratio::try_new(9, 4).unwrap().reduced()), (9, 4));
+        assert_eq!(
+            parts(Ratio::try_new(u128::MAX, u128::MAX).unwrap().reduced()),
+            (1, 1)
+        );
+        let ten_28 = 10u128.pow(28);
+        assert_eq!(
+            parts(Ratio::try_new(15 * ten_28, 10 * ten_28).unwrap().reduced()),
+            (3, 2)
+        );
+
+        for num in 0u128..60 {
+            for den in 1u128..60 {
+                let r = Ratio::try_new(num, den).unwrap().reduced();
+                assert_eq!(r.num() * den, num * r.den(), "{num}/{den}");
+                let shared =
+                    (2..=r.den()).any(|k| r.num().is_multiple_of(k) && r.den().is_multiple_of(k));
+                assert!(!shared, "{num}/{den} reduced to {}/{}", r.num(), r.den());
+            }
+        }
+    }
+
+    #[test]
+    fn a_reduced_chain_fits_where_a_plain_one_overflows() {
+        let step = Ratio::try_new(10u128.pow(20), 10u128.pow(19)).unwrap();
+        assert!(step.checked_mul(step).is_err());
+        let r = step.reduced().checked_mul(step.reduced()).unwrap();
+        assert_eq!((r.num(), r.den()), (100, 1));
+    }
+
+    #[test]
+    fn to_decimal_keeps_the_most_places_that_fit() {
+        let threes: u128 = "3".repeat(38).parse().unwrap();
+        let third = Ratio::try_new(1, 3).unwrap();
+        let v = third.to_decimal(Rounding::TowardZero);
+        assert_eq!((v.units(), v.exponent()), (threes, 38));
+
+        let two_thirds = Ratio::try_new(2, 3).unwrap();
+        let down = two_thirds.to_decimal(Rounding::TowardZero);
+        assert_eq!((down.units(), down.exponent()), (threes * 2, 38));
+        let up = two_thirds.to_decimal(Rounding::AwayFromZero);
+        assert_eq!((up.units(), up.exponent()), (threes * 2 + 1, 38));
+        let half = two_thirds.to_decimal(Rounding::HalfAwayFromZero);
+        assert_eq!((half.units(), half.exponent()), (threes * 2 + 1, 38));
+
+        // Exact quotients keep the exponent; `normalize` shortens them.
+        let quarter = Ratio::try_new(1, 4)
+            .unwrap()
+            .to_decimal(Rounding::TowardZero);
+        assert_eq!(quarter.exponent(), 38);
+        let quarter = quarter.normalize();
+        assert_eq!((quarter.units(), quarter.exponent()), (25, 2));
+
+        // A larger integer part leaves fewer places: 1000 has 35.
+        let thousand = Ratio::from_integer(1000).to_decimal(Rounding::TowardZero);
+        assert_eq!(
+            (thousand.units(), thousand.exponent()),
+            (10u128.pow(38), 35)
+        );
+
+        // Nothing is left for the fraction, and it still cannot fail.
+        let most = Ratio::from_integer(u128::MAX).to_decimal(Rounding::AwayFromZero);
+        assert_eq!((most.units(), most.exponent()), (u128::MAX, 0));
+        let zero = Ratio::try_new(0, 7)
+            .unwrap()
+            .to_decimal(Rounding::AwayFromZero);
+        assert_eq!((zero.units(), zero.exponent()), (0, 38));
+    }
+
+    #[test]
+    fn to_decimal_takes_the_largest_exponent_that_fits() {
+        for (num, den) in [
+            (1u128, 3u128),
+            (22, 7),
+            (123_456_789, 1_000),
+            (u128::MAX, 10),
+        ] {
+            let ratio = Ratio::try_new(num, den).unwrap();
+            let v = ratio.to_decimal(Rounding::TowardZero);
+            let again = Decimal::from(1u32)
+                .mul_ratio(ratio, v.exponent(), Rounding::TowardZero)
+                .unwrap();
+            assert_eq!(again.units(), v.units(), "{num}/{den}");
+            if v.exponent() < 38 {
+                assert!(
+                    Decimal::from(1u32)
+                        .mul_ratio(ratio, v.exponent() + 1, Rounding::TowardZero)
+                        .is_err(),
+                    "{num}/{den}"
+                );
+            }
+        }
     }
 
     #[test]
