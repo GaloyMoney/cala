@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_currency_code_C": { "prover": "alt-ergo", "time": 0.198 },
+      "vc_code_C": { "prover": "z3", "time": 0.008 },
       "vc_eq_CurrencyCode": { "prover": "alt-ergo", "time": 0.198 },
       "vc_eq_SignedAmount_C": { "prover": "cvc5", "time": 0.173 }
     }

@@ -174,6 +174,8 @@ only, with their contracts unchanged.
 | G19 | `try_min`, `try_max` on `Amount`, `SignedAmount`, `DecimalAmount`, `SignedDecimalAmount` | one of the two values, `<=` (`>=`) both, in the currency of `self`; `CurrencyMismatch` exactly when the codes differ | proved |
 | G20 | `Amount::saturating_sub`, `DecimalAmount::saturating_sub` | `self - other` when `self >= other`, zero otherwise; `CurrencyMismatch` exactly when the codes differ; never `Negative`. The decimal form keeps `checked_sub`'s `Overflow` when lining up the exponents does not fit | proved |
 | G21 | `TryFrom<Ratio> for Share` | the same numerator and denominator; the rejections of `Share::try_new` | proved |
+| G22 | `Ratio::to_decimal` | the units are `round(num * 10^e / den)` at the exponent `e` of the result, and for every larger exponent up to 38 the rounded units do not fit. Cannot fail. The result is not normalised | proved |
+| G23 | `Ratio::reduced` | the value is unchanged (`result.num * den == num * result.den`) and neither integer grows. That the result is in lowest terms is tested, not proved: `raw::gcd` has no contract beyond a non-zero result, and `reduced` checks each division with `raw::div_exact` | proved |
 | G18 | `Decimal::to_u64`, `to_u32`, `SignedDecimal::to_i64` | the value rounded to a whole number; `Overflow` exactly when it is above the maximum of the type (for `to_i64`, when the rounded magnitude is above `i64::MAX`) | proved |
 
 `Decimal::ONE`, `TEN` and `ONE_HUNDRED`, and `SignedDecimal::ONE` and
@@ -199,7 +201,7 @@ and `total` rounds once, so the result is
 added. That the caller adds the right periods is not something the type can
 know.
 
-Totals: 2128 certificate files for `cala-money` (2355 with `cala-core`), equal
+Totals: 2132 certificate files for `cala-money` (2359 with `cala-core`), equal
 to the number of theories: 257 came with the calculations and 413 with the one
 amount type for every currency. A clean run of the earlier 1426 (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series

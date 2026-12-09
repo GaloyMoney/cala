@@ -2,9 +2,9 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_code_C": { "prover": "z3", "time": 0.006 },
       "vc_cr_value_C": { "prover": "z3", "time": 0.004 },
       "vc_currency_C": { "prover": "alt-ergo", "time": 0.004 },
-      "vc_currency_code_C": { "prover": "z3", "time": 0.006 },
       "vc_dr_value_C": { "prover": "z3", "time": 0.004 },
       "vc_elim_Err": { "prover": "z3", "time": 0.007 },
       "vc_elim_Ok": { "prover": "z3", "time": 0.004 },

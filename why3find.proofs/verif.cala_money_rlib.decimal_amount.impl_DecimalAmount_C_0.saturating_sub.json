@@ -14,35 +14,28 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.004 },
               {
                 "tactic": "split_vc",
-                "children": [
-                  { "prover": "z3", "time": 0.021 },
-                  {
-                    "tactic": "split_vc",
-                    "children": [
-                      { "prover": "z3", "time": 0.009 },
-                      { "prover": "z3", "time": 0.009 },
-                      { "prover": "z3", "time": 0.012 },
-                      { "prover": "cvc4", "time": 0.92 }
-                    ]
-                  }
-                ]
+                "children": [ { "prover": "z3", "time": 0.01 } ]
               },
-              { "prover": "z3", "time": 0.007 },
-              { "prover": "z3", "time": 0.006 },
-              { "prover": "z3", "time": 0.006 },
-              { "prover": "z3", "time": 0.006 },
-              { "prover": "z3", "time": 0.009 },
-              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.01 },
               { "prover": "z3", "time": 0.011 },
-              { "prover": "z3", "time": 0.008 },
-              { "prover": "z3", "time": 0.008 },
-              { "prover": "z3", "time": 0.007 },
-              { "prover": "z3", "time": 0.007 },
-              { "prover": "z3", "time": 0.012 },
-              { "prover": "z3", "time": 0.012 }
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.004 },
+              { "prover": "z3", "time": 0.004 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.004 },
+              { "prover": "z3", "time": 0.004 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.004 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 }
             ]
           }
         ]

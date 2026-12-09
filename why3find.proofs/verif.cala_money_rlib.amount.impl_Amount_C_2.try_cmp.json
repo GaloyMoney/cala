@@ -3,7 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_cmp_units": { "prover": "alt-ergo", "time": 0.156 },
-      "vc_currency_code_C": { "prover": "z3", "time": 0.005 },
+      "vc_code_C": { "prover": "z3", "time": 0.005 },
       "vc_ne_CurrencyCode": { "prover": "z3", "time": 0.006 },
       "vc_try_cmp_C": { "prover": "cvc5", "time": 0.163 }
     }

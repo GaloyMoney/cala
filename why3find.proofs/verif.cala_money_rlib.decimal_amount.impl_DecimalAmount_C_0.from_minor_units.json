@@ -2,7 +2,7 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_currency_code_C": { "prover": "alt-ergo", "time": 0.169 },
+      "vc_code_C": { "prover": "alt-ergo", "time": 0.168 },
       "vc_from_minor_units_C": { "prover": "z3", "time": 0.01 },
       "vc_from_units_C": { "prover": "alt-ergo", "time": 0.167 },
       "vc_minor_exponent": { "prover": "alt-ergo", "time": 0.168 }

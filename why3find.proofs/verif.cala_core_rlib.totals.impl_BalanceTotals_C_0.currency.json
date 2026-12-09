@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_currency_C": { "prover": "cvc4", "time": 0.075 },
-      "vc_currency_code_C": { "prover": "z3", "time": 0.006 }
+      "vc_code_C": { "prover": "alt-ergo", "time": 0.149 },
+      "vc_currency_C": { "prover": "cvc4", "time": 0.075 }
     }
   }
 }
