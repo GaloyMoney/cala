@@ -196,7 +196,7 @@ and `total` rounds once, so the result is
 added. That the caller adds the right periods is not something the type can
 know.
 
-Totals: 2111 certificate files for `cala-money` (2338 with `cala-core`), equal
+Totals: 2114 certificate files for `cala-money` (2341 with `cala-core`), equal
 to the number of theories: 257 came with the calculations and 413 with the one
 amount type for every currency. A clean run of the earlier 1426 (certificates, `verif/`,
 `.why3find/` and `target/creusot/` deleted) took 4 min 15 s on an Apple M-series
