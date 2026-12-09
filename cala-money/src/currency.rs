@@ -14,7 +14,7 @@ pub use crate::currency_table::CurrencyCode;
 #[cfg(creusot)]
 use creusot_std::{
     logic::Int,
-    macros::{ensures, logic, pearlite, trusted},
+    macros::{ensures, logic, trusted},
     model::DeepModel,
 };
 
