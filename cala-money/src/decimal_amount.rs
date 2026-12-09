@@ -43,7 +43,7 @@ pub struct DecimalAmount<C: Currency> {
 /// An amount in a runtime currency, at a runtime precision. Never negative.
 ///
 /// There is no `Ord`: amounts in different currencies have no order. Use
-/// [`DecimalAmount::partial_cmp_same_currency`].
+/// [`DecimalAmount::try_cmp`].
 pub type AnyAmount = DecimalAmount<AnyCurrency>;
 
 impl Decimal {
@@ -189,18 +189,85 @@ impl<C: Currency> DecimalAmount<C> {
         }
     }
 
-    /// The order of the values when the currencies are equal; `None` when they
-    /// differ.
+    /// The order of the values. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
     #[cfg_attr(creusot, ensures(match result {
-        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+        Ok(o) => self.code_log().deep_model() == other.code_log().deep_model()
             && o == self.value38().cmp_log(other.value38()),
-        None => self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
     }))]
-    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+    pub fn try_cmp(&self, other: &Self) -> Result<Ordering, CurrencyMismatch> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return None;
+            return Err(CurrencyMismatch);
         }
-        Some(self.value.cmp(&other.value))
+        Ok(self.value.cmp(&other.value))
+    }
+
+    /// The lesser of the two amounts. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && (r.value38() == self.value38() || r.value38() == other.value38())
+            && r.value38() <= self.value38()
+            && r.value38() <= other.value38(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn try_min(self, other: Self) -> Result<Self, CurrencyMismatch> {
+        let value = match self.try_cmp(&other)? {
+            Ordering::Greater => other.value,
+            Ordering::Less | Ordering::Equal => self.value,
+        };
+        Ok(Self::new(value, self.currency))
+    }
+
+    /// The greater of the two amounts. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && (r.value38() == self.value38() || r.value38() == other.value38())
+            && r.value38() >= self.value38()
+            && r.value38() >= other.value38(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn try_max(self, other: Self) -> Result<Self, CurrencyMismatch> {
+        let value = match self.try_cmp(&other)? {
+            Ordering::Less => other.value,
+            Ordering::Greater | Ordering::Equal => self.value,
+        };
+        Ok(Self::new(value, self.currency))
+    }
+
+    /// `self - other`, or zero when `other` is larger: the floor is the
+    /// defined result, never a failure. `CurrencyMismatch` exactly when the
+    /// currencies differ. `Overflow` only as for [`DecimalAmount::checked_sub`]:
+    /// when `other <= self` but lining the two values up at the finer
+    /// exponent does not fit 128 bits.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && r.value38() == if self.value38() >= other.value38() {
+                self.value38() - other.value38()
+            } else {
+                0
+            },
+        Err(AmountRejection::CurrencyMismatch(_)) =>
+            self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(AmountRejection::Overflow(_)) =>
+            self.code_log().deep_model() == other.code_log().deep_model()
+            && other.value38() <= self.value38()
+            && self.value_log().aligned_units(other.value_log()) > u128::MAX@,
+    }))]
+    pub fn saturating_sub(self, other: Self) -> Result<Self, AmountRejection> {
+        match self.checked_sub(other) {
+            Ok(r) => Ok(r),
+            Err(AmountSubRejection::Negative(_)) => Ok(Self::new(Decimal::zero(), self.currency)),
+            Err(AmountSubRejection::CurrencyMismatch(e)) => {
+                Err(AmountRejection::CurrencyMismatch(e))
+            }
+            Err(AmountSubRejection::Overflow(e)) => Err(AmountRejection::Overflow(e)),
+        }
     }
 
     /// `units / 10^exponent` of `currency`. `PrecisionTooFine` exactly when
@@ -704,18 +771,54 @@ impl<C: Currency> SignedDecimalAmount<C> {
         }
     }
 
-    /// The order of the values when the currencies are equal; `None` when they
-    /// differ.
+    /// The order of the values. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
     #[cfg_attr(creusot, ensures(match result {
-        Some(o) => self.code_log().deep_model() == other.code_log().deep_model()
+        Ok(o) => self.code_log().deep_model() == other.code_log().deep_model()
             && o == self.value38().cmp_log(other.value38()),
-        None => self.code_log().deep_model() != other.code_log().deep_model(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
     }))]
-    pub fn partial_cmp_same_currency(&self, other: &Self) -> Option<Ordering> {
+    pub fn try_cmp(&self, other: &Self) -> Result<Ordering, CurrencyMismatch> {
         if self.currency.currency_code() != other.currency.currency_code() {
-            return None;
+            return Err(CurrencyMismatch);
         }
-        Some(self.value.cmp(&other.value))
+        Ok(self.value.cmp(&other.value))
+    }
+
+    /// The lesser of the two amounts. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && (r.value38() == self.value38() || r.value38() == other.value38())
+            && r.value38() <= self.value38()
+            && r.value38() <= other.value38(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn try_min(self, other: Self) -> Result<Self, CurrencyMismatch> {
+        let value = match self.try_cmp(&other)? {
+            Ordering::Greater => other.value,
+            Ordering::Less | Ordering::Equal => self.value,
+        };
+        Ok(Self::new(value, self.currency))
+    }
+
+    /// The greater of the two amounts. `CurrencyMismatch` exactly when the
+    /// currencies differ (never for a static currency).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => self.code_log().deep_model() == other.code_log().deep_model()
+            && r.currency_log() == self.currency_log()
+            && (r.value38() == self.value38() || r.value38() == other.value38())
+            && r.value38() >= self.value38()
+            && r.value38() >= other.value38(),
+        Err(_) => self.code_log().deep_model() != other.code_log().deep_model(),
+    }))]
+    pub fn try_max(self, other: Self) -> Result<Self, CurrencyMismatch> {
+        let value = match self.try_cmp(&other)? {
+            Ordering::Less => other.value,
+            Ordering::Greater | Ordering::Equal => self.value,
+        };
+        Ok(Self::new(value, self.currency))
     }
 
     /// `self * factor`, rounded as `spec` says, in the same currency: as
@@ -1355,11 +1458,8 @@ mod tests {
             usd(1, 0).checked_sub(btc(1, 0)),
             Err(AmountSubRejection::CurrencyMismatch(_))
         ));
-        assert_eq!(usd(1, 0).partial_cmp_same_currency(&btc(1, 0)), None);
-        assert_eq!(
-            usd(2, 0).partial_cmp_same_currency(&usd(15, 1)),
-            Some(Ordering::Greater)
-        );
+        assert_eq!(usd(1, 0).try_cmp(&btc(1, 0)).ok(), None);
+        assert_eq!(usd(2, 0).try_cmp(&usd(15, 1)).ok(), Some(Ordering::Greater));
         assert_ne!(usd(1, 0), btc(1, 0));
         assert_eq!(usd(10, 1), usd(1, 0));
     }
@@ -1389,7 +1489,7 @@ mod tests {
         ));
         assert!(signed.try_into_static::<Usd>().is_ok());
         assert_eq!(
-            signed.partial_cmp_same_currency(&AnySignedAmount::from(usd(0, 0))),
+            signed.try_cmp(&AnySignedAmount::from(usd(0, 0))).ok(),
             Some(Ordering::Less)
         );
     }

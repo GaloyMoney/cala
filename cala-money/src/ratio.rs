@@ -281,6 +281,22 @@ impl Share {
     }
 }
 
+impl TryFrom<Ratio> for Share {
+    type Error = ShareRejection;
+
+    /// The share with the same numerator and denominator as `ratio`; the
+    /// rejections of [`Share::try_new`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(s) => s.num_log() == ratio.num_log() && s.den_log() == ratio.den_log(),
+        Err(ShareRejection::DivisionByZero(_)) => ratio.den_log() == 0,
+        Err(ShareRejection::AboveWhole(_)) =>
+            ratio.den_log() != 0 && ratio.num_log() > ratio.den_log(),
+    }))]
+    fn try_from(ratio: Ratio) -> Result<Self, Self::Error> {
+        Share::try_new(ratio.num, ratio.den)
+    }
+}
+
 impl Share {
     /// The share `num / den`. `DivisionByZero` exactly when `den == 0`,
     /// `AboveWhole` exactly when `den != 0` and `num > den`.

@@ -124,21 +124,18 @@ fn the_exponent_of_a_unit_follows_the_currency() {
 fn a_runtime_amount_has_no_order_across_currencies() {
     let usd = AnyUnits::of(USD, 5);
     assert_eq!(
-        usd.partial_cmp_same_currency(&AnyUnits::of(USD, 6)),
+        usd.try_cmp(&AnyUnits::of(USD, 6)).ok(),
         Some(Ordering::Less)
     );
-    assert_eq!(usd.partial_cmp_same_currency(&AnyUnits::of(BTC, 6)), None);
+    assert_eq!(usd.try_cmp(&AnyUnits::of(BTC, 6)).ok(), None);
     let minus = SignedAmount::<AnyCurrency>::of(USD, true, 5);
     let plus = SignedAmount::<AnyCurrency>::of(USD, false, 1);
-    assert_eq!(minus.partial_cmp_same_currency(&plus), Some(Ordering::Less));
+    assert_eq!(minus.try_cmp(&plus).ok(), Some(Ordering::Less));
     assert_eq!(
-        minus.partial_cmp_same_currency(&SignedAmount::of(USD, true, 6)),
+        minus.try_cmp(&SignedAmount::of(USD, true, 6)).ok(),
         Some(Ordering::Greater)
     );
-    assert_eq!(
-        minus.partial_cmp_same_currency(&SignedAmount::of(BTC, true, 5)),
-        None
-    );
+    assert_eq!(minus.try_cmp(&SignedAmount::of(BTC, true, 5)).ok(), None);
     assert!(matches!(
         minus.checked_add(SignedAmount::of(BTC, false, 1)),
         Err(AmountRejection::CurrencyMismatch(_))
@@ -585,6 +582,58 @@ fn integer_constructors_name_their_width() {
     assert_eq!(FROM_U32.units(), u128::from(u32::MAX));
     assert_eq!(AnyUnits::of_u64(BTC, 5), AnyUnits::of(BTC, 5));
     assert_eq!(AnyUnits::of_u32(USD, 5), AnyUnits::of(USD, 5));
+}
+
+#[test]
+fn min_max_and_floored_subtraction() {
+    let five = AnyUnits::of(USD, 5);
+    let seven = AnyUnits::of(USD, 7);
+    assert_eq!(five.try_min(seven).unwrap(), five);
+    assert_eq!(seven.try_min(five).unwrap(), five);
+    assert_eq!(five.try_max(seven).unwrap(), seven);
+    assert_eq!(seven.saturating_sub(five).unwrap(), AnyUnits::of(USD, 2));
+    assert_eq!(five.saturating_sub(seven).unwrap(), AnyUnits::of(USD, 0));
+    assert_eq!(five.saturating_sub(five).unwrap(), AnyUnits::of(USD, 0));
+    let btc = AnyUnits::of(BTC, 5);
+    assert!(five.try_min(btc).is_err());
+    assert!(five.try_max(btc).is_err());
+    assert!(five.saturating_sub(btc).is_err());
+    assert!(five.try_cmp(&btc).is_err());
+
+    let minus = SignedAmount::<AnyCurrency>::of(USD, true, 5);
+    let plus = SignedAmount::<AnyCurrency>::of(USD, false, 1);
+    assert_eq!(minus.try_min(plus).unwrap(), minus);
+    assert_eq!(minus.try_max(plus).unwrap(), plus);
+    assert!(minus.try_min(SignedAmount::of(BTC, false, 1)).is_err());
+
+    let a = cala_money::DecimalAmount::new(dec!(1.5), USD);
+    let b = cala_money::DecimalAmount::new(dec!(2), USD);
+    assert_eq!(a.try_min(b).unwrap(), a);
+    assert_eq!(a.try_max(b).unwrap(), b);
+    assert_eq!(
+        b.saturating_sub(a).unwrap(),
+        cala_money::DecimalAmount::new(dec!(0.5), USD)
+    );
+    assert_eq!(
+        a.saturating_sub(b).unwrap(),
+        cala_money::DecimalAmount::new(dec!(0), USD)
+    );
+    assert!(matches!(
+        a.saturating_sub(cala_money::DecimalAmount::new(dec!(1), BTC)),
+        Err(AmountRejection::CurrencyMismatch(_))
+    ));
+
+    let sa = cala_money::SignedDecimalAmount::new(sdec!(-1), USD);
+    let sb = cala_money::SignedDecimalAmount::new(sdec!(1), USD);
+    assert_eq!(sa.try_min(sb).unwrap(), sa);
+    assert_eq!(sa.try_max(sb).unwrap(), sb);
+}
+
+#[test]
+fn share_from_ratio() {
+    let share = Share::try_from(ratio(1, 4)).unwrap();
+    assert_eq!(share.ratio(), ratio(1, 4));
+    assert!(Share::try_from(ratio(5, 4)).is_err());
 }
 
 #[test]

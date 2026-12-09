@@ -158,9 +158,9 @@ only, with their contracts unchanged.
 | G2 | `Amount::of`, `zero_of`, `currency`, `currency_instance`, `unit_exponent`, `to_decimal` | as named; `unit_exponent` is the minor exponent plus `SUB` (capped at 12) and at most 38; `to_decimal` keeps the units at that exponent | proved |
 | G3 | `Amount::checked_add`, `checked_sub` | the sum or difference in the same currency. `CurrencyMismatch` exactly when the codes differ, `Overflow` or `Negative` exactly when they are equal and the result does not fit or is below zero | proved |
 | G4 | `Amount::signed_diff` | `self - other` as a signed amount; cannot overflow; `CurrencyMismatch` exactly when the codes differ | proved |
-| G5 | `Amount::partial_cmp_same_currency`; `PartialEq` | the order of the units when the codes are equal, `None` exactly when they differ; equal exactly when units and codes are equal | proved |
+| G5 | `Amount::try_cmp`; `PartialEq` | the order of the units when the codes are equal, `CurrencyMismatch` exactly when they differ; equal exactly when units and codes are equal | proved |
 | G6 | `Amount::to_any`, `try_from_any`, `to_i64` | the same units with the code as a value, and back; `to_i64` is `Overflow` exactly above `i64::MAX` | proved |
-| G7 | `SignedAmount`: `of`, `checked_add`, `checked_sub`, `neg`, `abs`, `magnitude`, `partial_cmp_same_currency`, `to_decimal`, `to_any`, `try_from_any`, `to_i64`, `PartialEq` | as G2 to G6 on the signed units; zero is never negative | proved |
+| G7 | `SignedAmount`: `of`, `checked_add`, `checked_sub`, `neg`, `abs`, `magnitude`, `try_cmp`, `to_decimal`, `to_any`, `try_from_any`, `to_i64`, `PartialEq` | as G2 to G6 on the signed units; zero is never negative | proved |
 | G8 | `Amount::split_share`, `SignedAmount::split_share` | as C13, keeping the currency. Signed: the magnitude of the part is rounded, both parts have the sign of the whole or are zero, and they add back to it | proved |
 | G9 | `Amount::allocate`, `mul_ratio`, `simple_interest`; `NonZeroAmount` | as C14, A4, C22 and C26, for every currency; each result is in the currency of the amount | proved |
 | G10 | `DecimalAmount`, `SignedDecimalAmount`: `PartialEq` | one implementation for every currency: equal exactly when the values and the codes are equal. The deep model is the pair for every currency (it was the value alone for a static one) | proved |
@@ -171,6 +171,9 @@ only, with their contracts unchanged.
 | G15 | `AnyRate::convert_units` | `round(amount * num * 10^qe / (den * 10^be))` in the quote currency. `CurrencyMismatch` exactly when the amount is not in the base currency, `Overflow` exactly when `num * 10^qe`, `den * 10^be` or the result does not fit | proved |
 | G16 | `InterestAccrual::new`, `add` | the numerator grows by exactly `balance * rate.units * days * 10^(exponent - rate.exponent)`. `CurrencyMismatch`, `PrecisionTooFine` (the rate has more decimal places than the accrual takes) and `Overflow` (the numerator does not fit) each exactly in its case | proved |
 | G17 | `InterestAccrual::total` | `round(numerator / (10^(exponent + 2) * days_in_year))`; cannot fail | proved |
+| G19 | `try_min`, `try_max` on `Amount`, `SignedAmount`, `DecimalAmount`, `SignedDecimalAmount` | one of the two values, `<=` (`>=`) both, in the currency of `self`; `CurrencyMismatch` exactly when the codes differ | proved |
+| G20 | `Amount::saturating_sub`, `DecimalAmount::saturating_sub` | `self - other` when `self >= other`, zero otherwise; `CurrencyMismatch` exactly when the codes differ; never `Negative`. The decimal form keeps `checked_sub`'s `Overflow` when lining up the exponents does not fit | proved |
+| G21 | `TryFrom<Ratio> for Share` | the same numerator and denominator; the rejections of `Share::try_new` | proved |
 | G18 | `Decimal::to_u64`, `to_u32`, `SignedDecimal::to_i64` | the value rounded to a whole number; `Overflow` exactly when it is above the maximum of the type (for `to_i64`, when the rounded magnitude is above `i64::MAX`) | proved |
 
 `Decimal::ONE`, `TEN` and `ONE_HUNDRED`, and `SignedDecimal::ONE` and

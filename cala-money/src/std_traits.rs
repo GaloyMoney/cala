@@ -11,7 +11,7 @@
 //! - `Display` of an [`Amount`] is its integer unit count, as in its serde
 //!   form. For text a person reads, use [`FormatMoney`](crate::FormatMoney).
 //! - An amount in a runtime currency has no `Ord`: amounts of different
-//!   currencies have no order. Use `partial_cmp_same_currency`.
+//!   currencies have no order. Use `try_cmp`.
 //!
 //! The comparisons call the proved functions (`Ratio::cmp_ratio`,
 //! `Rate::cmp_rate`). The trait implementations themselves have no contract:
@@ -374,9 +374,9 @@ mod tests {
         assert_ne!(usd, btc);
         let set: HashSet<Amount<AnyCurrency>> = [usd, btc, usd].into();
         assert_eq!(set.len(), 2);
-        assert_eq!(usd.partial_cmp_same_currency(&btc), None);
+        assert_eq!(usd.try_cmp(&btc).ok(), None);
         assert_eq!(
-            usd.partial_cmp_same_currency(&Amount::of(CurrencyCode::USD, 6)),
+            usd.try_cmp(&Amount::of(CurrencyCode::USD, 6)).ok(),
             Some(Ordering::Less)
         );
         let value = DecimalAmount::<AnyCurrency>::new(d(5, 0), CurrencyCode::USD);
