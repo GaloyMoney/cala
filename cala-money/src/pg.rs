@@ -372,7 +372,7 @@ mod glue {
 
     impl Encode<'_, Postgres> for CurrencyCode {
         fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-            <&str as Encode<'_, Postgres>>::encode(self.code(), buf)
+            <&str as Encode<'_, Postgres>>::encode(self.as_str(), buf)
         }
     }
 

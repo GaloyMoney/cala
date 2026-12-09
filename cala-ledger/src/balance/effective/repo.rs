@@ -94,7 +94,7 @@ impl EffectiveBalanceRepo {
         ))
         .bind(journal_id)
         .bind(account_id)
-        .bind(currency.code())
+        .bind(currency.as_str())
         .bind(date)
         .fetch_optional(op.into_executor())
         .await?;
@@ -154,7 +154,7 @@ impl EffectiveBalanceRepo {
         ))
         .bind(journal_id)
         .bind(account_id)
-        .bind(currency.code())
+        .bind(currency.as_str())
         .bind(from)
         .bind(until)
         .fetch_all(&self.pool)
@@ -199,7 +199,7 @@ impl EffectiveBalanceRepo {
         for (journal_id, account_id, currency) in ids {
             journal_ids.push(uuid::Uuid::from(journal_id));
             account_ids.push(uuid::Uuid::from(account_id));
-            currencies.push(currency.code().to_string());
+            currencies.push(currency.as_str().to_string());
         }
 
         let rows = sqlx::query_as::<_, AccountEffectiveRow>(concat!(
@@ -258,7 +258,7 @@ impl EffectiveBalanceRepo {
         CalaFault,
     > {
         let es_entity::PaginatedQueryArgs { first, after } = args;
-        let after_currency = after.map(|cursor| cursor.currency.code().to_string());
+        let after_currency = after.map(|cursor| cursor.currency.as_str().to_string());
 
         let rows = sqlx::query_as::<_, AccountEffectiveRow>(concat!(
             "WITH account_balance_id AS (
@@ -322,7 +322,7 @@ impl EffectiveBalanceRepo {
         let (after_account_id, after_currency) = if let Some(after) = after {
             (
                 Some(uuid::Uuid::from(after.account_id)),
-                Some(after.currency.code().to_string()),
+                Some(after.currency.as_str().to_string()),
             )
         } else {
             (None, None)
@@ -412,7 +412,7 @@ impl EffectiveBalanceRepo {
         let (after_account_id, after_currency, after_effective) = if let Some(after) = after {
             (
                 Some(uuid::Uuid::from(after.account_id)),
-                Some(after.currency.code().to_string()),
+                Some(after.currency.as_str().to_string()),
                 Some(after.effective),
             )
         } else {
@@ -494,7 +494,7 @@ impl EffectiveBalanceRepo {
         for (journal_id, account_id, currency) in ids {
             journal_ids.push(uuid::Uuid::from(journal_id));
             account_ids.push(uuid::Uuid::from(account_id));
-            currencies.push(currency.code().to_string());
+            currencies.push(currency.as_str().to_string());
         }
 
         let rows = sqlx::query_as::<_, RangeEndRow>(concat!(
@@ -577,7 +577,7 @@ impl EffectiveBalanceRepo {
             let (journal_id, account_id, currency) = id;
             journal_ids.push(uuid::Uuid::from(journal_id));
             account_ids.push(uuid::Uuid::from(account_id));
-            currencies.push(currency.code().to_string());
+            currencies.push(currency.as_str().to_string());
         }
 
         let rows = sqlx::query_as::<_, CheckpointRow>(concat!(
@@ -638,7 +638,7 @@ impl EffectiveBalanceRepo {
     ) -> Result<es_entity::PaginatedQueryRet<BalanceRange, AccountBalanceByCurrencyCursor>, CalaFault>
     {
         let es_entity::PaginatedQueryArgs { first, after } = args;
-        let after_currency = after.map(|cursor| cursor.currency.code().to_string());
+        let after_currency = after.map(|cursor| cursor.currency.as_str().to_string());
 
         let rows = sqlx::query_as::<_, RangeEndRow>(concat!(
             "WITH account_balance_id AS (
@@ -738,7 +738,7 @@ impl EffectiveBalanceRepo {
         let (after_account_id, after_currency) = if let Some(after) = after {
             (
                 Some(uuid::Uuid::from(after.account_id)),
-                Some(after.currency.code().to_string()),
+                Some(after.currency.as_str().to_string()),
             )
         } else {
             (None, None)
@@ -895,7 +895,7 @@ impl EffectiveBalanceRepo {
         let unassigned = EntryId::from(UNASSIGNED_ENTRY_ID);
 
         let account_ids: Vec<AccountId> = deltas.iter().map(|d| d.account_id).collect();
-        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().code()).collect();
+        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().as_str()).collect();
         let effectives: Vec<NaiveDate> = deltas.iter().map(|d| d.effective).collect();
 
         sqlx::query!(

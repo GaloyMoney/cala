@@ -602,7 +602,7 @@ impl Postings {
                 .collect();
             let entry_pairs: (Vec<AccountId>, Vec<&str>) = distinct_pairs
                 .iter()
-                .map(|(account_id, currency)| (*account_id, currency.code()))
+                .map(|(account_id, currency)| (*account_id, currency.as_str()))
                 .unzip();
             if entry_pairs.0.is_empty() {
                 continue;

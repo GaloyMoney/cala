@@ -604,7 +604,7 @@ async fn per_balance_exclusive_held(
     target: impl Into<AccountId>,
     currency: Currency,
 ) -> anyhow::Result<bool> {
-    let key = format!("{}{}{}", journal_id, target.into(), currency.code());
+    let key = format!("{}{}{}", journal_id, target.into(), currency.as_str());
     let held = sqlx::query_scalar::<_, bool>(
         r#"
         SELECT EXISTS (

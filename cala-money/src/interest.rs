@@ -455,7 +455,7 @@ impl<C: Currency, const SUB: u8> InterestAccrual<C, SUB> {
         rate: AnnualRate,
         days: u32,
     ) -> Result<Self, AccrualRejection> {
-        if balance.currency() != self.currency.currency_code() {
+        if balance.currency() != self.currency.code() {
             return Err(AccrualRejection::CurrencyMismatch(CurrencyMismatch));
         }
         let shift = match self.exponent.checked_sub(rate.percent.exponent()) {

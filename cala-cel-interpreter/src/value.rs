@@ -249,7 +249,7 @@ impl From<Decimal> for CelValue {
 
 impl From<CurrencyCode> for CelValue {
     fn from(c: CurrencyCode) -> Self {
-        c.code().into()
+        c.as_str().into()
     }
 }
 

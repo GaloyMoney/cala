@@ -243,7 +243,7 @@ fn last_row_per_date(
     out.sort_by_key(|r| {
         (
             r.snapshot.account_id(),
-            r.snapshot.currency().code().to_string(),
+            r.snapshot.currency().as_str().to_string(),
             r.effective,
         )
     });
@@ -260,7 +260,7 @@ fn diff_rows(
     actual_sorted.sort_by_key(|r| {
         (
             r.snapshot.account_id(),
-            r.snapshot.currency().code().to_string(),
+            r.snapshot.currency().as_str().to_string(),
             r.effective,
         )
     });

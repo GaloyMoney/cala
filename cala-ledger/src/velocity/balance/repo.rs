@@ -89,7 +89,7 @@ impl VelocityBalanceRepo {
                      limit_id,
                  }| {
                     windows.push(window.inner().clone());
-                    currencies.push(currency.code());
+                    currencies.push(currency.as_str());
                     journal_ids.push(journal_id);
                     account_ids.push(account_id);
                     control_ids.push(control_id);
@@ -251,7 +251,7 @@ impl VelocityBalanceRepo {
 
             journal_ids.push(*journal_id);
             account_ids.push(*account_id);
-            currencies.push(currency.code());
+            currencies.push(currency.as_str());
             velocity_control_ids.push(*velocity_control_id);
             velocity_limit_ids.push(*velocity_limit_id);
             partition_windows.push(window.inner().clone());

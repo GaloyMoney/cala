@@ -131,12 +131,6 @@ impl CurrencyCode {
     /// Bitcoin.
     pub const BTC: Self = Self::Btc;
 
-    /// The code as text, e.g. `"USD"`. The same as [`CurrencyCode::as_str`].
-    #[cfg_attr(creusot, trusted)]
-    pub const fn code(self) -> &'static str {
-        self.as_str()
-    }
-
     /// Whether the code is in ISO 4217. That list holds national currencies
     /// and also precious metals (`XAU`), fund and special drawing units
     /// (`XDR`) and test codes (`XTS`, `XXX`), so it is not the same as
@@ -147,7 +141,7 @@ impl CurrencyCode {
     }
 
     /// The supply cap in minor units, in logic, by the code's deep model so
-    /// that it carries over through [`Currency::currency_code`].
+    /// that it carries over through [`Currency::code`].
     #[cfg(creusot)]
     #[logic(open)]
     pub fn max_supply_log(self) -> Option<Int> {
@@ -334,7 +328,7 @@ pub trait Currency: Copy + 'static + CurrencyBounds {
 
     /// The code this currency stands for.
     #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
-    fn currency_code(self) -> CurrencyCode;
+    fn code(self) -> CurrencyCode;
 
     /// The currency for `code`. `CurrencyMismatch` when this type cannot stand
     /// for `code`: never for [`AnyCurrency`], and for a static currency exactly
@@ -371,7 +365,7 @@ impl Currency for CurrencyCode {
     }
 
     #[cfg_attr(creusot, ensures(result == self))]
-    fn currency_code(self) -> CurrencyCode {
+    fn code(self) -> CurrencyCode {
         self
     }
 
@@ -413,7 +407,7 @@ impl<C: StaticCurrency> Currency for C {
     }
 
     #[cfg_attr(creusot, ensures(result.deep_model() == C::CODE.deep_model()))]
-    fn currency_code(self) -> CurrencyCode {
+    fn code(self) -> CurrencyCode {
         C::CODE
     }
 
@@ -591,7 +585,7 @@ mod tests {
             assert!(matches!(CurrencyCode::try_from(code.as_str()), Ok(c) if c == code));
             assert!(matches!(CurrencyCode::try_from(code.as_str().to_owned()), Ok(c) if c == code));
             assert_eq!(code.to_string(), code.as_str());
-            assert_eq!(code.code(), code.as_str());
+            assert_eq!(Currency::code(code), code);
         }
     }
 
@@ -624,7 +618,7 @@ mod tests {
         assert_eq!(CurrencyCode::USD, "USD".parse().unwrap());
         assert_eq!(CurrencyCode::USD, CurrencyCode::Usd);
         assert_eq!(CurrencyCode::BTC, CurrencyCode::Btc);
-        assert_eq!(CurrencyCode::BTC.code(), "BTC");
+        assert_eq!(CurrencyCode::BTC.as_str(), "BTC");
         assert_ne!(CurrencyCode::USD, CurrencyCode::BTC);
         assert_ne!(CurrencyCode::USD, CurrencyCode::Usdc);
         assert!(CurrencyCode::BTC < CurrencyCode::USD);

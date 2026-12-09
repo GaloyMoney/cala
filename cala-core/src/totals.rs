@@ -56,7 +56,7 @@ impl<C: Currency> Copy for BalanceTotals<C> {}
 #[cfg(not(creusot))]
 impl<C: Currency> PartialEq for BalanceTotals<C> {
     fn eq(&self, other: &Self) -> bool {
-        self.currency.currency_code() == other.currency.currency_code()
+        self.currency.code() == other.currency.code()
             && self.settled_dr == other.settled_dr
             && self.settled_cr == other.settled_cr
             && self.pending_dr == other.pending_dr
@@ -500,7 +500,7 @@ impl<C: Currency> BalanceTotals<C> {
     /// The code of the currency.
     #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
     pub fn currency(&self) -> cala_money::CurrencyCode {
-        self.currency.currency_code()
+        self.currency.code()
     }
 
     /// The debit total of a layer, as a bare value.
@@ -677,7 +677,7 @@ impl<C: Currency> BalanceTotals<C> {
         direction: DebitOrCredit,
         amount: SignedDecimalAmount<C>,
     ) -> Result<Self, AmountRejection> {
-        if amount.currency() != self.currency.currency_code() {
+        if amount.currency() != self.currency.code() {
             return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         let units = amount.value();
@@ -732,7 +732,7 @@ impl<C: Currency> BalanceTotals<C> {
                 || !self.sum_ok(*other)),
     }))]
     pub fn try_add(&self, other: &Self) -> Result<Self, AmountRejection> {
-        if self.currency.currency_code() != other.currency.currency_code() {
+        if self.currency.code() != other.currency.code() {
             return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         let settled_dr = match fit_add(self.settled_dr, other.settled_dr) {
@@ -815,7 +815,7 @@ impl<C: Currency> BalanceTotals<C> {
                 || !self.diff_ok(*since)),
     }))]
     pub fn try_diff(&self, since: &Self) -> Result<Self, AmountRejection> {
-        if self.currency.currency_code() != since.currency.currency_code() {
+        if self.currency.code() != since.currency.code() {
             return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
         }
         let settled_dr = match fit_sub(self.settled_dr, since.settled_dr) {
@@ -886,7 +886,7 @@ impl<C: Currency> BalanceTotals<C> {
     ))]
     pub fn into_any(self) -> BalanceTotals<AnyCurrency> {
         BalanceTotals {
-            currency: self.currency.currency_code(),
+            currency: self.currency.code(),
             settled_dr: self.settled_dr,
             settled_cr: self.settled_cr,
             pending_dr: self.pending_dr,
@@ -1079,7 +1079,7 @@ mod serde_impls {
     impl<C: Currency> Serialize for BalanceTotals<C> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             Stored {
-                currency: self.currency.currency_code(),
+                currency: self.currency.code(),
                 settled_dr: self.settled_dr,
                 settled_cr: self.settled_cr,
                 pending_dr: self.pending_dr,

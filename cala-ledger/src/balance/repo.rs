@@ -68,7 +68,7 @@ impl BalanceRepo {
             "#,
                 journal_id as JournalId,
                 account_id as AccountId,
-                currency.code(),
+                currency.as_str(),
             ))
             .await?;
 
@@ -130,7 +130,7 @@ impl BalanceRepo {
         for (journal_id, account_id, currency) in ids {
             journal_ids.push(uuid::Uuid::from(journal_id));
             account_ids.push(uuid::Uuid::from(account_id));
-            currencies.push(currency.code().to_string());
+            currencies.push(currency.as_str().to_string());
         }
 
         let rows = op
@@ -183,7 +183,7 @@ impl BalanceRepo {
         CalaFault,
     > {
         let es_entity::PaginatedQueryArgs { first, after } = args;
-        let after_currency = after.map(|cursor| cursor.currency.code().to_string());
+        let after_currency = after.map(|cursor| cursor.currency.as_str().to_string());
 
         let rows = op
             .into_executor()
@@ -243,7 +243,7 @@ impl BalanceRepo {
         let (after_account_id, after_currency) = if let Some(after) = after {
             (
                 Some(uuid::Uuid::from(after.account_id)),
-                Some(after.currency.code().to_string()),
+                Some(after.currency.as_str().to_string()),
             )
         } else {
             (None, None)
@@ -475,7 +475,7 @@ impl BalanceRepo {
                 journal_ids.push(balance.journal_id());
                 account_ids.push(balance.account_id());
                 entry_ids.push(balance.entry_id());
-                currencies.push(balance.currency().code());
+                currencies.push(balance.currency().as_str());
                 versions.push(
                     i64::try_from(balance.version())
                         .classify::<crate::error::IntegerOutOfColumnRange>()?,
@@ -836,7 +836,7 @@ mod tests {
         )
         .bind(journal_id)
         .bind(account_id)
-        .bind(currency.code())
+        .bind(currency.as_str())
         .bind(effective)
         .bind(wide)
         .bind(wide)

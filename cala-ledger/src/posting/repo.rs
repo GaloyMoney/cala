@@ -119,7 +119,7 @@ impl BalanceKeys {
     ) {
         self.journal_ids.push(journal_id);
         self.account_ids.push(account_id);
-        self.currencies.push(currency.code().to_owned());
+        self.currencies.push(currency.as_str().to_owned());
     }
 
     /// Deduped and sorted into the canonical acquisition order. Sorting here
@@ -334,7 +334,7 @@ impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
         for balance in snapshots {
             out.journal_ids.push(balance.journal_id());
             out.account_ids.push(balance.account_id());
-            out.currencies.push(balance.currency().code().to_owned());
+            out.currencies.push(balance.currency().as_str().to_owned());
             out.versions.push(
                 i64::try_from(balance.version())
                     .classify::<crate::error::IntegerOutOfColumnRange>()?,

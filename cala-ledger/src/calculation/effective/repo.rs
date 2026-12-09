@@ -149,7 +149,7 @@ impl KeyArrays {
             arrays.journal_ids.push(id.journal_id.into());
             arrays.calculation_ids.push(id.calculation_id.into());
             arrays.account_ids.push(id.account_id.into());
-            arrays.currencies.push(id.currency.code().to_string());
+            arrays.currencies.push(id.currency.as_str().to_string());
             arrays.dimensions.push(id.dimensions.inner().clone());
         }
         arrays
@@ -212,7 +212,7 @@ impl CalculationEffectiveBalanceRepo {
         .bind(id.journal_id)
         .bind(id.calculation_id)
         .bind(id.account_id)
-        .bind(id.currency.code())
+        .bind(id.currency.as_str())
         .bind(id.dimensions.inner())
         .bind(date)
         .fetch_optional(op.into_executor())
@@ -493,7 +493,7 @@ impl CalculationEffectiveBalanceRepo {
         let es_entity::PaginatedQueryArgs { first, after } = args;
         let (after_currency, after_dimensions) = match after {
             Some(cursor) => (
-                Some(cursor.currency.code().to_string()),
+                Some(cursor.currency.as_str().to_string()),
                 Some(cursor.dimensions.to_string()),
             ),
             None => (None, None),
@@ -593,7 +593,7 @@ impl CalculationEffectiveBalanceRepo {
 
         let calculation_ids: Vec<CalculationId> = deltas.iter().map(|d| d.series.0).collect();
         let account_ids: Vec<AccountId> = deltas.iter().map(|d| d.account_id).collect();
-        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().code()).collect();
+        let currencies: Vec<&str> = deltas.iter().map(|d| d.currency().as_str()).collect();
         let dimensions: Vec<serde_json::Value> =
             deltas.iter().map(|d| d.series.1.inner().clone()).collect();
         let effectives: Vec<NaiveDate> = deltas.iter().map(|d| d.effective).collect();
@@ -1156,7 +1156,7 @@ mod tests {
             .chain(second.entities().iter())
             .map(|(window, balance)| {
                 (
-                    balance.snapshot.currency().code().to_string(),
+                    balance.snapshot.currency().as_str().to_string(),
                     window.inner().clone(),
                     balance.snapshot.totals().cr(Layer::Settled).value(),
                 )
