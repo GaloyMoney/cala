@@ -17,9 +17,9 @@
     crane.url = "github:ipetkov/crane";
     process-compose-flake.url = "github:Platonic-Systems/process-compose-flake";
     # The Creusot verifier, release v0.15.0. Used by `devShells.creusot` and
-    # `packages.cala-money-creusot`; see cala-money/VERIFICATION.md and
+    # `packages.cala-units-creusot`; see cala-units/VERIFICATION.md and
     # cala-core/VERIFICATION.md. The version must match `creusot-std`
-    # in cala-money/Cargo.toml and cala-core/Cargo.toml.
+    # in cala-units/Cargo.toml and cala-core/Cargo.toml.
     creusot.url = "github:creusot-rs/creusot/fd4d85b2c237ef93147e99f6a0c04acfc89a6a17";
   };
   outputs = {
@@ -71,7 +71,7 @@
         SQLX_OFFLINE = "true";
       };
       creusotPkg = creusot.packages.${system}.free;
-      # For `packages.cala-money-creusot`: the Rust sources plus the prover
+      # For `packages.cala-units-creusot`: the Rust sources plus the prover
       # configuration and the committed proof certificates.
       creusotSource = pkgs.lib.cleanSourceWith {
         src = craneLib.path ./.;
@@ -472,15 +472,15 @@
           dev-env = devEnv;
           inherit nix-deps-base;
 
-          # Replays the committed Creusot proofs of cala-money and
+          # Replays the committed Creusot proofs of cala-units and
           # cala-core (their VERIFICATION.md files): fails if a
           # contract no longer holds
           # or a certificate is missing. Dependencies come from the vendored
           # lockfile, so this needs no network. It is a package, not a check:
           # building the Creusot toolchain is slow, so the `creusot.yml`
           # workflow builds it only when one of the two crates changes.
-          cala-money-creusot = stdenv.mkDerivation {
-            name = "cala-money-creusot";
+          cala-units-creusot = stdenv.mkDerivation {
+            name = "cala-units-creusot";
             src = creusotSource;
             nativeBuildInputs = [creusotPkg];
             dontConfigure = true;
@@ -550,7 +550,7 @@
           '';
         };
 
-        # `nix develop .#creusot -c cargo creusot` proves the cala-money and
+        # `nix develop .#creusot -c cargo creusot` proves the cala-units and
         # cala-core contracts (their VERIFICATION.md files). The `free` package bundles
         # cargo-creusot, its pinned nightly toolchain, Why3, why3find and the
         # SMT solvers; the default package needs the unfree Alt-Ergo 2.6.

@@ -6,19 +6,19 @@ members = [
   "cala-ledger",
   "cala-cel-interpreter",
   "cala-perf",
-  "cala-money",
+  "cala-units",
   "cala-core",
 ]
 
-# The packages `cargo creusot` translates and proves (cala-money/VERIFICATION.md,
+# The packages `cargo creusot` translates and proves (cala-units/VERIFICATION.md,
 # cala-core/VERIFICATION.md).
 [workspace.metadata.creusot]
-default-members = ["cala-money", "cala-core"]
+default-members = ["cala-units", "cala-core"]
 
 [workspace.dependencies]
 cel-interpreter = { path = "cala-cel-interpreter", package = "cala-cel-interpreter", version = "0.37.2-dev" }
 cala-ledger = { path = "cala-ledger", version = "0.37.2-dev" }
-cala-money = { path = "cala-money", version = "0.37.2-dev" }
+cala-units = { path = "cala-units", version = "0.37.2-dev" }
 cala-core = { path = "cala-core", version = "0.37.2-dev" }
 # The same errlanes es-entity re-exports, named directly by the proved crates,
 # which do not depend on es-entity. Keep its version in step with es-entity's.

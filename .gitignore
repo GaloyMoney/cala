@@ -23,7 +23,7 @@ target/
 .bacon-locations
 .claude/
 
-# Creusot (cala-money/VERIFICATION.md): generated Why3 files and caches.
+# Creusot (cala-units/VERIFICATION.md): generated Why3 files and caches.
 # why3find.proofs/ holds the proof certificates and is committed.
 verif/
 _creusot_erasure/

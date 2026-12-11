@@ -22,7 +22,7 @@ cat <<EOF | cargo login
 ${CRATES_API_TOKEN}
 EOF
 
-publish_crate cala-money
+publish_crate cala-units
 publish_crate cala-core
 publish_crate cala-cel-interpreter
 publish_crate cala-ledger

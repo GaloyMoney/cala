@@ -324,7 +324,7 @@ dependencies = [
  "anyhow",
  "cached",
  "cala-core",
- "cala-money",
+ "cala-units",
  "cel",
  "chrono",
  "criterion",
@@ -340,7 +340,7 @@ dependencies = [
 name = "cala-core"
 version = "0.37.2-dev"
 dependencies = [
- "cala-money",
+ "cala-units",
  "creusot-std",
  "errlanes",
  "schemars 1.2.3",
@@ -359,7 +359,7 @@ dependencies = [
  "cached",
  "cala-cel-interpreter",
  "cala-core",
- "cala-money",
+ "cala-units",
  "chrono",
  "es-entity",
  "futures",
@@ -391,19 +391,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cala-money"
-version = "0.37.2-dev"
-dependencies = [
- "creusot-std",
- "errlanes",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "strum",
-]
-
-[[package]]
 name = "cala-perf"
 version = "0.37.2-dev"
 dependencies = [
@@ -419,6 +406,19 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "cala-units"
+version = "0.37.2-dev"
+dependencies = [
+ "creusot-std",
+ "errlanes",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "strum",
 ]
 
 [[package]]

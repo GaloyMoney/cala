@@ -1,7 +1,7 @@
 name: Creusot
 
-# Replays the committed Creusot proofs of cala-money and cala-core
-# (cala-money/VERIFICATION.md, cala-core/VERIFICATION.md).
+# Replays the committed Creusot proofs of cala-units and cala-core
+# (cala-units/VERIFICATION.md, cala-core/VERIFICATION.md).
 # Building the Creusot toolchain is slow (50 to 80 minutes on a cold cache), so
 # this runs only when something it depends on changes, and is not part of
 # `nix flake check`.
@@ -10,7 +10,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "cala-money/**"
+      - "cala-units/**"
       - "cala-core/**"
       - "why3find.json"
       - "why3find.proofs/**"
@@ -34,4 +34,4 @@ jobs:
         uses: DeterminateSystems/magic-nix-cache-action@v15
       - uses: actions/checkout@v7
       - name: Replay proofs
-        run: nix build .#cala-money-creusot -L
+        run: nix build .#cala-units-creusot -L

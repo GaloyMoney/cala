@@ -66,14 +66,14 @@ check-event-schemas: event-schemas
 fuzz:
 	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
 
-# Creusot proofs of the cala-money and cala-core contracts
-# (cala-money/VERIFICATION.md, cala-core/VERIFICATION.md).
+# Creusot proofs of the cala-units and cala-core contracts
+# (cala-units/VERIFICATION.md, cala-core/VERIFICATION.md).
 # `creusot-prove` searches for proofs and rewrites why3find.proofs/. The time
 # budget is 5 s per goal: the bit-level lemmas behind `mul_wide` and `div_wide`
 # and the generated precision conversions need 1 to 3 s and are not split
 # further by the tactics. Replay scales each recorded time by the measured
 # prover velocity (`time` in why3find.json). `creusot-replay` checks the
-# committed proofs and is what `nix build .#cala-money-creusot` runs. Both
+# committed proofs and is what `nix build .#cala-units-creusot` runs. Both
 # rewrite Cargo.lock: run `git checkout Cargo.lock` before committing.
 CREUSOT_PROVE_ARGS := --why3find-arg=--fast --why3find-arg=50ms \
 	--why3find-arg=--time --why3find-arg=5s
