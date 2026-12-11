@@ -2,7 +2,7 @@
 name = "cala-ledger-core"
 repository = "https://github.com/GaloyMoney/cala"
 description = "Double-entry and balance rules for cala, proved correct by Creusot"
-version = "0.38.0"
+version = "0.38.1-dev"
 edition = "2024"
 license = "Apache-2.0"
 
