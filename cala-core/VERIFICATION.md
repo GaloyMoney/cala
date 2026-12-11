@@ -8,9 +8,9 @@ library; see "The membership graph".
 double-entry check, the arithmetic of a balance, and the rules of the
 account-set membership graph. They carry contracts for
 the [Creusot](https://github.com/creusot-rs/creusot) verifier (v0.15.0) and are
-proved for **all inputs**, against the contracts of `cala-money`
-(`cala-money/VERIFICATION.md`), across the crate boundary. The conventions are
-the same as `cala-money`'s.
+proved for **all inputs**, against the contracts of `cala-units`
+(`cala-units/VERIFICATION.md`), across the crate boundary. The conventions are
+the same as `cala-units`'s.
 
 Nothing here affects a normal build. `cfg(creusot)` is set only by
 `cargo creusot`; without it every contract attribute disappears and
@@ -18,8 +18,9 @@ Nothing here affects a normal build. `cfg(creusot)` is set only by
 
 ## The specification model
 
-Every amount is a `SignedDecimal`, specified by `value38` (its value times
-`10^38`) and its exponent, as in `cala-money`.
+Every amount is a signed floating value, `SignedDecimal` of `cala-units`,
+specified by `value38` (its value times `10^38`) and its stored exponent
+(`max(0, scale)`), as in `cala-units`.
 
 **Double entry** (`legs.rs`). `net38(legs, currency, layer)` is the sum, over
 the legs of that currency and layer, of `+units.value38()` for a credit and
@@ -37,12 +38,13 @@ for `Debit`), `available38` (the net of the layer plus the nets below it, in
 the order `net(E) + (net(P) + net(S))`), and `cumulative_dr38` /
 `cumulative_cr38` (the totals from `Settled` up).
 
-**Currency.** `C` is any `cala_money::Currency`: a static one
+**Currency.** `C` is any `cala_units::Currency`: a static one
 (`BalanceTotals<Usd>`), or the default `AnyCurrency`, where the code is a
 stored value. The currency is stored once for all six totals, so they cannot
-differ. Every accessor returns a `SignedDecimalAmount<C>` in that currency.
-An operation that takes a second value (`try_apply`, `try_add`, `try_diff`)
-returns `CurrencyMismatch` exactly when the codes differ; with a static
+differ. Every accessor returns a `Quantity<C, SignedDecimal>` (money in
+that currency). An operation that takes a second value (`try_apply`,
+`try_add`, `try_diff`) returns `UnitMismatch` exactly when the codes differ;
+with a static
 currency that cannot happen, and mixing two currencies does not compile. The
 arithmetic and the invariant do not depend on `C`, so each contract is proved
 once for every currency.
@@ -52,8 +54,9 @@ once for every currency.
 exponent `e`. `step_ok(a, ea, b, eb)` holds when `a`, `b` and `a + b` are all
 representable at the finer exponent `max(ea, eb)`. The lemma
 `lemma_add_overflows` proves that `step_ok` is **exactly** the negation of
-`cala-money`'s `SignedDecimal::add_overflows`, so `step_ok` holds exactly when
-`checked_add` (or `checked_sub` with `-b`) succeeds.
+`cala-units`'s `add_overflows` (stated over the stored units and exponents),
+so `step_ok` holds exactly when `FixedPoint::checked_add` (or `checked_sub` with
+`-b`) succeeds.
 
 **The invariant of `BalanceTotals`** (`balance_ok`, the listed computations;
 the fallback bound of the handoff was not needed). A `BalanceTotals` exists
@@ -72,7 +75,7 @@ direction does; only `Credit` is listed.
 
 ### How a total accessor is proved
 
-`SignedDecimal::checked_add` and `checked_sub` state their overflow exactly:
+`FixedPoint::checked_add` and `checked_sub` state their overflow exactly:
 `Err(Overflow)` ⇒ `add_overflows`, and `Ok` ⇒ `!add_overflows`. `fit_add` /
 `fit_sub` (`fit.rs`) apply `lemma_add_overflows` to that contract, so their
 result is `Ok` exactly when `step_ok` holds; they perform no check of their
@@ -91,21 +94,22 @@ its accessors return the same proved values with the direction filled in, so a
 caller that wants an account's balances never names a direction or handles an
 error.
 
-Outside `cala-money`'s `decimal.rs`, the logic accessors of `SignedDecimal`
-(`negative_log`, `magnitude_log`) are opaque, so the type invariant
-(`exponent <= 38`) cannot be read from the fields. `cala-money` provides
-`SignedDecimal::lemma_invariant` for this, and `cala-core` calls it.
+Outside `cala-units`'s `decimal.rs`, the logic accessors of `FixedPoint`
+(`units_log`, `exponent_log`, `negative_log`) are opaque, so the type invariant
+(stored exponent `max(0, scale) <= 38`) cannot be read from the fields.
+`cala-units` provides `FixedPoint::lemma_invariant` for this, and `cala-core` calls
+it; it also gives the exponent of a sum, `max` of the operands' exponents.
 
 ### Rejection types
 
 Each function returns only the rejections it can produce (the types are
-`cala-money`'s, see its `VERIFICATION.md`):
+`cala-units`'s, see its `VERIFICATION.md`):
 
 | Returns | Functions |
 |---|---|
 | `Overflow` | `BalanceTotals::try_new` |
-| `CurrencyMismatch` | `try_into_static` |
-| `AmountRejection` (CurrencyMismatch, Overflow) | `try_apply`, `try_add`, `try_diff` |
+| `UnitMismatch` | `try_into_static` |
+| `QuantityRejection` (UnitMismatch, Overflow) | `try_apply`, `try_add`, `try_diff` |
 | `LegsRejection` (Unbalanced, Overflow) | `check_balanced` |
 
 `LegsRejection` is defined in `error.rs` with the errlanes derive
@@ -144,11 +148,11 @@ with `match`, so no proof depends on `PartialEq`.
 | `cumulative_dr(layer)`, `cumulative_cr(layer)` | `value38 ==` the matching logic function, in the totals' currency; total | proved |
 | `layer(layer)`, `cumulative_layer(layer)` | a `LayerTotals` whose `debit` and `credit` are `dr` / `cr` (or `cumulative_dr` / `cumulative_cr`) of the layer, with the same contracts | proved |
 | `normalized(side)` | a `NetBalances` of these totals and that side | proved |
-| `try_apply(layer, direction, amount)` | `Ok(b)`: same currency; the named total is `old + amount` at the exponent `checked_add` gives; the other five unchanged. `CurrencyMismatch` exactly when the amount's code differs. `Err(Overflow)` exactly when the codes match and that addition overflows or the result fails the invariant | proved |
-| `try_add(other)` | `Ok(b)`: same currency; each total is `self + other` at the finer exponent. `CurrencyMismatch` exactly when the codes differ. `Err(Overflow)` ⇒ the codes match and an addition overflows or the result fails the invariant | proved |
+| `try_apply(layer, direction, amount)` | `Ok(b)`: same currency; the named total is `old + amount` at the exponent `checked_add` gives; the other five unchanged. `UnitMismatch` exactly when the amount's code differs. `Err(Overflow)` exactly when the codes match and that addition overflows or the result fails the invariant | proved |
+| `try_add(other)` | `Ok(b)`: same currency; each total is `self + other` at the finer exponent. `UnitMismatch` exactly when the codes differ. `Err(Overflow)` ⇒ the codes match and an addition overflows or the result fails the invariant | proved |
 | `try_diff(since)` | as `try_add`, with each total `self - since` | proved |
 | `into_any()` | the same six totals; the runtime currency is the code of `C` | proved |
-| `try_into_static::<S>()` | `Ok(b)` ⇒ the same six totals; `CurrencyMismatch` exactly when the code is not `S::CODE` | proved |
+| `try_into_static::<S>()` | `Ok(b)` ⇒ the same six totals; `UnitMismatch` exactly when the code is not `S::CODE` | proved |
 | `NetBalances::net(layer)`, `settled()`, `pending()`, `encumbrance()` | `value38 == net38(layer, side)`, exponent the finer of the layer's two, in the totals' currency; total | proved |
 | `NetBalances::available(layer)` | `value38 == available38(layer, side)`, in the totals' currency; total | proved |
 | `NetBalances::exceeds(layer, limit)` | `result == (available38(layer, side) > limit.value38())` | proved |
@@ -157,8 +161,11 @@ with `match`, so no proof depends on `PartialEq`.
 | `total_add`, `total_sub` (private, `requires step_ok`) | the exact result; total | proved |
 | `lemma_rep_aligned`, `lemma_add_overflows`, `lemma_absent_group` | see `spec.rs`, `legs.rs` | proved |
 
-Totals: 222 certificate files for `cala-core`, 145 of them for the graph
-module (1653 in `why3find.proofs/` with `cala-money`'s).
+The account scale ceiling check is `cala_units::FixedPoint::fits_scale`, proved in
+`cala-units` (its `VERIFICATION.md`); the ledger calls it directly.
+
+Totals: 228 certificate files for `cala-core`, 145 of them for the graph
+module (1562 in `why3find.proofs/` with `cala-units`'s 1334).
 
 ## The membership graph
 
@@ -362,19 +369,19 @@ showed the same pair: removing the constructor's check failed
 ```sh
 make creusot-prove    # search for proofs, updating why3find.proofs/
 make creusot-replay   # check the committed proofs only
-nix build .#cala-money-creusot -L   # what CI runs (.github/workflows/creusot.yml)
+nix build .#cala-units-creusot -L   # what CI runs (.github/workflows/creusot.yml)
 ```
 
 Both make targets run `cargo creusot` on the packages under
-`[workspace.metadata.creusot] default-members` (`cala-money`,
+`[workspace.metadata.creusot] default-members` (`cala-units`,
 `cala-core`). `cargo creusot` rewrites `Cargo.lock`; run
-`git checkout Cargo.lock` before committing. See `cala-money/VERIFICATION.md`
+`git checkout Cargo.lock` before committing. See `cala-units/VERIFICATION.md`
 for the prover configuration, the why3find cache and how to see open goals.
 
 ## Limits
 
 - The proofs rest on Creusot, Why3 and the SMT solvers, on Creusot's
-  specifications of the standard library, and on `cala-money`'s contracts.
+  specifications of the standard library, and on `cala-units`'s contracts.
 - The graph proofs also rest on the nine assumed contracts above.
 - Termination of the graph functions is proved loop by loop, not as a
   property of each function; see "Termination".
