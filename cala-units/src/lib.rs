@@ -121,12 +121,8 @@ mod unit;
 #[cfg(not(creusot))]
 mod std_traits;
 
-#[cfg(any(feature = "sqlx", test))]
+// Postgres forms; each submodule carries its own feature gate.
 mod pg;
-#[cfg(all(feature = "sqlx", feature = "serde"))]
-mod pg_json;
-#[cfg(feature = "sqlx")]
-mod pg_units;
 #[cfg(all(feature = "json-schema", feature = "serde"))]
 mod schema;
 #[cfg(all(feature = "json-schema", feature = "serde"))]

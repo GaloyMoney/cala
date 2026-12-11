@@ -6,7 +6,7 @@
 //! - [`CurrencyInfo`]: `{"code", "minor_units_per_major", "is_iso"}`.
 //!
 //! Money in a static currency at a static scale is a `BIGINT` instead
-//! (`pg_units.rs`): its currency and scale are in the type and are not stored.
+//! (`units.rs`): its currency and scale are in the type and are not stored.
 //!
 //! This module has no arithmetic and is not part of the Creusot run.
 
