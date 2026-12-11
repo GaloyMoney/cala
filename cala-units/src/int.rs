@@ -17,6 +17,8 @@ use crate::{
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
+use crate::{Rounding, decimal::rescaled_magnitude};
+#[cfg(creusot)]
 use creusot_std::macros::*;
 
 mod sealed {
@@ -45,9 +47,16 @@ pub trait Integer: sealed::Sealed + Copy {
     /// `MAX` or negative and not zero.
     #[cfg_attr(creusot, ensures(match result {
         Some(r) => r.int_log() == if negative { -magnitude@ } else { magnitude@ },
-        None => true,
+        None => !Self::fits_log(negative, magnitude@),
     }))]
     fn from_sign_magnitude(negative: bool, magnitude: u128) -> Option<Self>;
+
+    /// Whether `from_sign_magnitude` accepts this sign and magnitude: for an
+    /// unsigned type a magnitude up to `MAX` that is not negative (zero may
+    /// carry the sign), for a signed type a magnitude up to `MAX`.
+    #[cfg(creusot)]
+    #[logic]
+    fn fits_log(negative: bool, magnitude: creusot_std::logic::Int) -> bool;
 }
 
 macro_rules! unsigned_integer {
@@ -69,9 +78,15 @@ impl Integer for $t {
         (false, self as u128)
     }
 
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn fits_log(negative: bool, magnitude: creusot_std::logic::Int) -> bool {
+        pearlite! { (!negative || magnitude == 0) && magnitude <= <$t>::MAX@ }
+    }
+
     #[cfg_attr(creusot, ensures(match result {
         Some(r) => r.int_log() == if negative { -magnitude@ } else { magnitude@ },
-        None => true,
+        None => !Self::fits_log(negative, magnitude@),
     }))]
     // The range is checked on the line before the cast.
     #[allow(clippy::cast_possible_truncation, clippy::cast_lossless)]
@@ -107,9 +122,15 @@ impl Integer for $t {
         (self < 0, self.unsigned_abs() as u128)
     }
 
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn fits_log(_negative: bool, magnitude: creusot_std::logic::Int) -> bool {
+        pearlite! { magnitude <= <$t>::MAX@ }
+    }
+
     #[cfg_attr(creusot, ensures(match result {
         Some(r) => r.int_log() == if negative { -magnitude@ } else { magnitude@ },
-        None => true,
+        None => !Self::fits_log(negative, magnitude@),
     }))]
     // The magnitude is checked to be at most `MAX` before the cast.
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_lossless)]
@@ -163,7 +184,8 @@ pub(crate) fn int_rational<S: Sign, I: Integer>(k: I) -> Rational<S> {
 /// The whole number `k` as a decimal at scale 0, exactly.
 #[cfg_attr(creusot, requires(!S::signed_log() ==> k.int_log() >= 0))]
 #[cfg_attr(creusot, ensures(result.value38() == k.int_log() * pow10_spec(38)
-    && result.scale_log() == 0 && result.exponent_log() == 0))]
+    && result.scale_log() == 0 && result.exponent_log() == 0
+    && result.units_log() == if k.int_log() < 0 { -k.int_log() } else { k.int_log() }))]
 pub(crate) fn int_fixed<S: Sign, I: Integer>(k: I) -> FixedPoint<AnyScale, S> {
     let (negative, magnitude) = k.sign_magnitude();
     proof_assert!(pow10_spec(0) == 1);
@@ -173,13 +195,15 @@ pub(crate) fn int_fixed<S: Sign, I: Integer>(k: I) -> FixedPoint<AnyScale, S> {
     r
 }
 
-/// The whole number `k` at the static scale `N`, exactly: `Overflow` when its
-/// units do not fit, `Inexact` at a negative scale when `k` is not a
+/// The whole number `k` at the static scale `N`, exactly: `Overflow` exactly
+/// when its units do not fit, `Inexact` at a negative scale when `k` is not a
 /// multiple of `10^-N`.
 #[cfg_attr(creusot, requires(!S::signed_log() ==> k.int_log() >= 0))]
 #[cfg_attr(creusot, ensures(match result {
     Ok(r) => r.value38() == k.int_log() * pow10_spec(38),
-    Err(RescaleRejection::Overflow(_)) => true,
+    Err(RescaleRejection::Overflow(_)) => rescaled_magnitude(
+        if k.int_log() < 0 { -k.int_log() } else { k.int_log() },
+        0, 0, AtScale::<N>.scale_log(), Rounding::TowardZero) == None,
     Err(RescaleRejection::Inexact(_)) => AtScale::<N>.scale_log() < 0,
 }))]
 pub(crate) fn int_fixed_at<const N: i8, S: Sign, I: Integer>(
@@ -221,12 +245,18 @@ pub(crate) fn mul_signed_int<Sc: Scale, I: Integer>(
     }
 }
 
-/// A decimal as an integer, exactly: `Inexact` when it has a fractional part,
-/// `Overflow` when it does not fit the type (a negative value into an
+/// A decimal as an integer, exactly: `Inexact` exactly when it has a
+/// fractional part, `Overflow` exactly when its magnitude does not fit in
+/// 128 bits or the value does not fit the type (a negative value into an
 /// unsigned type included).
 #[cfg_attr(creusot, ensures(match result {
     Ok(n) => n.int_log() * pow10_spec(38) == x.value38(),
-    Err(_) => true,
+    Err(RescaleRejection::Overflow(_)) => whole_fixed_overflows::<I>(x.units_log(),
+        x.exponent_log(), x.scale_log(), x.negative_log(), x.mag38()),
+    Err(RescaleRejection::Inexact(_)) => rescaled_magnitude(x.units_log(), x.exponent_log(),
+        x.scale_log(), 0, Rounding::TowardZero) != None
+        && 0 < x.scale_log()
+        && x.units_log() % pow10_spec(x.exponent_log()) != 0,
 }))]
 pub(crate) fn whole_fixed<Sc: Scale, S: Sign, I: Integer>(
     x: FixedPoint<Sc, S>,
@@ -236,14 +266,59 @@ pub(crate) fn whole_fixed<Sc: Scale, S: Sign, I: Integer>(
         Err(e) => return Err(e),
     };
     let negative = x.stored_negative();
+    proof_assert!(magnitude@ * pow10_spec(38) == x.mag38());
+    // Whole: `units == magnitude * 10^exponent`, so no digit is dropped.
+    proof_assert!({
+        x.lemma_invariant();
+        lemma_pow10_pos(38 - x.exponent_log());
+        lemma_pow10_add(x.exponent_log(), 38 - x.exponent_log());
+        true
+    });
+    proof_assert!(x.mag38() == x.units_log() * pow10_spec(38 - x.exponent_log()));
+    proof_assert!(magnitude@ * pow10_spec(38)
+        == (magnitude@ * pow10_spec(x.exponent_log())) * pow10_spec(38 - x.exponent_log()));
+    proof_assert!({
+        lemma_scale_cmp(
+            x.units_log(),
+            magnitude@ * pow10_spec(x.exponent_log()),
+            pow10_spec(38 - x.exponent_log()),
+        );
+        x.units_log() == magnitude@ * pow10_spec(x.exponent_log())
+    });
+    proof_assert!({
+        lemma_pow10_mul_divides(magnitude@, x.exponent_log(), x.exponent_log());
+        x.units_log() % pow10_spec(x.exponent_log()) == 0
+    });
+    proof_assert!({
+        lemma_mul_div_pow10(magnitude@, 38);
+        (magnitude@ * pow10_spec(38)) / pow10_spec(38) == magnitude@
+    });
+    proof_assert!(x.mag38() / pow10_spec(38) == magnitude@);
     match I::from_sign_magnitude(negative, magnitude) {
         Some(n) => {
-            proof_assert!(magnitude@ * pow10_spec(38) == x.mag38());
             proof_assert!(negative ==>
                 n.int_log() * pow10_spec(38) == -(magnitude@ * pow10_spec(38)));
             Ok(n)
         }
         None => Err(RescaleRejection::Overflow(Overflow)),
+    }
+}
+
+/// When `whole_fixed` into `I` overflows: the magnitude does not fit in 128
+/// bits at scale 0, or it is whole and does not fit `I` with its sign.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn whole_fixed_overflows<I: Integer>(
+    units: creusot_std::logic::Int,
+    exponent: creusot_std::logic::Int,
+    scale: creusot_std::logic::Int,
+    negative: bool,
+    mag38: creusot_std::logic::Int,
+) -> bool {
+    pearlite! {
+        rescaled_magnitude(units, exponent, scale, 0, Rounding::TowardZero) == None
+            || (!(0 < scale && units % pow10_spec(exponent) != 0)
+                && !I::fits_log(negative, mag38 / pow10_spec(38)))
     }
 }
 
@@ -253,7 +328,8 @@ pub(crate) fn whole_fixed<Sc: Scale, S: Sign, I: Integer>(
 #[cfg_attr(creusot, ensures(match result {
     Ok(n) => n.int_log() == r.snum_log() && r.den_log() == 1,
     Err(RescaleRejection::Inexact(_)) => r.den_log() != 1,
-    Err(RescaleRejection::Overflow(_)) => r.den_log() == 1,
+    Err(RescaleRejection::Overflow(_)) => r.den_log() == 1
+        && !I::fits_log(r.negative_log(), r.num_log()),
 }))]
 pub(crate) fn whole_rational<S: Sign, I: Integer>(r: Rational<S>) -> Result<I, RescaleRejection> {
     if r.den() != 1 {
@@ -292,12 +368,14 @@ impl<$($generics)*> From<$t> for FixedPoint<AnyScale, $sign> {
 impl<const N: i8, $($generics)*> TryFrom<$t> for FixedPoint<AtScale<N>, $sign> {
     type Error = RescaleRejection;
 
-    /// The whole number `value` at the scale `N`, exactly: `Overflow` when
-    /// its units do not fit, `Inexact` at a negative scale when it is not a
-    /// multiple of `10^-N`.
+    /// The whole number `value` at the scale `N`, exactly: `Overflow` exactly
+    /// when its units do not fit, `Inexact` at a negative scale when it is
+    /// not a multiple of `10^-N`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.value38() == value@ * pow10_spec(38),
-        Err(RescaleRejection::Overflow(_)) => true,
+        Err(RescaleRejection::Overflow(_)) => rescaled_magnitude(
+            if value@ < 0 { -value@ } else { value@ },
+            0, 0, AtScale::<N>.scale_log(), Rounding::TowardZero) == None,
         Err(RescaleRejection::Inexact(_)) => AtScale::<N>.scale_log() < 0,
     }))]
     fn try_from(value: $t) -> Result<Self, RescaleRejection> {
@@ -317,13 +395,18 @@ macro_rules! into_integer {
 impl<Sc: Scale, S: Sign> TryFrom<FixedPoint<Sc, S>> for $t {
     type Error = RescaleRejection;
 
-    /// The value as this integer type, exactly: `Inexact` when it has a
-    /// fractional part (round first, with `round::<AtScale<0>>`), `Overflow`
-    /// when it does not fit (a negative value into an unsigned type
-    /// included; for a signed type, a magnitude above `MAX`).
+    /// The value as this integer type, exactly: `Inexact` exactly when it has
+    /// a fractional part (round first, with `round::<AtScale<0>>`),
+    /// `Overflow` exactly when it does not fit (a negative value into an
+    /// unsigned type included; for a signed type, a magnitude above `MAX`).
     #[cfg_attr(creusot, ensures(match result {
         Ok(n) => n@ * pow10_spec(38) == value.value38(),
-        Err(_) => true,
+        Err(RescaleRejection::Overflow(_)) => whole_fixed_overflows::<$t>(value.units_log(),
+            value.exponent_log(), value.scale_log(), value.negative_log(), value.mag38()),
+        Err(RescaleRejection::Inexact(_)) => rescaled_magnitude(value.units_log(),
+            value.exponent_log(), value.scale_log(), 0, Rounding::TowardZero) != None
+            && 0 < value.scale_log()
+            && value.units_log() % pow10_spec(value.exponent_log()) != 0,
     }))]
     fn try_from(value: FixedPoint<Sc, S>) -> Result<$t, RescaleRejection> {
         whole_fixed(value)
@@ -334,11 +417,12 @@ impl<S: Sign> TryFrom<Rational<S>> for $t {
     type Error = RescaleRejection;
 
     /// The value as this integer type, exactly: `Inexact` exactly when it is
-    /// not whole, `Overflow` when it does not fit.
+    /// not whole, `Overflow` exactly when it is whole and does not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(n) => n@ == value.snum_log() && value.den_log() == 1,
         Err(RescaleRejection::Inexact(_)) => value.den_log() != 1,
-        Err(RescaleRejection::Overflow(_)) => value.den_log() == 1,
+        Err(RescaleRejection::Overflow(_)) => value.den_log() == 1
+            && !<$t as Integer>::fits_log(value.negative_log(), value.num_log()),
     }))]
     fn try_from(value: Rational<S>) -> Result<$t, RescaleRejection> {
         whole_rational(value)
