@@ -8,7 +8,7 @@
         "prover": "alt-ergo",
         "time": 0.005
       },
-      "vc_rescale_to_E": { "prover": "alt-ergo", "time": 0.035 },
+      "vc_rescale_to_E": { "prover": "z3", "time": 0.138 },
       "vc_rescale_to_U": { "prover": "alt-ergo", "time": 0.004 }
     }
   }

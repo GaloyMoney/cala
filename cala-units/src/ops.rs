@@ -354,7 +354,11 @@ impl Rational<Unsigned> {
         Ok(r) => exists<b: Rational<Unsigned>> other.is_value_log(b)
             && r.snum_log() * (self.den_log() * b.den_log())
                 == (self.num_log() * b.den_log() - b.num_log() * self.den_log()) * r.den_log(),
-        Err(_) => true,
+        // Subtracting zero adds magnitudes; anything else takes the
+        // difference.
+        Err(_) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                b.num_log() == 0),
     }))]
     // Takes the unsigned numbers only (`u64` among the integers): to
     // subtract a signed integer, `Rational::<Signed>::from(self)` first.
@@ -362,6 +366,11 @@ impl Rational<Unsigned> {
         let b = other.to_rational();
         let (sa, sb) = (Rational::<Signed>::from(self), Rational::<Signed>::from(b));
         proof_assert!(sa.snum_log() == self.num_log() && sb.snum_log() == b.num_log());
+        proof_assert!({
+            sa.lemma_invariant();
+            sb.lemma_invariant();
+            !sa.negative_log() && !sb.negative_log()
+        });
         sa.sub_signed_core(sb)
     }
 
@@ -375,7 +384,8 @@ impl Rational<Unsigned> {
             } else {
                 r.num_log() == 0
             },
-        Err(_) => true,
+        Err(_) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(), false),
     }))]
     pub fn saturating_sub<F: Number<Unsigned>>(
         self,
@@ -395,7 +405,10 @@ impl Rational<Signed> {
         Ok(r) => exists<b: Rational<Signed>> other.is_value_log(b)
             && r.snum_log() * (self.den_log() * b.den_log())
                 == (self.snum_log() * b.den_log() - b.snum_log() * self.den_log()) * r.den_log(),
-        Err(_) => true,
+        // The magnitudes add when `self` and `-other` have the same sign.
+        Err(_) => exists<b: Rational<Signed>> other.is_value_log(b)
+            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                self.negative_log() == (!b.negative_log() && b.num_log() != 0)),
     }))]
     pub fn checked_sub<F: Number<Signed>>(self, other: F) -> Result<Rational<Signed>, Overflow> {
         self.sub_signed_core(other.to_rational())
@@ -1059,7 +1072,10 @@ impl<Sc: Scale> Subtrahend<Sc, Signed> for Rational<Signed> {
                     && r.snum_log() * (a.den_log() * self.den_log())
                         == (a.snum_log() * self.den_log() - self.snum_log() * a.den_log())
                             * r.den_log(),
-                Err(_) => true,
+                Err(_) => exists<a: Rational<Signed>> lhs.is_value_log(a)
+                    && crate::sum_overflows(a.num_log(), a.den_log(), self.num_log(),
+                        self.den_log(),
+                        a.negative_log() == (!self.negative_log() && self.num_log() != 0)),
             }
         }
     }
@@ -1177,7 +1193,10 @@ impl<Sc: Scale> Subtrahend<Sc, Signed> for $t {
                     && r.snum_log() * (a.den_log() * b.den_log())
                         == (a.snum_log() * b.den_log() - b.snum_log() * a.den_log())
                             * r.den_log(),
-                Err(_) => true,
+                Err(_) => exists<a: Rational<Signed>, b: Rational<Signed>> lhs.is_value_log(a)
+                    && self.is_value_log(b)
+                    && crate::sum_overflows(a.num_log(), a.den_log(), b.num_log(), b.den_log(),
+                        a.negative_log() == (!b.negative_log() && b.num_log() != 0)),
             }
         }
     }

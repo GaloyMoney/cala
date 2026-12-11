@@ -1483,15 +1483,23 @@ impl<Sc: Scale> FixedPoint<Sc, Unsigned> {
 }
 
 impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
-    /// The magnitude as a whole number, exactly: `Inexact` when it has a
-    /// fractional part (round first, with `round::<AtScale<0>>`), `Overflow`
-    /// when it does not fit in 128 bits.
+    /// The magnitude as a whole number, exactly: `Inexact` exactly when it
+    /// has a fractional part (round first, with `round::<AtScale<0>>`),
+    /// `Overflow` exactly when it does not fit in 128 bits (the conditions of
+    /// `rescale_in` to scale 0).
     #[cfg_attr(creusot, ensures(match result {
         Ok(n) => n@ * pow10_spec(38) == self.mag38(),
-        Err(_) => true,
+        Err(RescaleRejection::Overflow(_)) => rescaled_magnitude(self.units_log(),
+            self.exponent_log(), self.scale_log(), 0, Rounding::TowardZero) == None,
+        Err(RescaleRejection::Inexact(_)) => rescaled_magnitude(self.units_log(),
+            self.exponent_log(), self.scale_log(), 0, Rounding::TowardZero) != None
+            && 0 < self.scale_log()
+            && self.units_log() % pow10_spec(self.exponent_log()) != 0,
     }))]
     pub(crate) fn whole_magnitude(self) -> Result<u128, RescaleRejection> {
-        match self.rescale_in(AnyScale::from_raw(0)) {
+        let zero = AnyScale::from_raw(0);
+        proof_assert!(zero.scale_log() == 0);
+        match self.rescale_in(zero) {
             Ok(r) => {
                 proof_assert!({
                     r.lemma_invariant();
