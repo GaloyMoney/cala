@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_spells_ge": { "prover": "cvc5", "time": 0.058 } }
+  }
+}
