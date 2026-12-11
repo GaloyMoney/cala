@@ -8,17 +8,20 @@
 //! error.
 //!
 //! This module is not part of the Creusot run: `cargo creusot` does not
-//! enable the `sqlx` feature. The conversions are pure functions, unit-tested
-//! directly.
+//! enable the `sqlx` feature. The conversions it calls are in `bigint.rs`,
+//! which is, and are proved there.
 
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
 use sqlx::postgres::{PgArgumentBuffer, PgHasArrayType, PgTypeInfo, PgValueRef, Postgres};
 use sqlx::{Decode, Encode, Type};
 
+use crate::bigint::{
+    bigint_to_signed_unscaled, bigint_to_unscaled, signed_unscaled_to_bigint, unscaled_to_bigint,
+};
 use crate::{
-    AnyScale, AtScale, FixedPoint, Negative, NonZero, Overflow, Quantity, Scale, Sign, Signed,
-    StaticCurrency, SubUnitScale, Unsigned,
+    AnyScale, AtScale, FixedPoint, NonZero, Quantity, Scale, Sign, Signed, StaticCurrency,
+    SubUnitScale, Unsigned,
 };
 
 /// Zero was read where a non-zero value is required.
@@ -32,32 +35,6 @@ impl core::fmt::Display for ZeroAmount {
 }
 
 impl std::error::Error for ZeroAmount {}
-
-/// The count as a `BIGINT`. `Overflow` when it is above `i64::MAX`.
-fn unscaled_to_bigint(units: u128) -> Result<i64, Overflow> {
-    i64::try_from(units).map_err(|_| Overflow)
-}
-
-/// The signed count as a `BIGINT`. `Overflow` when the magnitude is above
-/// `i64::MAX`.
-fn signed_unscaled_to_bigint(negative: bool, units: u128) -> Result<i64, Overflow> {
-    let magnitude = unscaled_to_bigint(units)?;
-    if negative {
-        magnitude.checked_neg().ok_or(Overflow)
-    } else {
-        Ok(magnitude)
-    }
-}
-
-/// The count in a `BIGINT`. `Negative` when it is below zero.
-fn bigint_to_unscaled(value: i64) -> Result<u128, Negative> {
-    u128::try_from(value).map_err(|_| Negative)
-}
-
-/// The sign and magnitude in a `BIGINT`.
-fn bigint_to_signed_unscaled(value: i64) -> (bool, u128) {
-    (value < 0, u128::from(value.unsigned_abs()))
-}
 
 macro_rules! bigint_type {
     ($ty:ty, [$($generics:tt)*]) => {

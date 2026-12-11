@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_bigint_to_unscaled": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_from_u128": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_unsigned_abs": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

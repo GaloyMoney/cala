@@ -68,10 +68,18 @@ Not part of the Creusot run (behind cargo features or `cfg(test)`):
 normal form, an exact value its fraction in lowest terms by an unproved
 greatest common divisor; unit tests check equal values hash alike).
 
+`pg_units.rs` (`BIGINT`) is sqlx glue only: the count conversions it calls
+are in `bigint.rs`, which is always compiled and proved (P1). `pg.rs`
+(`NUMERIC`) is not proved:
+
+| Item | Why it is not proved |
+|---|---|
+| `pg::try_encode`, `pg::decode`, `pg::decode_binary` (units and exponent to and from base-10000 digit groups, weight and display scale) | The code is built on iterator chains and slice and integer methods that Creusot 0.15 has no specification for (`take_while`, `zip`, `rev`, `u128::pow`, `split_first_chunk`, `as_chunks`, `from_be_bytes`). A round-trip proof would mean rewriting the functions as index loops and stating a base-10000 digit theory for `raw::narrow`, the padding of the lowest group and the weight, which is out of proportion to the unit tests that pin the layout and round-trip the edge values (`u128::MAX` at scales 0, 37 and 38, `10^38`, zero at a scale). `decode` alone, against the value the groups denote, is the most tractable next step. |
+
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1334 files for `cala-units` (1562 with `cala-core`'s 228).
+`why3find.proofs/`: 1341 files for `cala-units` (1569 with `cala-core`'s 228).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of
@@ -114,6 +122,7 @@ and `divisible_above` in `spec.rs`).
 | M5 | `allocate`: the parts add up exactly; each is its share rounded down or up | proved |
 | M6 | `NonZero` | proved |
 | M7 | Interest: `AnnualRate::from_percent` and `factor`, `simple_interest` (exact), `InterestAccrual::new`, `accrue`, `total` (exact) | proved |
+| P1 | The Postgres `BIGINT` form (`bigint.rs`, used by `pg_units.rs`): `unscaled_to_bigint` (the count; `Overflow` exactly above `i64::MAX`), `signed_unscaled_to_bigint` (`-units` or `units`; `Overflow` exactly when the magnitude is above `i64::MAX`, so `i64::MIN` is never written), `bigint_to_unscaled` (`Negative` exactly below zero), `bigint_to_signed_unscaled` (sign and magnitude). Round trips: a count written reads back (`unscaled_round_trip`, `signed_unscaled_round_trip`, zero unsigned), and a `BIGINT` read writes back unchanged for all but `i64::MIN` (`bigint_round_trip`) | proved |
 | A1 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds | proved, except where a contract is marked one-directional (the `Overflow` of the decimal cores `mul_decimal` and `div_decimal`, `simple_interest`, `convert`, `InterestAccrual::total`, the integer accessors, the generic `round::<T>` / `rescale::<T>` error sides on quantities, the error sides of `Rational::signed_sub` / `saturating_sub` and of the signed `Rational` subtrahend) |
 
 ### Notes on the proofs

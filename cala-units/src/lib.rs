@@ -92,6 +92,7 @@ pub mod spec;
 
 pub mod aliases;
 mod allocate;
+mod bigint;
 mod calc;
 mod currency;
 // No arithmetic, and the derives it needs are not in the Creusot build.
