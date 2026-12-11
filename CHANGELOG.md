@@ -1,3 +1,15 @@
+# [cala release v0.38.0](https://github.com/GaloyMoney/cala/releases/tag/0.38.0)
+
+
+
+### Features
+
+- [**breaking**] Number, quantity and money layers (cala-units v2) (#956)
+
+### Miscellaneous Tasks
+
+- Bump cached (#957)
+
 # [cala release v0.37.1](https://github.com/GaloyMoney/cala/releases/tag/0.37.1)
 
 
