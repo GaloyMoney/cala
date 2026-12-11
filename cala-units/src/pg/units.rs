@@ -19,6 +19,7 @@ use sqlx::{Decode, Encode, Type};
 use super::bigint::{
     bigint_to_signed_unscaled, bigint_to_unscaled, signed_unscaled_to_bigint, unscaled_to_bigint,
 };
+use super::numeric::glue::NUMERIC;
 use crate::{
     AnyScale, AtScale, FixedPoint, NonZero, Quantity, Scale, Sign, Signed, StaticCurrency,
     SubUnitScale, Unsigned,
@@ -131,7 +132,7 @@ impl<C: StaticCurrency, const X: u8, S: Sign> Type<Postgres>
     for Quantity<C, FixedPoint<SubUnitScale<X>, S>>
 {
     fn type_info() -> PgTypeInfo {
-        PgTypeInfo::with_name("numeric")
+        NUMERIC
     }
 }
 

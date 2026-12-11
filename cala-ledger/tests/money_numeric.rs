@@ -105,6 +105,61 @@ async fn numeric_array_round_trip() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The types are declared by OID, so sqlx never looks them up by name. A
+/// lookup happens between parsing and binding an array argument and drops
+/// an unnamed prepared statement (see the next test).
+#[test]
+fn numeric_is_declared_by_oid() {
+    use cala_units::{currencies::Usd, FixedPoint, Money, SubUnitScale};
+    use sqlx::postgres::{types::Oid, PgHasArrayType, Postgres};
+    use sqlx::Type;
+
+    let numeric = Some(Oid(1700));
+    assert_eq!(
+        <SignedDecimal as Type<Postgres>>::type_info().oid(),
+        numeric
+    );
+    assert_eq!(
+        <cala_units::Decimal as Type<Postgres>>::type_info().oid(),
+        numeric
+    );
+    assert_eq!(
+        <Money<Usd, FixedPoint<SubUnitScale<10>>> as Type<Postgres>>::type_info().oid(),
+        numeric
+    );
+    assert_eq!(
+        <SignedDecimal as PgHasArrayType>::array_type_info().oid(),
+        Some(Oid(1231))
+    );
+}
+
+/// On a fresh connection (empty type cache), inside a transaction, a
+/// non-persistent statement (the unnamed prepared statement es-entity uses
+/// under a sampled trace) binds a decimal array. With `numeric` declared by
+/// name, sqlx looked the element type up between Parse and Bind, which
+/// dropped the unnamed statement: "unnamed prepared statement does not
+/// exist" (SQLSTATE 26000).
+#[tokio::test]
+async fn numeric_array_binds_in_a_transaction_without_persistence() -> anyhow::Result<()> {
+    use sqlx::Connection as _;
+
+    let mut conn = sqlx::PgConnection::connect(&std::env::var("PG_CON")?).await?;
+    let mut tx = conn.begin().await?;
+    let values = vec![value("1.5"), value("2")];
+    let back: Vec<SignedDecimal> = sqlx::query_scalar("SELECT $1::numeric[]")
+        .bind(&values)
+        .persistent(false)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert_eq!(
+        back.into_iter().map(parts).collect::<Vec<_>>(),
+        values.into_iter().map(parts).collect::<Vec<_>>()
+    );
+    tx.rollback().await?;
+    conn.close().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn unsigned_decimal_rejects_negative_numeric() -> anyhow::Result<()> {
     let pool = helpers::init_pool().await?;
