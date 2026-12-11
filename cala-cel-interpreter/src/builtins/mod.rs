@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cala_money::{MulRejection, Overflow, SignedDecimal};
+use cala_units::{Overflow, ScaleRejection, SignedDecimal};
 use cel::{
     extractors::{Arguments, This},
     objects::Value,
@@ -92,12 +92,13 @@ pub(crate) fn decimal_sub(Arguments(args): Arguments) -> Result<Value> {
 
 pub(crate) fn decimal_mul(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
-    let res = left.checked_mul(right).map_err(|rejection| {
-        let message = match rejection {
-            MulRejection::Overflow(_) => "overflow",
-            MulRejection::PrecisionTooFine(_) => "more than 38 decimal places",
-        };
-        ExecutionError::function_error("decimal.Mul", message)
+    // Exact: the product of the normalized operands, at the sum of their scales.
+    let (left, right) = (left.normalize(), right.normalize());
+    let res = left.checked_mul(right).map_err(|e| match e {
+        ScaleRejection::ScaleOutOfRange(_) => {
+            ExecutionError::function_error("decimal.Mul", "more than 38 decimal places")
+        }
+        ScaleRejection::Overflow(_) => ExecutionError::function_error("decimal.Mul", "overflow"),
     })?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }

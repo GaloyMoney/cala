@@ -69,7 +69,7 @@ impl EvalContext {
 
 #[cfg(test)]
 mod tests {
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
     use es_entity::clock::Clock;
     use serde_json::json;
 

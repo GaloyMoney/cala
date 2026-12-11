@@ -491,8 +491,8 @@ async fn add_members_batch() -> anyhow::Result<()> {
         .find(journal.id(), recipient_set.id(), btc)
         .await?;
     assert_eq!(
-        recipient_balance.balances().settled().value(),
-        recipient_set_balance.balances().settled().value()
+        recipient_balance.balances().settled().number(),
+        recipient_set_balance.balances().settled().number()
     );
     assert_eq!(
         recipient_balance.snapshot.entry_id(),
@@ -508,8 +508,8 @@ async fn add_members_batch() -> anyhow::Result<()> {
         .find(journal.id(), sender_set.id(), btc)
         .await?;
     assert_eq!(
-        sender_balance.balances().settled().value(),
-        sender_set_balance.balances().settled().value()
+        sender_balance.balances().settled().number(),
+        sender_set_balance.balances().settled().number()
     );
 
     // The grandparent receives both sides of the same transaction, so
@@ -519,7 +519,7 @@ async fn add_members_batch() -> anyhow::Result<()> {
         .find(journal.id(), parent_set.id(), btc)
         .await?;
     assert_eq!(
-        parent_balance.balances().settled().value(),
+        parent_balance.balances().settled().number(),
         helpers::dec("0")
     );
 
@@ -1410,8 +1410,8 @@ async fn balances() -> anyhow::Result<()> {
         .find(journal.id(), recipient_set.id(), btc)
         .await?;
     assert_eq!(
-        recipient_balance.balances().settled().value(),
-        recipient_set_balance.balances().settled().value()
+        recipient_balance.balances().settled().number(),
+        recipient_set_balance.balances().settled().number()
     );
     assert_eq!(
         recipient_balance.snapshot.entry_id(),
@@ -1427,8 +1427,8 @@ async fn balances() -> anyhow::Result<()> {
         .find(journal.id(), sender_set.id(), btc)
         .await?;
     assert_eq!(
-        sender_balance.balances().settled().value(),
-        sender_set_balance.balances().settled().value()
+        sender_balance.balances().settled().number(),
+        sender_set_balance.balances().settled().number()
     );
     assert_eq!(
         sender_balance.snapshot.entry_id(),
@@ -1442,7 +1442,7 @@ async fn balances() -> anyhow::Result<()> {
         .find(journal.id(), parent_set.id(), btc)
         .await?;
     assert_eq!(
-        parent_balance.balances().settled().value(),
+        parent_balance.balances().settled().number(),
         helpers::dec("0")
     );
 

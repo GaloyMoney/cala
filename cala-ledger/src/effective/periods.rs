@@ -89,7 +89,7 @@ impl EffectivePeriods {
     }
 
     /// `count` consecutive periods starting at `gte`.
-    pub fn try_from_count(
+    pub fn try_from_unscaled(
         granularity: PeriodGranularity,
         gte: NaiveDate,
         count: usize,
@@ -215,7 +215,7 @@ mod tests {
         balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
     };
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
     use chrono::Utc;
     use std::collections::HashMap;
 
@@ -268,7 +268,8 @@ mod tests {
         );
 
         let days =
-            EffectivePeriods::try_from_count(PeriodGranularity::Day, date(2024, 2, 28), 3).unwrap();
+            EffectivePeriods::try_from_unscaled(PeriodGranularity::Day, date(2024, 2, 28), 3)
+                .unwrap();
         assert_eq!(
             days.dates().dates(),
             &[
@@ -300,8 +301,8 @@ mod tests {
         assert!(EffectivePeriods::try_new(Day, jan_1, jan_1 + chrono::Days::new(401)).is_err());
         assert!(EffectivePeriods::try_new(Day, jan_1, jan_1 + chrono::Days::new(400)).is_ok());
         assert!(EffectivePeriods::try_new(Day, NaiveDate::MIN, jan_1).is_err());
-        assert!(EffectivePeriods::try_from_count(Month, jan_1, 0).is_err());
-        assert!(EffectivePeriods::try_from_count(Day, jan_1, 401).is_err());
+        assert!(EffectivePeriods::try_from_unscaled(Month, jan_1, 0).is_err());
+        assert!(EffectivePeriods::try_from_unscaled(Day, jan_1, 401).is_err());
     }
 
     fn balance_id() -> BalanceId {
@@ -368,10 +369,10 @@ mod tests {
                 (
                     p.start,
                     p.end,
-                    p.range.open.balances().settled().value(),
-                    p.range.period.balances().settled().value(),
+                    p.range.open.balances().settled().number(),
+                    p.range.period.balances().settled().number(),
                     p.range.period.snapshot.version(),
-                    p.range.close.balances().settled().value(),
+                    p.range.close.balances().settled().number(),
                 )
             })
             .collect();
@@ -398,13 +399,16 @@ mod tests {
                 ),
             ],
         );
-        assert_eq!(series.opening().unwrap().balances().settled().value(), d(0));
         assert_eq!(
-            series.closing().unwrap().balances().settled().value(),
+            series.opening().unwrap().balances().settled().number(),
+            d(0)
+        );
+        assert_eq!(
+            series.closing().unwrap().balances().settled().number(),
             d(200)
         );
         let total = series.total_activity().unwrap();
-        assert_eq!(total.balances().settled().value(), d(200));
+        assert_eq!(total.balances().settled().number(), d(200));
         assert_eq!(total.snapshot.version(), 4);
     }
 
@@ -421,7 +425,7 @@ mod tests {
 
         let first = &series.periods[0].range;
         for balance in [&first.open, &first.period, &first.close] {
-            assert_eq!(balance.balances().settled().value(), SignedDecimal::ZERO);
+            assert_eq!(balance.balances().settled().number(), SignedDecimal::ZERO);
             assert_eq!(balance.snapshot.version(), 0);
             assert_eq!(
                 balance.snapshot.entry_id(),
@@ -433,31 +437,31 @@ mod tests {
 
         let second = &series.periods[1].range;
         assert_eq!(
-            second.open.balances().settled().value(),
+            second.open.balances().settled().number(),
             SignedDecimal::ZERO
         );
         assert_eq!(
-            second.period.balances().settled().value(),
+            second.period.balances().settled().number(),
             SignedDecimal::from(70)
         );
         assert_eq!(second.period.snapshot.version(), 3);
         assert_eq!(
-            second.close.balances().settled().value(),
+            second.close.balances().settled().number(),
             SignedDecimal::from(70)
         );
 
         for trailing in &series.periods[2..] {
             assert_eq!(
-                trailing.range.open.balances().settled().value(),
+                trailing.range.open.balances().settled().number(),
                 SignedDecimal::from(70)
             );
             assert_eq!(
-                trailing.range.period.balances().settled().value(),
+                trailing.range.period.balances().settled().number(),
                 SignedDecimal::ZERO
             );
             assert_eq!(trailing.range.period.snapshot.version(), 0);
             assert_eq!(
-                trailing.range.close.balances().settled().value(),
+                trailing.range.close.balances().settled().number(),
                 SignedDecimal::from(70)
             );
         }

@@ -1,4 +1,4 @@
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use cel_interpreter::{CelContext, CelConversionRejection, CelExpression};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -105,7 +105,7 @@ impl AccountVelocityLimit {
             // The balances seen from the side the limit is enforced on.
             let balances = snapshot.totals().normalized(limit.enforcement_direction);
             if balances.exceeds(limit.layer, limit.amount) {
-                let requested = balances.available(limit.layer).value();
+                let requested = balances.available(limit.layer).number();
                 let err = LimitExceededError {
                     account_id: snapshot.account_id(),
                     currency: snapshot.currency(),

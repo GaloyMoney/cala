@@ -110,7 +110,7 @@ cargo fuzz run -s none cel_compile -- \
 5. **`BalanceSnapshot` arithmetic overflow panic** (fixed).
    `BalanceSnapshot::available` → `BalanceAmount::rollup` panicked with
    "balance overflow" when layer balances summed past the 128-bit limit of
-   `cala_money::SignedDecimal` (previously `rust_decimal`'s `Add` panicked
+   `cala_units::SignedDecimal` (previously `rust_decimal`'s `Add` panicked
    past `Decimal::MAX`, ~7.9e28). `BalanceSnapshot` now holds a
    `cala-core` `BalanceTotals`, whose invariant, proved with
    Creusot, says every value an accessor derives fits. Totals that break it

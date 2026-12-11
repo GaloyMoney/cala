@@ -145,11 +145,11 @@ async fn main() -> anyhow::Result<()> {
         .await?;
     println!(
         "sender settled BTC: {}",
-        sender_balance.balances().settled().value()
+        sender_balance.balances().settled().number()
     );
     println!(
         "recipient settled BTC: {}",
-        recipient_balance.balances().settled().value()
+        recipient_balance.balances().settled().number()
     );
 
     Ok(())

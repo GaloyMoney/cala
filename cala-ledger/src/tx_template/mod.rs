@@ -8,7 +8,7 @@ mod values;
 pub mod error;
 
 use cala_core::{check_balanced, Leg, LegsRejection};
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
 use es_entity::Ensured;

@@ -298,7 +298,7 @@ async fn poster_blocks_on_open_synchronous_attach_then_fans_into_new_parent() ->
         .find(journal.id(), sync_set.id(), usd)
         .await?;
     assert_eq!(
-        parent_balance.balances().settled().value(),
+        parent_balance.balances().settled().number(),
         dec("5"),
         "the synchronous parent must include the concurrent posting's entries"
     );

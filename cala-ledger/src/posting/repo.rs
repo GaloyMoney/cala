@@ -74,7 +74,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 
 use crate::{
-    balance::BalanceSnapshot, journal::JournalValues, velocity::VelocityContextAccountValues,
+    account::ScaleCeilings, balance::BalanceSnapshot, journal::JournalValues,
+    velocity::VelocityContextAccountValues,
 };
 
 use crate::{
@@ -161,6 +162,9 @@ pub(super) struct AccountMeta {
     pub locked: bool,
     pub eventually_consistent: bool,
     pub is_account_set: bool,
+    /// The account's per-currency scale ceiling overrides, from its latest
+    /// event's config.
+    pub scale_ceilings: ScaleCeilings,
 }
 
 /// Everything the flow reads, in one statement.
@@ -185,7 +189,7 @@ pub(super) struct AncestorState {
 struct SeedRow(AccountId, AccountSetId);
 
 #[derive(Deserialize)]
-struct AccountRow(AccountId, String, bool, bool);
+struct AccountRow(AccountId, String, bool, bool, Option<ScaleCeilings>);
 
 #[derive(Deserialize)]
 struct ControlRow(
@@ -472,7 +476,14 @@ impl PostingRepo {
                 ) AS "seeds",
                 (
                     SELECT jsonb_agg(jsonb_build_array(
-                        a.id, a.status::text, a.eventually_consistent, a.is_account_set
+                        a.id, a.status::text, a.eventually_consistent, a.is_account_set,
+                        (
+                            SELECT e.event -> 'values' -> 'config' -> 'scale_ceilings'
+                            FROM cala_account_events e
+                            WHERE e.id = a.id
+                            ORDER BY e.sequence DESC
+                            LIMIT 1
+                        )
                     ))
                     FROM cala_accounts a
                     WHERE a.id = ANY($1::uuid[])
@@ -555,7 +566,8 @@ impl PostingRepo {
             SELECT
                 (
                     SELECT jsonb_agg(jsonb_build_array(
-                        a.id, a.status::text, a.eventually_consistent, a.is_account_set
+                        a.id, a.status::text, a.eventually_consistent, a.is_account_set,
+                        NULL::jsonb
                     ))
                     FROM cala_accounts a
                     WHERE a.id = ANY($1::uuid[])
@@ -821,13 +833,14 @@ impl PostingRepo {
     fn index_accounts(rows: Vec<AccountRow>) -> HashMap<AccountId, AccountMeta> {
         rows.into_iter()
             .map(
-                |AccountRow(id, status, eventually_consistent, is_account_set)| {
+                |AccountRow(id, status, eventually_consistent, is_account_set, scale_ceilings)| {
                     (
                         id,
                         AccountMeta {
                             locked: status == "locked",
                             eventually_consistent,
                             is_account_set,
+                            scale_ceilings: scale_ceilings.unwrap_or_default(),
                         },
                     )
                 },

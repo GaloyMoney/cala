@@ -8,7 +8,7 @@
 //! `effective_balance` fuzz target drives. It must not be reachable from any
 //! other build.
 
-use cala_money::Overflow;
+use cala_units::Overflow;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use crate::{
     entry::EntryValues,
     primitives::{AccountId, Currency, EntryId, JournalId, Layer},
 };
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 
 use crate::balance::snapshot::Snapshots;
 
@@ -39,8 +39,8 @@ impl OracleLayer {
         let totals = snapshot.totals();
         let stamp = snapshot.stamp(layer);
         Self {
-            dr_balance: totals.dr(layer).value(),
-            cr_balance: totals.cr(layer).value(),
+            dr_balance: totals.dr(layer).number(),
+            cr_balance: totals.cr(layer).number(),
             entry_id: stamp.entry_id,
             modified_at: stamp.modified_at,
         }
@@ -535,7 +535,7 @@ mod tests {
         assert_eq!(snapshot.entry_id(), entry.id);
         assert_eq!(snapshot.version(), 1);
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(1)
         );
     }
@@ -608,7 +608,7 @@ mod tests {
         assert_eq!(snapshot.entry_id(), entry.id);
         assert_eq!(snapshot.version(), 1);
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(2)
         );
     }
@@ -640,7 +640,7 @@ mod tests {
         assert_eq!(snapshot.entry_id(), entry.id);
         assert_eq!(snapshot.version(), 2);
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(2)
         );
     }
@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(snapshot.entry_id(), entry.id);
         assert_eq!(snapshot.version(), 1);
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(1)
         );
 
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(snapshot.entry_id(), entry_two.id);
         assert_eq!(snapshot.version(), 2);
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(2)
         );
     }
@@ -717,12 +717,12 @@ mod tests {
         assert_eq!(snapshot.version(), 1);
 
         assert_eq!(
-            snapshot.totals().cr(Layer::Settled).value(),
+            snapshot.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(3)
         );
         assert_eq!(snapshot.stamp(Layer::Settled).entry_id, entry_two.id);
         assert_eq!(
-            snapshot.totals().cr(Layer::Pending).value(),
+            snapshot.totals().cr(Layer::Pending).number(),
             SignedDecimal::from(1)
         );
         assert_eq!(snapshot.entry_id(), snapshot.stamp(Layer::Pending).entry_id);
@@ -779,7 +779,7 @@ mod tests {
             "the new entry lands after every pre-existing row on its date"
         );
         assert_eq!(
-            last.totals().cr(Layer::Settled).value(),
+            last.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(3),
             "cumulative must chain off the last rewritten row's shifted \
              total (1 orig + 1 diff = 2), plus this entry's own delta (+1)"
@@ -843,8 +843,8 @@ mod tests {
     ) -> (SignedDecimal, SignedDecimal, Stamp) {
         let totals = s.snapshot.totals();
         (
-            totals.dr(layer).value(),
-            totals.cr(layer).value(),
+            totals.dr(layer).number(),
+            totals.cr(layer).number(),
             s.snapshot.stamp(layer),
         )
     }

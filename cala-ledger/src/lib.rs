@@ -13,7 +13,7 @@
 //! This is a toy example that brings all pieces together end-to-end.
 //! Not recommended for real use.
 //! ```rust
-//! use cala_ledger::{account::*, journal::*, money::SignedDecimal, tx_template::*, *};
+//! use cala_ledger::{account::*, journal::*, money::SignedDecimal,tx_template::*, *};
 //! use uuid::uuid;
 //!
 //! async fn init_cala(journal_id: JournalId) -> anyhow::Result<CalaLedger, anyhow::Error> {
@@ -130,7 +130,7 @@
 //!
 //!     let expected_balance = SignedDecimal::from(-1); // Define the expected balance
 //!     // `balances()` gives the balances seen from the account's normal side.
-//!     assert_eq!(account_balance.balances().settled().value(), expected_balance);
+//!     assert_eq!(account_balance.balances().settled().number(), expected_balance);
 //!     Ok(())
 //! }
 //! ```
@@ -179,7 +179,7 @@ pub mod velocity;
 
 pub mod error;
 /// The money types cala uses, re-exported so consumers use the same version.
-pub use cala_money as money;
+pub use cala_units as money;
 pub use error::CalaFault;
 pub use es_entity;
 pub use es_entity::errlanes;

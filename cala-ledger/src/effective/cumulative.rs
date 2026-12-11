@@ -199,7 +199,7 @@ mod tests {
         balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
     };
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
     use chrono::Utc;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(entries.len(), 4);
         let (first_date, zero) = entries[0];
         assert_eq!(first_date, date(2024, 1, 31));
-        assert_eq!(zero.balances().settled().value(), SignedDecimal::ZERO);
+        assert_eq!(zero.balances().settled().number(), SignedDecimal::ZERO);
         assert_eq!(zero.snapshot.version(), 0);
         assert_eq!(zero.snapshot.entry_id(), EntryId::from(UNASSIGNED_ENTRY_ID));
         assert_eq!(zero.snapshot.modified_at().timestamp(), 0);
@@ -371,7 +371,7 @@ mod tests {
             &BalanceRange::try_new(Some(open.clone()), close.clone(), 3).unwrap(),
         );
         assert_eq!(
-            real_open.period.balances().settled().value(),
+            real_open.period.balances().settled().number(),
             SignedDecimal::from(50)
         );
         assert_eq!(real_open.period.snapshot.version(), 3);
@@ -399,7 +399,7 @@ mod tests {
             .unwrap()
             .unwrap();
         for balance in [&all_zero.open, &all_zero.period, &all_zero.close] {
-            assert_eq!(balance.balances().settled().value(), SignedDecimal::ZERO);
+            assert_eq!(balance.balances().settled().number(), SignedDecimal::ZERO);
             assert_eq!(balance.snapshot.version(), 0);
         }
 

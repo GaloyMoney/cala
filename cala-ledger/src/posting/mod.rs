@@ -337,7 +337,7 @@ impl Postings {
             .await
     }
 
-    // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
+    // `LimitExceededError` carries two signed floating values; errlanes delegation
     // cannot box it, so the rejection stays above clippy's size threshold.
     #[allow(clippy::result_large_err)]
     async fn apply_prepared(
@@ -531,6 +531,16 @@ impl Postings {
                 return Err(ValidatePostingRejection::AccountLocked {
                     posting: attribution.record(),
                     account_id,
+                });
+            }
+            let currency = entry.currency();
+            let ceiling = meta.scale_ceilings.ceiling(currency);
+            if !entry.units().fits_scale(ceiling) {
+                return Err(ValidatePostingRejection::EntryFinerThanCeiling {
+                    posting: attribution.record(),
+                    account_id,
+                    currency,
+                    ceiling,
                 });
             }
         }

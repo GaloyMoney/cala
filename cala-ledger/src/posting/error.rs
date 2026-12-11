@@ -1,6 +1,6 @@
 use crate::param::ParamDefaultRejection;
 use crate::{param::*, primitives::*};
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use cel_interpreter::*;
 use es_entity::errlanes;
 
@@ -105,7 +105,7 @@ pub enum PreparePostingRejection {
     AmountOutOfRange {
         posting: PostingRef,
         #[source]
-        source: cala_money::Overflow,
+        source: cala_units::Overflow,
     },
     /// The template yields more entries than an entry sequence (`u32`) can
     /// number.
@@ -140,6 +140,21 @@ pub enum ValidatePostingRejection {
     AccountLocked {
         posting: PostingRef,
         account_id: AccountId,
+    },
+    /// An entry has a non-zero digit finer than the account's scale ceiling
+    /// for its currency.
+    #[rejection(code = "CALA_POSTING_ENTRY_FINER_THAN_CEILING")]
+    #[error(
+        "EntryFinerThanCeiling: account {} accepts {} down to scale {}",
+        account_id,
+        currency,
+        ceiling
+    )]
+    EntryFinerThanCeiling {
+        posting: PostingRef,
+        account_id: AccountId,
+        currency: Currency,
+        ceiling: i8,
     },
     #[rejection(code = "CALA_POSTING_JOURNAL_NOT_FOUND")]
     #[error("JournalNotFound: {}", journal_id)]
@@ -177,7 +192,7 @@ pub enum ApplyPostingRejection {
     /// batch's entries are added.
     #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE", from)]
     #[error("Posting amount out of range")]
-    AmountOutOfRange(#[source] cala_money::Overflow),
+    AmountOutOfRange(#[source] cala_units::Overflow),
 }
 
 /// Batch preparation reuses single-posting preparation and adds cross-input checks.
@@ -301,7 +316,7 @@ impl From<sqlx::Error> for PostWrite {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
-    use cala_money::ParseMoneyRejection;
+    use cala_units::ParseRejection;
     use es_entity::errlanes::{Level, Rejection, ResultExt};
     use std::error::Error;
 
@@ -323,6 +338,7 @@ mod contract_tests {
             ValidatePostingRejection::AccountNotFound { posting, .. }
             | ValidatePostingRejection::EntryTargetsAccountSet { posting, .. }
             | ValidatePostingRejection::AccountLocked { posting, .. }
+            | ValidatePostingRejection::EntryFinerThanCeiling { posting, .. }
             | ValidatePostingRejection::JournalNotFound { posting, .. }
             | ValidatePostingRejection::JournalLocked { posting, .. } => posting,
         }
@@ -447,11 +463,8 @@ mod contract_tests {
                 .unwrap();
             assert_eq!(detail.type_name, "currency");
             assert!(matches!(
-                detail
-                    .source()
-                    .unwrap()
-                    .downcast_ref::<ParseMoneyRejection>(),
-                Some(ParseMoneyRejection::InvalidCurrencyCode)
+                detail.source().unwrap().downcast_ref::<ParseRejection>(),
+                Some(ParseRejection::InvalidCurrencyCode)
             ));
         }
         assert_eq!(

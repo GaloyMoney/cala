@@ -8,16 +8,16 @@ use cala_ledger::{account_set::NewAccountSet, balance::AccountBalance, tx_templa
 
 fn assert_balance_amounts_eq(actual: &AccountBalance, expected: &AccountBalance) {
     assert_eq!(
-        actual.balances().settled().value(),
-        expected.balances().settled().value()
+        actual.balances().settled().number(),
+        expected.balances().settled().number()
     );
     assert_eq!(
-        actual.balances().pending().value(),
-        expected.balances().pending().value()
+        actual.balances().pending().number(),
+        expected.balances().pending().number()
     );
     assert_eq!(
-        actual.balances().encumbrance().value(),
-        expected.balances().encumbrance().value()
+        actual.balances().encumbrance().number(),
+        expected.balances().encumbrance().number()
     );
 }
 
@@ -27,30 +27,30 @@ fn assert_balance_amounts_sum(
     second: &AccountBalance,
 ) {
     assert_eq!(
-        actual.balances().settled().value(),
+        actual.balances().settled().number(),
         first
             .balances()
             .settled()
-            .value()
-            .checked_add(second.balances().settled().value())
+            .number()
+            .checked_add(second.balances().settled().number())
             .unwrap()
     );
     assert_eq!(
-        actual.balances().pending().value(),
+        actual.balances().pending().number(),
         first
             .balances()
             .pending()
-            .value()
-            .checked_add(second.balances().pending().value())
+            .number()
+            .checked_add(second.balances().pending().number())
             .unwrap()
     );
     assert_eq!(
-        actual.balances().encumbrance().value(),
+        actual.balances().encumbrance().number(),
         first
             .balances()
             .encumbrance()
-            .value()
-            .checked_add(second.balances().encumbrance().value())
+            .number()
+            .checked_add(second.balances().encumbrance().number())
             .unwrap()
     );
 }
@@ -442,7 +442,7 @@ async fn list_current_balances_for_eventually_consistent_account_set() -> anyhow
             journal.id(),
             ec_set.id(),
             currency,
-            inline_balances[&currency].balances().settled().value(),
+            inline_balances[&currency].balances().settled().number(),
         )
         .await?;
     }

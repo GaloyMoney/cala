@@ -27,7 +27,7 @@ use cala_ledger::{
     balance::error::BalanceNotFound,
     job::Jobs,
     journal::NewJournal,
-    money::SignedDecimal,
+    money::{AnyScale, SignedDecimal},
     posting::{PostingRejection, ValidatePostingRejection},
     primitives::{BalanceRollup, Layer},
     tx_template::Params,
@@ -47,6 +47,8 @@ fn posts_total(n: usize) -> SignedDecimal {
     post_amount()
         .checked_mul(helpers::dec_int(n))
         .expect("post total does not overflow")
+        .rescale_to(AnyScale::try_new(0).expect("scale 0"))
+        .expect("an integer total")
 }
 
 struct Fixture {
@@ -193,7 +195,7 @@ async fn assert_member_sum(
             .find(fixture.journal_id, m.id(), currency)
             .await
         {
-            Ok(b) => sum = sum.checked_add(b.balances().settled().value())?,
+            Ok(b) => sum = sum.checked_add(b.balances().settled().number())?,
             Err(cala_ledger::errlanes::Fail::Rejected(BalanceNotFound(..))) => {}
             Err(e) => return Err(e.into()),
         }
@@ -359,8 +361,8 @@ async fn streaming_rollup_matches_inline_set_history() -> anyhow::Result<()> {
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        ec_bal.balances().settled().value(),
-        inline_bal.balances().settled().value()
+        ec_bal.balances().settled().number(),
+        inline_bal.balances().settled().number()
     );
     assert_eq!(
         ec_bal.snapshot.version(),
@@ -695,7 +697,7 @@ async fn synchronous_plain_account_is_readable_immediately() -> anyhow::Result<(
         .balances()
         .find(fixture.journal_id, recipient, usd)
         .await?;
-    assert_eq!(bal.balances().settled().value(), expected);
+    assert_eq!(bal.balances().settled().number(), expected);
     Ok(())
 }
 
@@ -746,7 +748,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.balances().settled().value(),
+        bal.balances().settled().number(),
         expected,
         "EC set balance must be complete immediately after the fence",
     );
@@ -758,7 +760,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find_cumulative(fixture.journal_id, ec_set.id(), usd, today)
         .await?;
     assert_eq!(
-        effective.balances().settled().value(),
+        effective.balances().settled().number(),
         expected,
         "cumulative-effective EC balance must be complete immediately after the fence",
     );
@@ -797,7 +799,7 @@ async fn await_completion_fences_backlog_and_renews() -> anyhow::Result<()> {
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.balances().settled().value(),
+        bal.balances().settled().number(),
         expected,
         "second fence must reflect the second backlog immediately",
     );
@@ -914,7 +916,7 @@ async fn await_frontier_waits_for_a_previously_captured_sequence() -> anyhow::Re
         .find(fixture.journal_id, ec_set.id(), usd)
         .await?;
     assert_eq!(
-        bal.balances().settled().value(),
+        bal.balances().settled().number(),
         expected,
         "EC set balance must be complete once the captured frontier is reached",
     );
@@ -1052,13 +1054,13 @@ async fn streaming_rollup_folds_backdated_batch_like_sequential() -> anyhow::Res
             .find_cumulative(fixture.journal_id, inline_set.id(), usd, date)
             .await?;
         assert_eq!(
-            ec_bal.balances().settled().value(),
-            inline_bal.balances().settled().value(),
+            ec_bal.balances().settled().number(),
+            inline_bal.balances().settled().number(),
             "settled at {date}"
         );
         assert_eq!(
-            ec_bal.balances().pending().value(),
-            inline_bal.balances().pending().value(),
+            ec_bal.balances().pending().number(),
+            inline_bal.balances().pending().number(),
             "pending at {date}"
         );
     }
@@ -1316,10 +1318,13 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
             ("encumbrance", Layer::Encumbrance),
         ] {
             assert_eq!(
-                (ec.totals().dr(layer).value(), ec.totals().cr(layer).value()),
                 (
-                    inline.totals().dr(layer).value(),
-                    inline.totals().cr(layer).value()
+                    ec.totals().dr(layer).number(),
+                    ec.totals().cr(layer).number()
+                ),
+                (
+                    inline.totals().dr(layer).number(),
+                    inline.totals().cr(layer).number()
                 ),
                 "{name} amounts on {date}"
             );

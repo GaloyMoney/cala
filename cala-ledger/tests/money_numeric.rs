@@ -1,16 +1,16 @@
-//! `cala-money`'s Postgres `NUMERIC` codec against a real database: the
+//! `cala-units`'s Postgres `NUMERIC` codec against a real database: the
 //! exponent survives a round trip, and Postgres aligns scales itself.
 
 mod helpers;
 
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 
 fn value(text: &str) -> SignedDecimal {
     text.parse().unwrap()
 }
 
-fn parts(v: SignedDecimal) -> (bool, u128, u8) {
-    (v.is_negative(), v.units(), v.exponent())
+fn parts(v: SignedDecimal) -> (bool, u128, i8) {
+    (v.is_negative(), v.unscaled(), v.scale())
 }
 
 #[tokio::test]
@@ -52,7 +52,7 @@ async fn numeric_addition_is_exact_at_the_finer_exponent() -> anyhow::Result<()>
         .fetch_one(&pool)
         .await?;
     assert_eq!(sum.to_string(), "1.23456789001");
-    assert_eq!(sum.exponent(), 11);
+    assert_eq!(sum.scale(), 11);
     Ok(())
 }
 
@@ -70,7 +70,7 @@ async fn numeric_sum_over_mixed_exponents() -> anyhow::Result<()> {
         .fetch_one(&pool)
         .await?;
     assert_eq!(sum.to_string(), "3.49999999");
-    assert_eq!(sum.exponent(), 8);
+    assert_eq!(sum.scale(), 8);
     Ok(())
 }
 
@@ -108,7 +108,7 @@ async fn numeric_array_round_trip() -> anyhow::Result<()> {
 #[tokio::test]
 async fn unsigned_decimal_rejects_negative_numeric() -> anyhow::Result<()> {
     let pool = helpers::init_pool().await?;
-    let result: Result<cala_money::Decimal, _> = sqlx::query_scalar("SELECT '-1.5'::numeric")
+    let result: Result<cala_units::Decimal, _> = sqlx::query_scalar("SELECT '-1.5'::numeric")
         .fetch_one(&pool)
         .await;
     assert!(result.is_err());

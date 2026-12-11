@@ -15,7 +15,7 @@
 //! Needs `PG_CON` (the repo's dev Postgres); each case uses fresh random
 //! journal/account ids, so cases and other suites do not interfere.
 
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 
@@ -43,7 +43,8 @@ struct OracleTxn {
 }
 
 fn units(units: u128, exponent: u8) -> SignedDecimal {
-    SignedDecimal::try_new(false, units, exponent).expect("exponent at most 38")
+    let scale = i8::try_from(exponent).expect("exponent at most 38");
+    SignedDecimal::try_from_parts(false, units, scale).expect("exponent at most 38")
 }
 
 fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
@@ -293,14 +294,14 @@ fn diff_rows(
         let amounts = |s: &EffectiveBalanceSnapshot| {
             let totals = s.snapshot.totals();
             [
-                totals.dr(Layer::Settled).value(),
-                totals.cr(Layer::Settled).value(),
-                totals.dr(Layer::Pending).value(),
-                totals.cr(Layer::Pending).value(),
-                totals.dr(Layer::Encumbrance).value(),
-                totals.cr(Layer::Encumbrance).value(),
+                totals.dr(Layer::Settled).number(),
+                totals.cr(Layer::Settled).number(),
+                totals.dr(Layer::Pending).number(),
+                totals.cr(Layer::Pending).number(),
+                totals.dr(Layer::Encumbrance).number(),
+                totals.cr(Layer::Encumbrance).number(),
             ]
-            .map(|amount| (amount, amount.exponent()))
+            .map(|amount| (amount, amount.scale()))
         };
         if amounts(e) != amounts(a) {
             out.push((
@@ -474,7 +475,7 @@ async fn backdated_finer_entry_rewrites_later_rows() -> anyhow::Result<()> {
     assert_eq!(rows.len(), 3);
     for row in rows {
         assert_eq!(
-            row.snapshot.totals().cr(Layer::Settled).value().exponent(),
+            row.snapshot.totals().cr(Layer::Settled).number().scale(),
             11,
             "{}",
             row.effective

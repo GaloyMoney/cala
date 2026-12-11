@@ -719,7 +719,7 @@ impl BalanceRepo {
 #[cfg(test)]
 mod tests {
     use crate::balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp};
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
     use chrono::{NaiveDate, Utc};
 
     use super::BalanceRepo;
@@ -810,7 +810,7 @@ mod tests {
             .await?;
         assert_eq!(read.snapshot.version(), WIDE_VERSION);
         assert_eq!(
-            read.totals().cr(Layer::Settled).value(),
+            read.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(5)
         );
         Ok(())
@@ -851,7 +851,7 @@ mod tests {
             .await?;
         assert_eq!(read.snapshot.version(), WIDE_VERSION);
         assert_eq!(
-            read.totals().cr(Layer::Settled).value(),
+            read.totals().cr(Layer::Settled).number(),
             SignedDecimal::from(5)
         );
 

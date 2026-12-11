@@ -52,6 +52,12 @@ impl Account {
         self.update(AccountUpdate::builder().status(status).build())
     }
 
+    /// The ceiling in force for `currency`: the override, else the
+    /// currency's minor scale.
+    pub fn scale_ceiling(&self, currency: Currency) -> i8 {
+        self.values.config.scale_ceilings.ceiling(currency)
+    }
+
     pub fn update(&mut self, update: impl Into<AccountUpdate>) -> es_entity::Idempotent<()> {
         let AccountUpdate {
             external_id,
@@ -231,6 +237,10 @@ pub struct NewAccount {
     pub(super) eventually_consistent: bool,
     #[builder(default, setters(vis = "pub(crate)"))]
     pub(super) is_account_set: bool,
+    /// Per-currency overrides of the finest scale the account accepts; a
+    /// currency without one accepts entries down to its minor unit.
+    #[builder(default)]
+    pub(super) scale_ceilings: ScaleCeilings,
     #[builder(into, setters(vis = "pub(crate)"))]
     velocity_context_values: Option<VelocityContextAccountValues>,
     #[builder(into)]
@@ -362,6 +372,7 @@ impl NewAccount {
             config: AccountConfig {
                 is_account_set: self.is_account_set,
                 eventually_consistent: self.eventually_consistent,
+                scale_ceilings: self.scale_ceilings,
             },
         }
     }

@@ -261,7 +261,7 @@ mod tests {
     mod new_snapshots_with_limit_enforcement {
         use super::*;
 
-        use cala_money::SignedDecimal;
+        use cala_units::SignedDecimal;
         use chrono::Utc;
         use es_entity::clock::Clock;
         use std::collections::HashMap;
@@ -554,13 +554,13 @@ mod tests {
 
             assert_eq!(snapshots[0].version(), version + 1);
             assert_eq!(
-                snapshots[0].totals().dr(Layer::Settled).value(),
+                snapshots[0].totals().dr(Layer::Settled).number(),
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
             assert_eq!(snapshots[1].version(), version + 2);
             assert_eq!(
-                snapshots[1].totals().cr(Layer::Settled).value(),
+                snapshots[1].totals().cr(Layer::Settled).number(),
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }

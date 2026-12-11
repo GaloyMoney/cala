@@ -23,7 +23,7 @@ pub enum ParamValueRejection {
     InvalidDecimal {
         input: String,
         #[source]
-        source: cala_money::ParseMoneyRejection,
+        source: cala_units::ParseRejection,
     },
     #[rejection(code = "PARAM_INVALID_DATE")]
     #[error("Could not parse {} as Date: {}", input, source)]

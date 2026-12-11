@@ -1,4 +1,4 @@
-use cala_money::{AnySignedAmount, SignedDecimal};
+use cala_units::{AnyCurrency, Quantity, SignedDecimal};
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::*;
@@ -23,8 +23,8 @@ pub struct EntryValues {
 
 impl EntryValues {
     /// The entry's units in its currency.
-    pub fn amount(&self) -> AnySignedAmount {
-        AnySignedAmount::new(self.units, self.currency)
+    pub fn amount(&self) -> Quantity<AnyCurrency, SignedDecimal> {
+        Quantity::new(self.units, self.currency)
     }
 }
 

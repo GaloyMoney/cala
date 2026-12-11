@@ -109,7 +109,7 @@ async fn batch_of_postings_on_overlapping_accounts_chains_balances() -> anyhow::
         .find(journal.id(), sender.id(), "BTC".parse().unwrap())
         .await?;
     assert_eq!(
-        balance.totals().dr(Layer::Settled).value(),
+        balance.totals().dr(Layer::Settled).number(),
         dec_int(5 * BTC_PER_POSTING)
     );
     // Five postings x two BTC entries against this account: the snapshot chain
@@ -180,13 +180,13 @@ async fn batch_result_matches_the_same_postings_run_one_at_a_time() -> anyhow::R
             .find(journal.id(), looped_sender.id(), currency)
             .await?;
         assert_eq!(
-            batched.totals().dr(Layer::Settled).value(),
-            looped.totals().dr(Layer::Settled).value()
+            batched.totals().dr(Layer::Settled).number(),
+            looped.totals().dr(Layer::Settled).number()
         );
         assert_eq!(batched.snapshot.version(), looped.snapshot.version());
         assert_eq!(
-            batched.totals().dr(Layer::Pending).value(),
-            looped.totals().dr(Layer::Pending).value()
+            batched.totals().dr(Layer::Pending).number(),
+            looped.totals().dr(Layer::Pending).number()
         );
     }
     Ok(())
@@ -232,11 +232,11 @@ async fn batch_spans_journals_and_templates() -> anyhow::Result<()> {
         .find(journal_b.id(), sender.id(), btc)
         .await?;
     assert_eq!(
-        in_a.totals().dr(Layer::Settled).value(),
+        in_a.totals().dr(Layer::Settled).number(),
         dec_int(2 * BTC_PER_POSTING)
     );
     assert_eq!(
-        in_b.totals().dr(Layer::Settled).value(),
+        in_b.totals().dr(Layer::Settled).number(),
         dec_int(BTC_PER_POSTING)
     );
     Ok(())
@@ -436,8 +436,8 @@ async fn concurrent_overlapping_batches_do_not_deadlock() -> anyhow::Result<()> 
     let mut total_cr = dec("0");
     for account_id in accounts {
         let balance = cala.balances().find(journal.id(), account_id, btc).await?;
-        total_dr = total_dr.checked_add(balance.totals().dr(Layer::Settled).value())?;
-        total_cr = total_cr.checked_add(balance.totals().cr(Layer::Settled).value())?;
+        total_dr = total_dr.checked_add(balance.totals().dr(Layer::Settled).number())?;
+        total_cr = total_cr.checked_add(balance.totals().cr(Layer::Settled).number())?;
     }
     assert_eq!(total_dr, total_cr);
     assert_eq!(total_dr, dec_int(6 * 4 * 3 * BTC_PER_POSTING));
@@ -866,11 +866,11 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         .find(journal_b.id(), set_b.id(), btc)
         .await?;
     assert_eq!(
-        a_in_a.totals().dr(Layer::Settled).value(),
+        a_in_a.totals().dr(Layer::Settled).number(),
         dec_int(BTC_PER_POSTING)
     );
     assert_eq!(
-        b_in_b.totals().dr(Layer::Settled).value(),
+        b_in_b.totals().dr(Layer::Settled).number(),
         dec_int(BTC_PER_POSTING)
     );
 
@@ -883,7 +883,7 @@ async fn a_multi_journal_batch_does_not_cross_ancestor_sets_between_journals() -
         assert!(
             stray.is_err(),
             "{label} must have no balance row, got {:?}",
-            stray.ok().map(|b| b.totals().dr(Layer::Settled).value())
+            stray.ok().map(|b| b.totals().dr(Layer::Settled).number())
         );
     }
     Ok(())

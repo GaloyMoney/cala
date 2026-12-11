@@ -93,7 +93,7 @@ pub struct NewEntry {
     #[builder(default)]
     pub(super) layer: Layer,
     #[builder(into)]
-    pub(super) units: cala_money::SignedDecimal,
+    pub(super) units: cala_units::SignedDecimal,
     #[builder(into)]
     pub(super) currency: Currency,
     #[builder(default)]
@@ -115,6 +115,11 @@ impl NewEntry {
     /// `(account, currency)` pairs in the same pre-insert statement.
     pub(crate) fn currency(&self) -> Currency {
         self.currency
+    }
+
+    /// The entry's units, for the posting flow's scale ceiling check.
+    pub(crate) fn units(&self) -> cala_units::SignedDecimal {
+        self.units
     }
 }
 
@@ -164,7 +169,7 @@ mod tests {
             .layer(Layer::Settled)
             .entry_type("ENTRY_TYPE")
             .sequence(1u32)
-            .units(cala_money::SignedDecimal::from(1))
+            .units(cala_units::SignedDecimal::from(1))
             .currency(currency)
             .direction(DebitOrCredit::Debit)
             .maybe_metadata(Some(serde_json::Value::String(String::new())))

@@ -68,7 +68,7 @@ async fn transaction_post() -> anyhow::Result<()> {
         .find(journal.id(), recipient_account.id(), "BTC".parse().unwrap())
         .await?;
     assert_eq!(
-        recipient_balance.balances().settled().value(),
+        recipient_balance.balances().settled().number(),
         dec_int(1290 * 2)
     );
     let all_balances = cala
@@ -82,7 +82,7 @@ async fn transaction_post() -> anyhow::Result<()> {
         .get(&(journal.id(), sender_account.id(), "BTC".parse().unwrap()))
         .unwrap();
     assert_eq!(
-        sender_balance.balances().settled().value(),
+        sender_balance.balances().settled().number(),
         dec_int(-1290 * 2)
     );
 
@@ -238,13 +238,13 @@ async fn postings_whose_sum_does_not_fit_are_rejected() -> anyhow::Result<()> {
     let usd = "USD".parse().unwrap();
     let sender_balance = cala.balances().find(journal.id(), sender.id(), usd).await?;
     assert_eq!(sender_balance.snapshot.version(), 1);
-    assert_eq!(sender_balance.totals().dr(Layer::Settled).value(), max);
+    assert_eq!(sender_balance.totals().dr(Layer::Settled).number(), max);
     let receiver_balance = cala
         .balances()
         .find(journal.id(), receiver.id(), usd)
         .await?;
     assert_eq!(receiver_balance.snapshot.version(), 1);
-    assert_eq!(receiver_balance.totals().cr(Layer::Settled).value(), max);
+    assert_eq!(receiver_balance.totals().cr(Layer::Settled).number(), max);
     Ok(())
 }
 

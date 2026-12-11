@@ -192,7 +192,7 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
                 .await?
                 .balances()
                 .settled()
-                .value(),
+                .number(),
             dec("7"),
             "cold-path posting must fan into every synchronous ancestor"
         );
@@ -213,7 +213,7 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
                 .await?
                 .balances()
                 .settled()
-                .value(),
+                .number(),
             dec("14"),
             "warm-path posting must fan into the same synchronous ancestors"
         );
@@ -298,7 +298,7 @@ async fn same_op_create_attach_post_resolves_fresh_set() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("3"),
         "a set created+attached+posted in one op must receive the posting inline"
     );
@@ -365,7 +365,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("5")
     );
     assert_eq!(
@@ -374,7 +374,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("6"),
         "the same-op posting must fan through the edge added in the same op"
     );
@@ -393,7 +393,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("11")
     );
 
@@ -411,7 +411,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("16")
     );
     assert_eq!(
@@ -420,7 +420,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("16"),
         "the whole chain above the grafted subtree must see every posting"
     );
@@ -468,7 +468,7 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
         .await?
         .balances()
         .settled()
-        .value();
+        .number();
 
     // Graft t under s1 and post to b — then ROLL BACK the whole op.
     let mut op = cala.begin_operation().await?;
@@ -501,7 +501,7 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("9")
     );
     assert_eq!(
@@ -510,7 +510,7 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         s1_before,
         "the rolled-back edge must not influence any later resolution"
     );
@@ -575,7 +575,7 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("4"),
         "a structure change committed by another instance must be visible immediately"
     );
@@ -586,7 +586,7 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
             .await?
             .balances()
             .settled()
-            .value(),
+            .number(),
         dec("2")
     );
 

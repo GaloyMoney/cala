@@ -6,7 +6,7 @@
 //! affected rows in a single set-based statement (each table's
 //! `apply_deltas_in_op`).
 
-use cala_money::AmountRejection;
+use cala_units::QuantityRejection;
 use chrono::NaiveDate;
 use es_entity::errlanes::{Fail, Fatal, FatalKind};
 
@@ -154,9 +154,9 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
             .try_apply(entry.layer, entry.direction, entry.amount())
         {
             Ok(totals) => totals,
-            Err(AmountRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
+            Err(QuantityRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
             // The delta is keyed by the entry's currency.
-            Err(AmountRejection::CurrencyMismatch(mismatch)) => {
+            Err(QuantityRejection::UnitMismatch(mismatch)) => {
                 return Err(EntryInAnotherCurrency::from(mismatch).into());
             }
         };
@@ -192,10 +192,10 @@ impl<K: Clone + Eq + Hash> DeltaAccumulator<K> {
 mod tests {
     use super::*;
     use crate::primitives::DebitOrCredit;
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
 
     fn settled_cr(delta: &DateDelta<impl Clone>) -> SignedDecimal {
-        delta.totals.cr(Layer::Settled).value()
+        delta.totals.cr(Layer::Settled).number()
     }
 
     fn entry(account_id: AccountId, sequence: u32, units: i64) -> EntryValues {

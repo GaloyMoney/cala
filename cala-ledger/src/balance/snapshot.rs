@@ -1,4 +1,4 @@
-use cala_money::Overflow;
+use cala_units::Overflow;
 use chrono::{DateTime, Utc};
 use es_entity::errlanes::{lanes, Fail};
 
@@ -170,7 +170,7 @@ mod tests {
         balance::{BalanceTotals, LayerStamps, Stamp},
         primitives::Layer,
     };
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
 
     use crate::primitives::JournalId;
 
@@ -215,10 +215,10 @@ mod tests {
             snapshot.currency(),
             dr_balance,
             cr_balance,
-            totals.dr(Layer::Pending).value(),
-            totals.cr(Layer::Pending).value(),
-            totals.dr(Layer::Encumbrance).value(),
-            totals.cr(Layer::Encumbrance).value(),
+            totals.dr(Layer::Pending).number(),
+            totals.cr(Layer::Pending).number(),
+            totals.dr(Layer::Encumbrance).number(),
+            totals.cr(Layer::Encumbrance).number(),
         )
         .unwrap();
         snapshot.with_totals(totals)
@@ -227,7 +227,7 @@ mod tests {
     mod new_snapshots {
         use super::*;
 
-        use cala_money::SignedDecimal;
+        use cala_units::SignedDecimal;
         use chrono::Utc;
         use std::collections::HashMap;
 
@@ -375,13 +375,13 @@ mod tests {
 
             assert_eq!(result[0].version(), version + 1);
             assert_eq!(
-                result[0].totals().dr(Layer::Settled).value(),
+                result[0].totals().dr(Layer::Settled).number(),
                 initial_debit.checked_add(entry1_debit).unwrap()
             );
 
             assert_eq!(result[1].version(), version + 2);
             assert_eq!(
-                result[1].totals().cr(Layer::Settled).value(),
+                result[1].totals().cr(Layer::Settled).number(),
                 initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
@@ -439,7 +439,7 @@ mod tests {
     mod ec_set_snapshots {
         use super::*;
 
-        use cala_money::SignedDecimal;
+        use cala_units::SignedDecimal;
         use chrono::Utc;
         use std::collections::{HashMap, HashSet};
 
@@ -517,7 +517,7 @@ mod tests {
             // The final (highest-version) snapshot reflects both credits.
             let final_snapshot = snapshots.iter().max_by_key(|s| s.version()).unwrap();
             assert_eq!(
-                final_snapshot.totals().cr(Layer::Settled).value(),
+                final_snapshot.totals().cr(Layer::Settled).number(),
                 SignedDecimal::from(150)
             );
             assert_eq!(final_snapshot.version(), 2);
@@ -559,11 +559,11 @@ mod tests {
             assert_eq!(snapshot.account_id(), set_account);
             assert_eq!(snapshot.version(), version + 1);
             assert_eq!(
-                snapshot.totals().dr(Layer::Settled).value(),
+                snapshot.totals().dr(Layer::Settled).number(),
                 SignedDecimal::from(200)
             );
             assert_eq!(
-                snapshot.totals().cr(Layer::Settled).value(),
+                snapshot.totals().cr(Layer::Settled).number(),
                 SignedDecimal::from(125)
             );
         }
@@ -600,7 +600,7 @@ mod tests {
             assert!(snapshots.iter().all(|s| s.version() == 1));
             assert!(snapshots
                 .iter()
-                .all(|s| s.totals().cr(Layer::Settled).value() == SignedDecimal::from(100)));
+                .all(|s| s.totals().cr(Layer::Settled).number() == SignedDecimal::from(100)));
             assert!(snapshots.iter().any(|s| s.account_id() == set_a_account));
             assert!(snapshots.iter().any(|s| s.account_id() == set_b_account));
             assert!(snapshots.iter().all(|s| s.account_id() != member));
@@ -661,12 +661,12 @@ mod tests {
                 .max_by_key(|s| s.version())
                 .expect("EC ancestor balance must be folded");
             assert_eq!(
-                leaf_final.totals().cr(Layer::Settled).value(),
+                leaf_final.totals().cr(Layer::Settled).number(),
                 SignedDecimal::from(100)
             );
             assert_eq!(leaf_final.version(), 2);
             assert_eq!(
-                set_final.totals().cr(Layer::Settled).value(),
+                set_final.totals().cr(Layer::Settled).number(),
                 SignedDecimal::from(100)
             );
             assert_eq!(set_final.version(), 2);
@@ -696,7 +696,7 @@ mod tests {
             assert_eq!(snapshots.len(), 1);
             assert_eq!(snapshots[0].account_id(), leaf);
             assert_eq!(
-                snapshots[0].totals().cr(Layer::Settled).value(),
+                snapshots[0].totals().cr(Layer::Settled).number(),
                 SignedDecimal::from(25)
             );
         }

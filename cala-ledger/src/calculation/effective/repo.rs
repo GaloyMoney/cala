@@ -1,4 +1,4 @@
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, Fault};
 use sqlx::{FromRow, PgPool, Row};
@@ -664,10 +664,10 @@ impl CalculationEffectiveBalanceRepo {
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         use crate::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {
-            deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
+            deltas.iter().map(|d| d.totals.dr(layer).number()).collect()
         };
         let cr = |layer: Layer| -> Vec<SignedDecimal> {
-            deltas.iter().map(|d| d.totals.cr(layer).value()).collect()
+            deltas.iter().map(|d| d.totals.cr(layer).number()).collect()
         };
         let layer_entry_ids = |layer: Layer| -> Vec<EntryId> {
             deltas.iter().map(|d| d.layer_entry_id(layer)).collect()
@@ -798,7 +798,7 @@ impl CalculationEffectiveBalanceRepo {
 
 #[cfg(test)]
 mod tests {
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
     use chrono::{NaiveDate, Utc};
     use serde_json::json;
 
@@ -1053,12 +1053,12 @@ mod tests {
         let usd = f.id(json!({}), "USD");
 
         let on = reads.find_cumulative(&usd, day(10)).await?;
-        assert_eq!(on.snapshot.totals().cr(Layer::Settled).value(), d(20));
-        assert_eq!(on.snapshot.totals().dr(Layer::Settled).value(), d(4));
+        assert_eq!(on.snapshot.totals().cr(Layer::Settled).number(), d(20));
+        assert_eq!(on.snapshot.totals().dr(Layer::Settled).number(), d(4));
         assert_eq!(on.snapshot.version(), 3);
         let between = reads.find_cumulative(&usd, day(6)).await?;
-        assert_eq!(between.snapshot.totals().dr(Layer::Settled).value(), d(4));
-        assert_eq!(between.snapshot.totals().cr(Layer::Settled).value(), d(0));
+        assert_eq!(between.snapshot.totals().dr(Layer::Settled).number(), d(4));
+        assert_eq!(between.snapshot.totals().cr(Layer::Settled).number(), d(0));
         assert!(matches!(
             reads.find_cumulative(&usd, day(4)).await,
             Err(Fail::Rejected(CalculationBalanceRejection::NotFound(
@@ -1068,24 +1068,24 @@ mod tests {
 
         let range = reads.find_in_range(&usd, day(6), Some(day(15))).await?;
         assert_eq!(
-            range.open.snapshot.totals().dr(Layer::Settled).value(),
+            range.open.snapshot.totals().dr(Layer::Settled).number(),
             d(4)
         );
         assert_eq!(
-            range.open.snapshot.totals().cr(Layer::Settled).value(),
+            range.open.snapshot.totals().cr(Layer::Settled).number(),
             d(0)
         );
         assert_eq!(
-            range.period.snapshot.totals().dr(Layer::Settled).value(),
+            range.period.snapshot.totals().dr(Layer::Settled).number(),
             d(0)
         );
         assert_eq!(
-            range.period.snapshot.totals().cr(Layer::Settled).value(),
+            range.period.snapshot.totals().cr(Layer::Settled).number(),
             d(20)
         );
         assert_eq!(range.period.snapshot.version(), 4);
         assert_eq!(
-            range.close.snapshot.totals().cr(Layer::Settled).value(),
+            range.close.snapshot.totals().cr(Layer::Settled).number(),
             d(20)
         );
         assert!(matches!(
@@ -1103,11 +1103,11 @@ mod tests {
         let all = reads.find_all_cumulative(&ids, day(31)).await?;
         assert_eq!(all.len(), 2);
         assert_eq!(
-            all[&usd].snapshot.totals().cr(Layer::Settled).value(),
+            all[&usd].snapshot.totals().cr(Layer::Settled).number(),
             d(21)
         );
         assert_eq!(
-            all[&dim_a].snapshot.totals().cr(Layer::Settled).value(),
+            all[&dim_a].snapshot.totals().cr(Layer::Settled).number(),
             d(7)
         );
 
@@ -1119,7 +1119,7 @@ mod tests {
                 .snapshot
                 .totals()
                 .cr(Layer::Settled)
-                .value(),
+                .number(),
             d(21)
         );
         assert_eq!(ranges[&usd].period.snapshot.version(), 6);
@@ -1158,7 +1158,7 @@ mod tests {
                 (
                     balance.snapshot.currency().as_str().to_string(),
                     window.inner().clone(),
-                    balance.snapshot.totals().cr(Layer::Settled).value(),
+                    balance.snapshot.totals().cr(Layer::Settled).number(),
                 )
             })
             .collect();

@@ -76,9 +76,18 @@ async fn setup(units: &str) -> anyhow::Result<Setup> {
     )
     .await?;
     let journal = cala.journals().create(helpers::test_journal()).await?;
-    let (sender, recipient) = helpers::test_accounts();
-    let sender = cala.accounts().create(sender).await?;
-    let recipient = cala.accounts().create(recipient).await?;
+    // The tests post sub-cent USD amounts: raise the USD scale ceiling.
+    let ceilings = account::ScaleCeilings::default().with(Currency::USD, 6)?;
+    let account = |name: &str| {
+        account::NewAccount::builder()
+            .id(uuid::Uuid::now_v7())
+            .name(name)
+            .code(Alphanumeric.sample_string(&mut rand::rng(), 32))
+            .scale_ceilings(ceilings.clone())
+            .build()
+    };
+    let sender = cala.accounts().create(account("Sender")).await?;
+    let recipient = cala.accounts().create(account("Recipient")).await?;
     let code = Alphanumeric.sample_string(&mut rand::rng(), 32);
     cala.tx_templates().create(template(&code, units)).await?;
     Ok(Setup {
@@ -111,7 +120,7 @@ impl Setup {
             .await?
             .balances()
             .settled()
-            .value())
+            .number())
     }
 }
 
@@ -128,7 +137,7 @@ async fn computed_units_have_no_trailing_zeros() -> anyhow::Result<()> {
     for entry in entries.values() {
         let units = entry.values().units;
         assert_eq!(units, helpers::dec("1.5"));
-        assert_eq!(units.exponent(), 1);
+        assert_eq!(units.scale(), 1);
         assert_eq!(units.to_string(), "1.5");
     }
     Ok(())
@@ -141,7 +150,7 @@ async fn balance_keeps_the_finest_exponent_added() -> anyhow::Result<()> {
     setup.post("0.001").await?;
     let settled = setup.recipient_settled().await?;
     assert_eq!(settled, helpers::dec("1.501"));
-    assert_eq!(settled.exponent(), 3);
+    assert_eq!(settled.scale(), 3);
     Ok(())
 }
 
@@ -149,10 +158,10 @@ async fn balance_keeps_the_finest_exponent_added() -> anyhow::Result<()> {
 async fn trailing_zeros_do_not_raise_a_balance_exponent() -> anyhow::Result<()> {
     let setup = setup("params.amount").await?;
     setup.post("2").await?;
-    assert_eq!(setup.recipient_settled().await?.exponent(), 0);
+    assert_eq!(setup.recipient_settled().await?.scale(), 0);
     setup.post("2.500").await?;
     let settled = setup.recipient_settled().await?;
     assert_eq!(settled, helpers::dec("4.5"));
-    assert_eq!(settled.exponent(), 1);
+    assert_eq!(settled.scale(), 1);
     Ok(())
 }

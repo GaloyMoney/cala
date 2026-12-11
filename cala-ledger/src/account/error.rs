@@ -70,6 +70,14 @@ pub enum CreateAccountRejection {
     ExternalIdAlreadyExists(AccountExternalIdAlreadyExists),
 }
 
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(code = "CALA_ACCOUNT_SCALE_CEILING_OUT_OF_RANGE")]
+#[error("Scale ceiling {} for {} is outside -38..=38", scale, currency)]
+pub struct ScaleCeilingOutOfRange {
+    pub currency: Currency,
+    pub scale: i8,
+}
+
 #[errlanes::compose(PersistAccountRejection)]
 #[derive(Debug)]
 pub enum SetAccountStatusRejection {

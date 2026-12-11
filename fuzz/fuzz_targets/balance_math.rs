@@ -49,13 +49,13 @@ fuzz_target!(|data: &[u8]| {
     };
     let totals = snapshot.totals();
     for layer in LAYERS {
-        let cumulative_dr = totals.cumulative_dr(layer).value();
+        let cumulative_dr = totals.cumulative_dr(layer).number();
         let _ = totals.cumulative_cr(layer);
         let _ = snapshot.cumulative_stamp(layer);
         for direction in DIRECTIONS {
             let balances = totals.normalized(direction);
-            let _ = balances.net(layer).value();
-            let limit = balances.available(layer).value();
+            let _ = balances.net(layer).number();
+            let limit = balances.available(layer).number();
             assert!(!balances.exceeds(layer, limit));
             let _ = balances.exceeds(layer, cumulative_dr);
         }
@@ -67,12 +67,12 @@ fuzz_target!(|data: &[u8]| {
         cala_ledger::fuzz::account_balance(
             direction,
             [
-                totals.dr(Layer::Settled).value(),
-                totals.cr(Layer::Settled).value(),
-                totals.dr(Layer::Pending).value(),
-                totals.cr(Layer::Pending).value(),
-                totals.dr(Layer::Encumbrance).value(),
-                totals.cr(Layer::Encumbrance).value(),
+                totals.dr(Layer::Settled).number(),
+                totals.cr(Layer::Settled).number(),
+                totals.dr(Layer::Pending).number(),
+                totals.cr(Layer::Pending).number(),
+                totals.dr(Layer::Encumbrance).number(),
+                totals.cr(Layer::Encumbrance).number(),
             ],
         );
     }

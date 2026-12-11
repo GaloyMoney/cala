@@ -1,4 +1,4 @@
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fault, ResultExt};
 

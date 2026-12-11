@@ -1,7 +1,7 @@
 use super::{control::VelocityControlConstraintViolation, limit::VelocityLimitConstraintViolation};
 use crate::param::ParamDefaultRejection;
 use crate::primitives::*;
-use cala_money::{Overflow, SignedDecimal};
+use cala_units::{Overflow, SignedDecimal};
 use cel_interpreter::*;
 use es_entity::errlanes;
 

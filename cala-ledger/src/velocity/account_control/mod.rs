@@ -2,7 +2,7 @@ use es_entity::errlanes::{lanes, Fail};
 mod repo;
 mod value;
 
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use es_entity::clock::ClockHandle;
 use sqlx::PgPool;
 
@@ -223,7 +223,7 @@ mod tests {
         let evaluated = evaluate(with_default.clone(), Params::new()).unwrap();
         assert_eq!(
             evaluated[0].limit.balance[0].amount,
-            SignedDecimal::try_new(false, 125, 2).unwrap()
+            SignedDecimal::try_from_parts(false, 125, 2).unwrap()
         );
         with_default.params.as_mut().unwrap()[0].default = Some("'invalid'".parse().unwrap());
         assert!(matches!(
@@ -250,7 +250,7 @@ mod tests {
             .unwrap()
             .source()
             .unwrap()
-            .is::<cala_money::ParseMoneyRejection>());
+            .is::<cala_units::ParseRejection>());
 
         let mut params = Params::new();
         params.insert("amount", SignedDecimal::from(1));

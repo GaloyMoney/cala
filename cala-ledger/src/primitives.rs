@@ -88,15 +88,15 @@ pub enum ParseLayerError {
     UnknownLayer(String),
 }
 
-/// A currency code: one of the ISO 4217 and crypto codes in `cala-money`'s
+/// A currency code: one of the ISO 4217 and crypto codes in `cala-units`'s
 /// table. Any other code is rejected. The CEL conversions live in
 /// `cel-interpreter`.
-pub type Currency = cala_money::CurrencyCode;
+pub type Currency = cala_units::CurrencyCode;
 
 #[cfg(test)]
 mod tests {
     use super::{Currency, DebitOrCredit, Layer};
-    use cala_money::ParseMoneyRejection;
+    use cala_units::ParseRejection;
     use cel_interpreter::{
         CelContext, CelConversionRejection, CelExecutionError, CelExpression, ExternalParseError,
     };
@@ -150,7 +150,7 @@ mod tests {
             .unwrap()
             .source()
             .unwrap()
-            .is::<ParseMoneyRejection>());
+            .is::<ParseRejection>());
         assert!(matches!(
             &error,
             CelConversionRejection::ExternalParse(ExternalParseError {

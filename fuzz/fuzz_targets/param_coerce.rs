@@ -53,9 +53,10 @@ fn arb_value(u: &mut Unstructured, depth: u8) -> Option<CelValue> {
             // we exercise the whole range, including the most decimal places.
             let negative = bool::arbitrary(u).ok()?;
             let units = u128::arbitrary(u).ok()?;
-            let exponent = u.int_in_range(0..=38u8).ok()?;
-            cala_ledger::money::SignedDecimal::try_new(negative, units, exponent)
-                .unwrap_or(cala_ledger::money::SignedDecimal::ZERO)
+            let scale = u.int_in_range(0..=38i8).ok()?;
+            type Value = cala_ledger::money::SignedDecimal;
+            Value::try_from_parts(negative, units, scale)
+                .unwrap_or(Value::ZERO)
                 .into()
         }
         8 => {

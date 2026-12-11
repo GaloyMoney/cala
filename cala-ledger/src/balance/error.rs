@@ -1,5 +1,5 @@
 use crate::primitives::*;
-use cala_money::CurrencyMismatch;
+use cala_units::UnitMismatch;
 use es_entity::errlanes;
 
 /// An entry was applied to a balance in another currency. Balances are kept
@@ -7,7 +7,7 @@ use es_entity::errlanes;
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]
 #[error("an entry was applied to a balance in another currency")]
-pub struct EntryInAnotherCurrency(#[source] CurrencyMismatch);
+pub struct EntryInAnotherCurrency(#[source] UnitMismatch);
 
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(code = "CALA_BALANCE_NOT_FOUND")]

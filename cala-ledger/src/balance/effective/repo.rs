@@ -1,5 +1,5 @@
 use crate::error::CalaFault;
-use cala_money::SignedDecimal;
+use cala_units::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
 use sqlx::PgPool;
@@ -955,10 +955,10 @@ impl EffectiveBalanceRepo {
         let last_entry_ids: Vec<EntryId> = deltas.iter().map(|d| d.last_entry_id).collect();
         use crate::primitives::Layer;
         let dr = |layer: Layer| -> Vec<SignedDecimal> {
-            deltas.iter().map(|d| d.totals.dr(layer).value()).collect()
+            deltas.iter().map(|d| d.totals.dr(layer).number()).collect()
         };
         let cr = |layer: Layer| -> Vec<SignedDecimal> {
-            deltas.iter().map(|d| d.totals.cr(layer).value()).collect()
+            deltas.iter().map(|d| d.totals.cr(layer).number()).collect()
         };
         let layer_entry_ids = |layer: Layer| -> Vec<EntryId> {
             deltas.iter().map(|d| d.layer_entry_id(layer)).collect()

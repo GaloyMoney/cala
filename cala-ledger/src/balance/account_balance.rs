@@ -1,4 +1,4 @@
-use cala_money::AmountRejection;
+use cala_units::QuantityRejection;
 use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use super::values::*;
@@ -74,7 +74,7 @@ impl AccountBalance {
 /// every derived value. Building may reject; reading must never panic.
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
-pub fn fuzz_account_balance(normal_side: DebitOrCredit, totals: [cala_money::SignedDecimal; 6]) {
+pub fn fuzz_account_balance(normal_side: DebitOrCredit, totals: [cala_units::SignedDecimal; 6]) {
     let [settled_dr, settled_cr, pending_dr, pending_cr, encumbrance_dr, encumbrance_cr] = totals;
     let Ok(totals) = BalanceTotals::try_new(
         Currency::USD,
@@ -120,7 +120,7 @@ impl BalanceRange {
         start: Option<AccountBalance>,
         end: AccountBalance,
         version_diff: u64,
-    ) -> Result<Self, AmountRejection> {
+    ) -> Result<Self, QuantityRejection> {
         Ok(match start {
             Some(start) => {
                 let totals = end.totals().try_diff(&start.totals())?;
@@ -185,7 +185,7 @@ pub(crate) fn stored_version_diff(start: u64, end: u64) -> Result<u64, Fault<lan
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cala_money::SignedDecimal;
+    use cala_units::SignedDecimal;
 
     fn decimal(text: &str) -> SignedDecimal {
         text.parse().unwrap()
@@ -195,7 +195,7 @@ mod tests {
         normal_side: DebitOrCredit,
         settled: (&str, &str),
         pending: (&str, &str),
-    ) -> Result<AccountBalance, cala_money::Overflow> {
+    ) -> Result<AccountBalance, cala_units::Overflow> {
         let totals = BalanceTotals::try_new(
             Currency::USD,
             decimal(settled.0),
@@ -246,7 +246,7 @@ mod tests {
         let min = "-340282366920938463463374607431768211455";
         assert!(matches!(
             account_balance_with(DebitOrCredit::Credit, (min, max), ("0", "0")),
-            Err(cala_money::Overflow)
+            Err(cala_units::Overflow)
         ));
     }
 
@@ -254,15 +254,15 @@ mod tests {
     fn accessors_return_the_derived_values() {
         let credit =
             account_balance_with(DebitOrCredit::Credit, ("0.25", "10.5"), ("0", "1")).unwrap();
-        assert_eq!(credit.balances().settled().value(), decimal("10.25"));
+        assert_eq!(credit.balances().settled().number(), decimal("10.25"));
         assert_eq!(
-            credit.balances().available(Layer::Pending).value(),
+            credit.balances().available(Layer::Pending).number(),
             decimal("11.25")
         );
         assert_eq!(credit.balances().settled().currency(), Currency::USD);
         let debit =
             account_balance_with(DebitOrCredit::Debit, ("0.25", "10.5"), ("0", "1")).unwrap();
-        assert_eq!(debit.balances().settled().value(), decimal("-10.25"));
+        assert_eq!(debit.balances().settled().number(), decimal("-10.25"));
     }
 
     #[test]
@@ -271,11 +271,11 @@ mod tests {
         let close = account_balance_with(DebitOrCredit::Credit, ("1.5", "10"), ("0", "2")).unwrap();
         let range = BalanceRange::try_new(Some(open), close, 3).unwrap();
         assert_eq!(
-            range.period.totals().dr(Layer::Settled).value(),
+            range.period.totals().dr(Layer::Settled).number(),
             decimal("0.5")
         );
-        assert_eq!(range.period.balances().settled().value(), decimal("5.5"));
-        assert_eq!(range.period.balances().pending().value(), decimal("2"));
+        assert_eq!(range.period.balances().settled().number(), decimal("5.5"));
+        assert_eq!(range.period.balances().pending().number(), decimal("2"));
         assert_eq!(range.period.snapshot.version(), 3);
     }
 }

@@ -1,5 +1,5 @@
 use cala_core::{DebitOrCredit, Layer};
-use cala_money::{CurrencyCode, Decimal, SignedDecimal};
+use cala_units::{CurrencyCode, Decimal, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use uuid::Uuid;

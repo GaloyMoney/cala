@@ -1,4 +1,4 @@
-use cala_money::{AmountRejection, AnySignedAmount, Overflow};
+use cala_units::{AnyCurrency, Overflow, Quantity, QuantityRejection, SignedDecimal};
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind};
 use serde::{Deserialize, Serialize};
@@ -206,12 +206,12 @@ impl BalanceSnapshot {
         entry_id: EntryId,
         layer: Layer,
         direction: DebitOrCredit,
-        amount: AnySignedAmount,
+        amount: Quantity<AnyCurrency, SignedDecimal>,
     ) -> Result<Self, Fail<Overflow, lanes!(Fatal)>> {
         let totals = match self.totals.try_apply(layer, direction, amount) {
             Ok(totals) => totals,
-            Err(AmountRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
-            Err(AmountRejection::CurrencyMismatch(mismatch)) => {
+            Err(QuantityRejection::Overflow(overflow)) => return Err(Fail::Rejected(overflow)),
+            Err(QuantityRejection::UnitMismatch(mismatch)) => {
                 return Err(EntryInAnotherCurrency::from(mismatch).into());
             }
         };
@@ -255,10 +255,9 @@ pub struct EffectiveBalanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cala_money::SignedDecimal;
 
-    fn amount(text: &str) -> AnySignedAmount {
-        AnySignedAmount::new(text.parse::<SignedDecimal>().unwrap(), Currency::USD)
+    fn amount(text: &str) -> Quantity<AnyCurrency, SignedDecimal> {
+        Quantity::new(text.parse::<SignedDecimal>().unwrap(), Currency::USD)
     }
 
     fn snapshot() -> BalanceSnapshot {
@@ -321,7 +320,7 @@ mod tests {
 
     #[test]
     fn applying_an_entry_in_another_currency_is_an_invariant_fault() {
-        let other = AnySignedAmount::new(SignedDecimal::from(1), Currency::BTC);
+        let other = Quantity::new(SignedDecimal::from(1), Currency::BTC);
         assert!(matches!(
             snapshot().apply_entry(
                 Utc::now(),

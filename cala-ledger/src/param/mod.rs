@@ -127,7 +127,7 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2025, 6, 15, 10, 30, 0).unwrap();
         let (clock, _control) = ClockHandle::manual_at(now);
         let id = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        let decimal = cala_money::SignedDecimal::try_new(false, 125, 2).unwrap();
+        let decimal = cala_units::SignedDecimal::try_from_parts(false, 125, 2).unwrap();
         let cases = [
             (
                 ParamDataType::Uuid,
@@ -244,7 +244,7 @@ mod tests {
                     assert!(has_source::<uuid::Error>(&attachment));
                 }
                 ParamDefaultRejection::Value(ParamValueRejection::InvalidDecimal { .. }) => {
-                    assert!(has_source::<cala_money::ParseMoneyRejection>(&attachment))
+                    assert!(has_source::<cala_units::ParseRejection>(&attachment))
                 }
                 ParamDefaultRejection::Value(ParamValueRejection::InvalidDate { .. }) => {
                     assert!(has_source::<chrono::ParseError>(&attachment))
