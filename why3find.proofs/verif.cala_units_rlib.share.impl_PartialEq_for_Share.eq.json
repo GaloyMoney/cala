@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_Share": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_value": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

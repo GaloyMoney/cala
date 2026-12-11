@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_AnnualRate": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_eq_DayCount": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_FixedPoint_AnyScale_Unsigned": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      }
+    }
+  }
+}

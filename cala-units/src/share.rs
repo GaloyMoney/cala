@@ -9,7 +9,16 @@ use crate::{
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
-use creusot_std::{invariant::Invariant, logic::Int, macros::*};
+use creusot_std::{
+    invariant::Invariant,
+    logic::{
+        Int,
+        ord::{OrdLogic, PartialOrdLogic},
+        real::Real,
+    },
+    macros::*,
+    model::DeepModel,
+};
 
 /// A share of a whole: an unsigned [`Rational`] with `num <= den`.
 #[derive(Clone, Copy, Debug)]
@@ -243,5 +252,69 @@ impl<U: Unit, Sc: Scale> Quantity<U, FixedPoint<Sc, Signed>> {
             Quantity::pair(p, self.unit()),
             Quantity::pair(r, self.unit()),
         )
+    }
+}
+
+// ------------------------------------------------------ equality and order
+
+#[cfg(creusot)]
+impl DeepModel for Share {
+    type DeepModelTy = Real;
+
+    #[logic(open)]
+    fn deep_model(self) -> Real {
+        frac(self.num_log(), self.den_log())
+    }
+}
+
+impl Share {
+    /// This share as an exact value, with the same real value.
+    #[cfg_attr(creusot, ensures(result.num_log() * self.den_log() == self.num_log() * result.den_log()))]
+    #[cfg_attr(creusot, ensures(result.deep_model() == self.deep_model()))]
+    fn value(self) -> Rational<Unsigned> {
+        let r = self.to_rational();
+        proof_assert!({
+            r.lemma_invariant();
+            lemma_frac_cmp(r.snum_log(), r.den_log(), self.num_log(), self.den_log());
+            r.snum_log() == r.num_log()
+        });
+        r
+    }
+
+    /// What `Hash` hashes: the exact value's parts. Equal shares have equal
+    /// exact values, so equal parts (`Rational::lemma_equal_values_equal_parts`).
+    #[cfg_attr(creusot, ensures(result.0 == false
+        && result.1@ * self.den_log() == self.num_log() * result.2@))]
+    pub(crate) fn hash_parts(self) -> (bool, u128, u128) {
+        let r = self.value();
+        proof_assert!({
+            r.lemma_invariant();
+            true
+        });
+        r.hash_parts()
+    }
+}
+
+/// By value: `1/2 == 50/100`.
+impl PartialEq for Share {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        self.value() == other.value()
+    }
+}
+
+impl Eq for Share {}
+
+impl PartialOrd for Share {
+    #[cfg_attr(creusot, ensures(result == (*self).deep_model().partial_cmp_log((*other).deep_model())))]
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Share {
+    #[cfg_attr(creusot, ensures(result == (*self).deep_model().cmp_log((*other).deep_model())))]
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.value().cmp(&other.value())
     }
 }

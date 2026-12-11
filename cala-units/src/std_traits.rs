@@ -1,103 +1,26 @@
-//! `Hash`, `Default`, `Display` and, where they are by value, equality and
-//! order: so the value types can be map keys, fields of a derived struct and
-//! arguments of `{}`.
+//! What has no Creusot specification: `Hash`, `Display`, and the equality
+//! and order of a quantity. This module is not part of a `cargo creusot`
+//! build.
 //!
-//! - `Default` is zero, where the type has a zero without a unit argument.
-//! - Equality and order are by value. Two exact values are equal when they are
-//!   the same fraction (`1/2 == 2/4`), compared by cross products with no
-//!   division, as fixed-point values are (`1.0 == 1.00`).
-//! - `Hash` agrees with `==`: a fixed-point value hashes its normal form and
-//!   an exact value its reduced fraction.
+//! - Equality and order of the numbers, a share, a remainder, a rate and a
+//!   non-zero value are by value and are proved where the type is defined;
+//!   so are `Neg`, `TryFrom` and `Default`.
+//! - `Hash` agrees with `==`: each type hashes the parts a proved function
+//!   returns (`hash_parts`), and equal values have equal parts: a fixed-point
+//!   value its normal form, an exact value its reduced fraction.
 //! - Two quantities are equal when their units are the same and their numbers
 //!   equal. A quantity has no `Ord`: quantities of different runtime units
-//!   have no order. Use `try_cmp`.
+//!   have no order. Use `try_cmp`. These call proved functions (`same_unit`,
+//!   the number's `==` and order) and are not proved themselves: a
+//!   specification would need a model of an open `Unit` (`VERIFICATION.md`).
 //! - `Display` of a quantity is its number. For text a person reads, use
 //!   [`FormatMoney`](crate::FormatMoney).
-//!
-//! The comparisons call the proved functions (`FixedPoint::cmp_value`,
-//! `Rational::cmp_exact`). The trait implementations themselves have no
-//! contract: this module is not part of a `cargo creusot` build.
 
 use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
-use crate::{
-    AnnualRate, AnyScale, AtScale, FixedPoint, NonZero, Quantity, Rational, Remainder, Scale,
-    Share, Sign, Unit,
-};
-
-// ------------------------------------------------- negation and conversions
-//
-// `-x` is the public negation: it delegates to the proved crate-private
-// `neg` of each type. `TryFrom` stands beside the named `try_unsigned`, which
-// it delegates to. (`Share: TryFrom<Rational>` is in `share.rs`.) Arithmetic
-// that can fail stays `checked_*`: there are no other operators.
-
-impl<Sc: Scale> core::ops::Neg for FixedPoint<Sc, crate::Signed> {
-    type Output = Self;
-
-    fn neg(self) -> Self {
-        FixedPoint::neg(self)
-    }
-}
-
-impl core::ops::Neg for Rational<crate::Signed> {
-    type Output = Self;
-
-    fn neg(self) -> Self {
-        Rational::neg(self)
-    }
-}
-
-impl<U: Unit, Sc: Scale> core::ops::Neg for Quantity<U, FixedPoint<Sc, crate::Signed>> {
-    type Output = Self;
-
-    fn neg(self) -> Self {
-        Quantity::neg(self)
-    }
-}
-
-impl<Sc: Scale> TryFrom<FixedPoint<Sc, crate::Signed>> for FixedPoint<Sc, crate::Unsigned> {
-    type Error = crate::Negative;
-
-    fn try_from(value: FixedPoint<Sc, crate::Signed>) -> Result<Self, Self::Error> {
-        value.try_unsigned()
-    }
-}
-
-impl TryFrom<Rational<crate::Signed>> for Rational<crate::Unsigned> {
-    type Error = crate::Negative;
-
-    fn try_from(value: Rational<crate::Signed>) -> Result<Self, Self::Error> {
-        value.try_unsigned()
-    }
-}
-
-impl<U: Unit, Sc: Scale> TryFrom<Quantity<U, FixedPoint<Sc, crate::Signed>>>
-    for Quantity<U, FixedPoint<Sc, crate::Unsigned>>
-{
-    type Error = crate::Negative;
-
-    fn try_from(value: Quantity<U, FixedPoint<Sc, crate::Signed>>) -> Result<Self, Self::Error> {
-        value.try_unsigned()
-    }
-}
-
-// ------------------------------------------------------------------ default
-
-impl<const N: i8, S: Sign> Default for FixedPoint<AtScale<N>, S> {
-    fn default() -> Self {
-        Self::zero()
-    }
-}
-
-/// Zero at scale 0.
-impl<S: Sign> Default for FixedPoint<AnyScale, S> {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
+use crate::{AnnualRate, FixedPoint, NonZero, Quantity, Rational, Scale, Share, Sign, Unit};
 
 /// `num/den`, with a leading `-` below zero: `-3/2`.
 impl<S: Sign> fmt::Display for Rational<S> {
@@ -113,45 +36,24 @@ impl<S: Sign> fmt::Display for Rational<S> {
 
 impl<Sc: Scale, S: Sign> Hash for FixedPoint<Sc, S> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Equal values have the same normal form.
-        let normal = self.normalize();
-        normal.is_negative().hash(state);
-        normal.unscaled().hash(state);
-        normal.scale().hash(state);
+        // Equal values have the same normal form (`lemma_hash_parts_unique`).
+        let (negative, unscaled, scale) = self.hash_parts();
+        negative.hash(state);
+        unscaled.hash(state);
+        scale.hash(state);
     }
 }
 
 // ------------------------------------------------------------------ exact
 
-// An exact value is always in lowest terms (a proved type invariant), so
-// equal values have equal parts: equality and hashing are structural.
-impl<S: Sign> PartialEq for Rational<S> {
-    fn eq(&self, other: &Self) -> bool {
-        self.is_negative() == other.is_negative()
-            && self.num() == other.num()
-            && self.den() == other.den()
-    }
-}
-
-impl<S: Sign> Eq for Rational<S> {}
-
-impl<S: Sign> PartialOrd for Rational<S> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl<S: Sign> Ord for Rational<S> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.cmp_exact(*other)
-    }
-}
-
+// Equality and order are proved in `rational.rs`. Equal values have equal
+// parts (`Rational::lemma_equal_values_equal_parts`), which is what is hashed.
 impl<S: Sign> Hash for Rational<S> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.is_negative().hash(state);
-        self.num().hash(state);
-        self.den().hash(state);
+        let (negative, num, den) = self.hash_parts();
+        negative.hash(state);
+        num.hash(state);
+        den.hash(state);
     }
 }
 
@@ -159,37 +61,14 @@ impl<S: Sign> Hash for Rational<S> {
 // such impls would make `decimal == "1.5".parse()?` ambiguous. Compare with
 // `Rational::from(n)` or a decimal.
 
-impl<T: Scale + PartialEq> PartialEq for Remainder<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.fraction() == other.fraction() && self.marker() == other.marker()
-    }
-}
-
-impl<T: Scale + Eq> Eq for Remainder<T> {}
-
-impl PartialEq for Share {
-    fn eq(&self, other: &Self) -> bool {
-        self.to_rational() == other.to_rational()
-    }
-}
-
-impl Eq for Share {}
-
-impl PartialOrd for Share {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Share {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.to_rational().cmp(&other.to_rational())
-    }
-}
-
+// Equality and order are proved in `share.rs`. A share hashes its exact
+// value, as before.
 impl Hash for Share {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.to_rational().hash(state);
+        let (negative, num, den) = self.hash_parts();
+        negative.hash(state);
+        num.hash(state);
+        den.hash(state);
     }
 }
 
@@ -227,14 +106,7 @@ impl<U: Unit, N: Copy + PartialEq + PartialOrd> PartialOrd for Quantity<U, N> {
     }
 }
 
-impl<Q: Copy + PartialEq> PartialEq for NonZero<Q> {
-    fn eq(&self, other: &Self) -> bool {
-        self.value_ref() == other.value_ref()
-    }
-}
-
-impl<Q: Copy + Eq> Eq for NonZero<Q> {}
-
+// Equality is proved in `non_zero.rs`: the value's. So is what is hashed.
 impl<Q: Copy + Hash> Hash for NonZero<Q> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.value_ref().hash(state);
@@ -249,14 +121,8 @@ impl<Q: Copy + fmt::Display> fmt::Display for NonZero<Q> {
 
 // ------------------------------------------------------------------ rates
 
-impl PartialEq for AnnualRate {
-    fn eq(&self, other: &Self) -> bool {
-        self.percent() == other.percent() && self.day_count() == other.day_count()
-    }
-}
-
-impl Eq for AnnualRate {}
-
+// Equality is proved in `interest.rs`. The percentage hashes its normal form
+// (`FixedPoint::hash_parts`), so equal rates hash alike.
 impl Hash for AnnualRate {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.percent().hash(state);

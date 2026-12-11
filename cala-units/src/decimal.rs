@@ -1615,7 +1615,7 @@ impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
 
 impl<Sc: Scale> FixedPoint<Sc, Signed> {
     /// `-self`. Cannot overflow. The proved core of the unary `-` operator
-    /// (`std_traits`), which is the public form.
+    /// (the `Neg` impl below), which is the public form.
     #[allow(clippy::should_implement_trait)]
     #[cfg_attr(creusot, ensures(result.value38() == -self.value38() && result.scale_log() == self.scale_log()
         && result.scale_value_log() == self.scale_value_log()
@@ -1997,5 +1997,98 @@ impl<Sc: Scale, S: Sign> Ord for FixedPoint<Sc, S> {
     #[cfg_attr(creusot, ensures(result == (*self).deep_model().cmp_log((*other).deep_model())))]
     fn cmp(&self, other: &Self) -> Ordering {
         self.cmp_value(*other)
+    }
+}
+
+/// Whether `(negative, count, scale)` is the normal form of the value
+/// `value38`: the sign, and a count at a scale in `0..=38` with no trailing
+/// zero (or at scale 0) whose value is the magnitude. A value has exactly one
+/// (`lemma_hash_parts_unique`).
+#[cfg(creusot)]
+#[logic(open)]
+pub fn normal_parts(value38: Int, negative: bool, count: Int, scale: Int) -> bool {
+    pearlite! {
+        negative == (value38 < 0)
+            && v38(count, scale) == (if value38 < 0 { -value38 } else { value38 })
+            && 0 <= count && 0 <= scale && scale <= 38
+            && (scale == 0 || count % 10 != 0)
+    }
+}
+
+/// A value has one normal form, so equal values hash alike.
+#[cfg(creusot)]
+#[logic]
+#[requires(normal_parts(value38, n1, c1, s1) && normal_parts(value38, n2, c2, s2))]
+#[ensures(n1 == n2 && c1 == c2 && s1 == s2)]
+pub fn lemma_hash_parts_unique(
+    value38: Int,
+    n1: bool,
+    c1: Int,
+    s1: Int,
+    n2: bool,
+    c2: Int,
+    s2: Int,
+) {
+    lemma_normal_unique(c1, s1, c2, s2)
+}
+
+impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
+    /// What `Hash` hashes: the sign, count and scale of the normal form
+    /// ([`FixedPoint::normalize`]). They depend on the value only
+    /// (`normal_parts`, `lemma_hash_parts_unique`), so `1.0` and `1` hash
+    /// alike.
+    #[cfg_attr(creusot, ensures(normal_parts(self.value38(), result.0, result.1@, result.2@)))]
+    pub(crate) fn hash_parts(self) -> (bool, u128, i8) {
+        let normal = self.normalize();
+        proof_assert!({
+            normal.lemma_invariant();
+            normal.scale_log() >= 0
+                && normal.unscaled_log() == normal.units_log()
+                && normal.exponent_log() == normal.scale_log()
+        });
+        (normal.is_negative(), normal.unscaled(), normal.scale())
+    }
+}
+
+// ------------------------------------------- negation, conversion, default
+//
+// One-line calls of the proved functions, with their contracts.
+
+/// `-x`: the public negation.
+impl<Sc: Scale> core::ops::Neg for FixedPoint<Sc, Signed> {
+    type Output = Self;
+
+    #[cfg_attr(creusot, ensures(result.value38() == -self.value38()
+        && result.scale_value_log() == self.scale_value_log()))]
+    fn neg(self) -> Self {
+        FixedPoint::neg(self)
+    }
+}
+
+/// The same value, unsigned ([`FixedPoint::try_unsigned`]).
+impl<Sc: Scale> TryFrom<FixedPoint<Sc, Signed>> for FixedPoint<Sc, Unsigned> {
+    type Error = Negative;
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.value38() == value.value38() && r.scale_log() == value.scale_log(),
+        Err(_) => value.value38() < 0,
+    }))]
+    fn try_from(value: FixedPoint<Sc, Signed>) -> Result<Self, Self::Error> {
+        value.try_unsigned()
+    }
+}
+
+impl<const N: i8, S: Sign> Default for FixedPoint<AtScale<N>, S> {
+    #[cfg_attr(creusot, ensures(result.value38() == 0))]
+    fn default() -> Self {
+        Self::zero()
+    }
+}
+
+/// Zero at scale 0.
+impl<S: Sign> Default for FixedPoint<AnyScale, S> {
+    #[cfg_attr(creusot, ensures(result.value38() == 0 && result.scale_log() == 0))]
+    fn default() -> Self {
+        Self::zero()
     }
 }
