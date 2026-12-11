@@ -4,9 +4,8 @@
 
 use creusot_std::{logic::Int, macros::*};
 
-use cala_money::{
-    Decimal, SignedDecimal,
-    spec::{lemma_pow10_pos, lemma_scale_cmp, max_int, pow10_spec},
+use cala_units::spec::{
+    aligned, lemma_aligned_value, lemma_pow10_pos, lemma_scale_cmp, max_int, pow10_spec, v38,
 };
 
 /// A value, multiplied by `10^38`, is representable at exponent `e`: its
@@ -21,7 +20,7 @@ pub fn rep(v38: Int, e: Int) -> bool {
 
 /// The sum of `a` (at exponent `ea`) and `b` (at exponent `eb`) fits: both
 /// operands and the result are representable at the finer exponent. This is
-/// exactly when `SignedDecimal::checked_add` succeeds (`lemma_add_overflows`).
+/// exactly when `FixedPoint::checked_add` succeeds (`lemma_add_overflows`).
 #[logic(open)]
 pub fn step_ok(va: Int, ea: Int, vb: Int, eb: Int) -> bool {
     pearlite! {
@@ -29,68 +28,66 @@ pub fn step_ok(va: Int, ea: Int, vb: Int, eb: Int) -> bool {
     }
 }
 
-/// The value38 of a sign and a magnitude, as `SignedDecimal::value38` reads it.
+/// The value38 of a sign and a stored magnitude `units / 10^e`, as
+/// `FixedPoint::value38` reads it.
 #[logic(open)]
-pub fn signed(negative: bool, magnitude: Decimal) -> Int {
-    pearlite! { if negative { -magnitude.value38() } else { magnitude.value38() } }
+pub fn signed(negative: bool, units: Int, e: Int) -> Int {
+    pearlite! { if negative { -v38(units, e) } else { v38(units, e) } }
 }
 
-/// The aligned units of `x` fit exactly when its value is representable at the
-/// finer exponent of `x` and `y`.
+/// The aligned units of `units / 10^e` fit exactly when its value is
+/// representable at the finer exponent of `e` and `eo`.
 #[logic]
-#[requires(x.exponent_log() <= 38 && y.exponent_log() <= 38)]
-#[ensures(rep(x.value38(), x.max_exponent(y)) == (x.aligned_units(y) <= u128::MAX@))]
-#[ensures(x.value38() >= 0 && x.aligned_units(y) >= 0)]
-#[ensures(pow10_spec(38 - x.max_exponent(y)) >= 1)]
-#[ensures(x.aligned_units(y) * pow10_spec(38 - x.max_exponent(y)) == x.value38())]
-pub fn lemma_rep_aligned(x: Decimal, y: Decimal) {
+#[requires(0 <= e && e <= 38 && 0 <= eo && eo <= 38 && units >= 0)]
+#[ensures(rep(v38(units, e), max_int(e, eo)) == (aligned(units, e, eo) <= u128::MAX@))]
+#[ensures(v38(units, e) >= 0 && aligned(units, e, eo) >= 0)]
+#[ensures(pow10_spec(38 - max_int(e, eo)) >= 1)]
+#[ensures(aligned(units, e, eo) * pow10_spec(38 - max_int(e, eo)) == v38(units, e))]
+pub fn lemma_rep_aligned(units: Int, e: Int, eo: Int) {
     pearlite! {
-        x.lemma_aligned_value(y);
-        lemma_pow10_pos(x.max_exponent(y) - x.exponent_log());
-        lemma_scale_cmp(
-            x.aligned_units(y),
-            u128::MAX@,
-            pow10_spec(38 - x.max_exponent(y)),
-        )
+        lemma_aligned_value(units, e, eo);
+        lemma_pow10_pos(max_int(e, eo) - e);
+        lemma_pow10_pos(38 - e);
+        lemma_scale_cmp(aligned(units, e, eo), u128::MAX@, pow10_spec(38 - max_int(e, eo)))
     }
 }
 
-/// `SignedDecimal::add_overflows` is exactly the failure of `step_ok`.
+/// `add_overflows` of `cala-units` is exactly the failure of `step_ok`.
 #[logic]
-#[requires(a.exponent_log() <= 38 && b.exponent_log() <= 38)]
-#[ensures(SignedDecimal::add_overflows(na, a, nb, b)
-    == !step_ok(signed(na, a), a.exponent_log(), signed(nb, b), b.exponent_log()))]
-pub fn lemma_add_overflows(na: bool, a: Decimal, nb: bool, b: Decimal) {
+#[requires(0 <= ae && ae <= 38 && 0 <= be && be <= 38 && au >= 0 && bu >= 0)]
+#[ensures(cala_units::add_overflows(na, aligned(au, ae, be), nb, aligned(bu, be, ae))
+    == !step_ok(signed(na, au, ae), ae, signed(nb, bu, be), be))]
+pub fn lemma_add_overflows(na: bool, au: Int, ae: Int, nb: bool, bu: Int, be: Int) {
     pearlite! {
-        lemma_rep_aligned(a, b);
-        lemma_rep_aligned(b, a);
-        proof_assert!(b.max_exponent(a) == a.max_exponent(b));
+        lemma_rep_aligned(au, ae, be);
+        lemma_rep_aligned(bu, be, ae);
+        proof_assert!(max_int(be, ae) == max_int(ae, be));
         lemma_scale_cmp(
-            a.aligned_units(b) + b.aligned_units(a),
+            aligned(au, ae, be) + aligned(bu, be, ae),
             u128::MAX@,
-            pow10_spec(38 - a.max_exponent(b)),
-        );
-        lemma_scale_cmp(
-            a.aligned_units(b) - b.aligned_units(a),
-            u128::MAX@,
-            pow10_spec(38 - a.max_exponent(b)),
+            pow10_spec(38 - max_int(ae, be)),
         );
         lemma_scale_cmp(
-            b.aligned_units(a) - a.aligned_units(b),
+            aligned(au, ae, be) - aligned(bu, be, ae),
             u128::MAX@,
-            pow10_spec(38 - a.max_exponent(b)),
+            pow10_spec(38 - max_int(ae, be)),
+        );
+        lemma_scale_cmp(
+            aligned(bu, be, ae) - aligned(au, ae, be),
+            u128::MAX@,
+            pow10_spec(38 - max_int(ae, be)),
         );
         proof_assert!(
-            (a.aligned_units(b) + b.aligned_units(a)) * pow10_spec(38 - a.max_exponent(b))
-                == a.value38() + b.value38()
+            (aligned(au, ae, be) + aligned(bu, be, ae)) * pow10_spec(38 - max_int(ae, be))
+                == v38(au, ae) + v38(bu, be)
         );
         proof_assert!(
-            (a.aligned_units(b) - b.aligned_units(a)) * pow10_spec(38 - a.max_exponent(b))
-                == a.value38() - b.value38()
+            (aligned(au, ae, be) - aligned(bu, be, ae)) * pow10_spec(38 - max_int(ae, be))
+                == v38(au, ae) - v38(bu, be)
         );
         proof_assert!(
-            (b.aligned_units(a) - a.aligned_units(b)) * pow10_spec(38 - a.max_exponent(b))
-                == b.value38() - a.value38()
+            (aligned(bu, be, ae) - aligned(au, ae, be)) * pow10_spec(38 - max_int(ae, be))
+                == v38(bu, be) - v38(au, ae)
         )
     }
 }

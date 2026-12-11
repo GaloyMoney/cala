@@ -4,9 +4,9 @@
 //! A *total* is a running sum of debits or of credits on one layer. A
 //! *balance* is one net value derived from totals.
 
-use cala_money::{
-    AmountRejection, AnyCurrency, Currency, CurrencyMismatch, Overflow, SignedDecimal,
-    SignedDecimalAmount, StaticCurrency,
+use cala_units::{
+    AnyCurrency, Currency, Overflow, Quantity, QuantityRejection, SignedDecimal, StaticCurrency,
+    UnitMismatch,
 };
 
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
 #[cfg(creusot)]
 use crate::spec::*;
 #[cfg(creusot)]
-use cala_money::{CurrencyCode, spec::max_int};
+use cala_units::{CurrencyCode, spec::max_int};
 #[cfg(creusot)]
 use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel};
 
@@ -127,6 +127,19 @@ pub fn totals_ok(
             pd.value38(), pd.exponent_log(), pc.value38(), pc.exponent_log(),
             ed.value38(), ed.exponent_log(), ec.value38(), ec.exponent_log(),
         )
+    }
+}
+
+/// A difference that fits, fits the other way round: `a - b` and `b - a`
+/// have the same magnitude.
+#[cfg(creusot)]
+#[logic]
+#[requires(step_ok(a, ea, -b, eb))]
+#[ensures(step_ok(b, eb, -a, ea))]
+fn lemma_step_flip(a: Int, ea: Int, b: Int, eb: Int) {
+    pearlite! {
+        proof_assert!(max_int(ea, eb) == max_int(eb, ea));
+        proof_assert!(b + (-a) == -(a + (-b)))
     }
 }
 
@@ -438,7 +451,7 @@ impl<C: Currency> BalanceTotals<C> {
                 && result.total(layer, direction).exponent_log() == 0))]
     pub fn zero(currency: C) -> Self {
         proof_assert!({
-            cala_money::spec::lemma_pow10_pos(38);
+            cala_units::spec::lemma_pow10_pos(38);
             true
         });
         Self {
@@ -499,7 +512,7 @@ impl<C: Currency> BalanceTotals<C> {
 
     /// The code of the currency.
     #[cfg_attr(creusot, ensures(result.deep_model() == self.code_log().deep_model()))]
-    pub fn currency(&self) -> cala_money::CurrencyCode {
+    pub fn currency(&self) -> cala_units::CurrencyCode {
         self.currency.code()
     }
 
@@ -527,9 +540,77 @@ impl<C: Currency> BalanceTotals<C> {
     #[cfg_attr(creusot, ensures(result.value38() == self.net38(layer, direction)
         && result.exponent_log() == self.net_exponent(layer)))]
     fn net_value(&self, layer: Layer, direction: DebitOrCredit) -> SignedDecimal {
+        let cr = self.cr_value(layer);
+        let dr = self.dr_value(layer);
+        proof_assert!(cr == self.total(layer, DebitOrCredit::Credit));
+        proof_assert!(dr == self.total(layer, DebitOrCredit::Debit));
+        // The invariant, one layer at a time, so a replay does not have to
+        // find the case split.
+        proof_assert!(layer == Layer::Settled ==> step_ok(
+            self.total(Layer::Settled, DebitOrCredit::Credit).value38(),
+            self.total(Layer::Settled, DebitOrCredit::Credit).exponent_log(),
+            -self.total(Layer::Settled, DebitOrCredit::Debit).value38(),
+            self.total(Layer::Settled, DebitOrCredit::Debit).exponent_log()
+        ));
+        proof_assert!(layer == Layer::Pending ==> step_ok(
+            self.total(Layer::Pending, DebitOrCredit::Credit).value38(),
+            self.total(Layer::Pending, DebitOrCredit::Credit).exponent_log(),
+            -self.total(Layer::Pending, DebitOrCredit::Debit).value38(),
+            self.total(Layer::Pending, DebitOrCredit::Debit).exponent_log()
+        ));
+        proof_assert!(layer == Layer::Encumbrance ==> step_ok(
+            self.total(Layer::Encumbrance, DebitOrCredit::Credit).value38(),
+            self.total(Layer::Encumbrance, DebitOrCredit::Credit).exponent_log(),
+            -self.total(Layer::Encumbrance, DebitOrCredit::Debit).value38(),
+            self.total(Layer::Encumbrance, DebitOrCredit::Debit).exponent_log()
+        ));
+        proof_assert!(step_ok(
+            cr.value38(),
+            cr.exponent_log(),
+            -dr.value38(),
+            dr.exponent_log()
+        ));
+        proof_assert!({
+            lemma_step_flip(
+                cr.value38(),
+                cr.exponent_log(),
+                dr.value38(),
+                dr.exponent_log(),
+            );
+            step_ok(
+                dr.value38(),
+                dr.exponent_log(),
+                -cr.value38(),
+                cr.exponent_log(),
+            )
+        });
         match direction {
-            DebitOrCredit::Credit => total_sub(self.cr_value(layer), self.dr_value(layer)),
-            DebitOrCredit::Debit => total_sub(self.dr_value(layer), self.cr_value(layer)),
+            DebitOrCredit::Credit => {
+                proof_assert!(step_ok(
+                    cr.value38(),
+                    cr.exponent_log(),
+                    -dr.value38(),
+                    dr.exponent_log()
+                ));
+                let r = total_sub(cr, dr);
+                proof_assert!(r.value38() == cr.value38() - dr.value38());
+                proof_assert!(r.value38() == self.net38(layer, direction));
+                proof_assert!(r.exponent_log() == self.net_exponent(layer));
+                r
+            }
+            DebitOrCredit::Debit => {
+                proof_assert!(step_ok(
+                    dr.value38(),
+                    dr.exponent_log(),
+                    -cr.value38(),
+                    cr.exponent_log()
+                ));
+                let r = total_sub(dr, cr);
+                proof_assert!(r.value38() == dr.value38() - cr.value38());
+                proof_assert!(r.value38() == self.net38(layer, direction));
+                proof_assert!(r.exponent_log() == self.net_exponent(layer));
+                r
+            }
         }
     }
 
@@ -554,25 +635,25 @@ impl<C: Currency> BalanceTotals<C> {
     }
 
     /// The debit total of a layer, unchanged.
-    #[cfg_attr(creusot, ensures(result.value_log() == self.total(layer, DebitOrCredit::Debit)
-        && result.currency_log() == self.currency_log()))]
-    pub fn dr(&self, layer: Layer) -> SignedDecimalAmount<C> {
-        SignedDecimalAmount::new(self.dr_value(layer), self.currency)
+    #[cfg_attr(creusot, ensures(result.number_log() == self.total(layer, DebitOrCredit::Debit)
+        && result.unit_log() == self.currency_log()))]
+    pub fn dr(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
+        Quantity::new(self.dr_value(layer), self.currency)
     }
 
     /// The credit total of a layer, unchanged.
-    #[cfg_attr(creusot, ensures(result.value_log() == self.total(layer, DebitOrCredit::Credit)
-        && result.currency_log() == self.currency_log()))]
-    pub fn cr(&self, layer: Layer) -> SignedDecimalAmount<C> {
-        SignedDecimalAmount::new(self.cr_value(layer), self.currency)
+    #[cfg_attr(creusot, ensures(result.number_log() == self.total(layer, DebitOrCredit::Credit)
+        && result.unit_log() == self.currency_log()))]
+    pub fn cr(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
+        Quantity::new(self.cr_value(layer), self.currency)
     }
 
     /// The debit and credit totals of a layer, unchanged.
     #[cfg_attr(creusot, ensures(
-        result.debit.value_log() == self.total(layer, DebitOrCredit::Debit)
-            && result.credit.value_log() == self.total(layer, DebitOrCredit::Credit)
-            && result.debit.currency_log() == self.currency_log()
-            && result.credit.currency_log() == self.currency_log()
+        result.debit.number_log() == self.total(layer, DebitOrCredit::Debit)
+            && result.credit.number_log() == self.total(layer, DebitOrCredit::Credit)
+            && result.debit.unit_log() == self.currency_log()
+            && result.credit.unit_log() == self.currency_log()
     ))]
     pub fn layer(&self, layer: Layer) -> LayerTotals<C> {
         LayerTotals {
@@ -583,10 +664,10 @@ impl<C: Currency> BalanceTotals<C> {
 
     /// The debit and credit totals from `Settled` up to `layer`. Total.
     #[cfg_attr(creusot, ensures(
-        result.debit.value38() == self.cumulative_dr38(layer)
-            && result.credit.value38() == self.cumulative_cr38(layer)
-            && result.debit.currency_log() == self.currency_log()
-            && result.credit.currency_log() == self.currency_log()
+        result.debit.number_log().value38() == self.cumulative_dr38(layer)
+            && result.credit.number_log().value38() == self.cumulative_cr38(layer)
+            && result.debit.unit_log() == self.currency_log()
+            && result.credit.unit_log() == self.currency_log()
     ))]
     pub fn cumulative_layer(&self, layer: Layer) -> LayerTotals<C> {
         LayerTotals {
@@ -596,9 +677,9 @@ impl<C: Currency> BalanceTotals<C> {
     }
 
     /// The debit totals from `Settled` up to `layer`. Total.
-    #[cfg_attr(creusot, ensures(result.value38() == self.cumulative_dr38(layer)
-        && result.currency_log() == self.currency_log()))]
-    pub fn cumulative_dr(&self, layer: Layer) -> SignedDecimalAmount<C> {
+    #[cfg_attr(creusot, ensures(result.number_log().value38() == self.cumulative_dr38(layer)
+        && result.unit_log() == self.currency_log()))]
+    pub fn cumulative_dr(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
         let value = match layer {
             Layer::Settled => self.settled_dr,
             Layer::Pending => total_add(self.settled_dr, self.pending_dr),
@@ -607,13 +688,13 @@ impl<C: Currency> BalanceTotals<C> {
                 self.encumbrance_dr,
             ),
         };
-        SignedDecimalAmount::new(value, self.currency)
+        Quantity::new(value, self.currency)
     }
 
     /// The credit totals from `Settled` up to `layer`. Total.
-    #[cfg_attr(creusot, ensures(result.value38() == self.cumulative_cr38(layer)
-        && result.currency_log() == self.currency_log()))]
-    pub fn cumulative_cr(&self, layer: Layer) -> SignedDecimalAmount<C> {
+    #[cfg_attr(creusot, ensures(result.number_log().value38() == self.cumulative_cr38(layer)
+        && result.unit_log() == self.currency_log()))]
+    pub fn cumulative_cr(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
         let value = match layer {
             Layer::Settled => self.settled_cr,
             Layer::Pending => total_add(self.settled_cr, self.pending_cr),
@@ -622,7 +703,7 @@ impl<C: Currency> BalanceTotals<C> {
                 self.encumbrance_cr,
             ),
         };
-        SignedDecimalAmount::new(value, self.currency)
+        Quantity::new(value, self.currency)
     }
 
     /// These totals seen from `normal_side`: the balances of an account whose
@@ -638,56 +719,56 @@ impl<C: Currency> BalanceTotals<C> {
 
     /// Adds `amount` to the total named by `(layer, direction)` (`Debit` is
     /// `dr`, `Credit` is `cr`). The other five totals are unchanged.
-    /// `CurrencyMismatch` exactly when `amount` is in another currency (never
+    /// `UnitMismatch` exactly when `amount` is in another currency (never
     /// for a static currency). `Overflow` exactly when the addition overflows
     /// (`step_ok` fails for it, which is exactly when `checked_add` overflows)
     /// or the result fails the invariant.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(b) => amount.code_log().deep_model() == self.code_log().deep_model()
+        Ok(b) => amount.unit_log().code_log().deep_model() == self.code_log().deep_model()
             && b.currency_log() == self.currency_log()
             && b.total(layer, direction).value38()
-                == self.total(layer, direction).value38() + amount.value38()
+                == self.total(layer, direction).value38() + amount.number_log().value38()
             && b.total(layer, direction).exponent_log()
                 == max_int(
                     self.total(layer, direction).exponent_log(),
-                    amount.value_log().exponent_log())
+                    amount.number_log().exponent_log())
             && (forall<l: Layer, d: DebitOrCredit> !(l == layer && d == direction)
                 ==> b.total(l, d) == self.total(l, d))
             && step_ok(
                 self.total(layer, direction).value38(), self.total(layer, direction).exponent_log(),
-                amount.value38(), amount.value_log().exponent_log()),
-        Err(AmountRejection::CurrencyMismatch(_)) =>
-            amount.code_log().deep_model() != self.code_log().deep_model(),
-        Err(AmountRejection::Overflow(_)) =>
-            amount.code_log().deep_model() == self.code_log().deep_model()
+                amount.number_log().value38(), amount.number_log().exponent_log()),
+        Err(QuantityRejection::UnitMismatch(_)) =>
+            amount.unit_log().code_log().deep_model() != self.code_log().deep_model(),
+        Err(QuantityRejection::Overflow(_)) =>
+            amount.unit_log().code_log().deep_model() == self.code_log().deep_model()
             && (!step_ok(
                     self.total(layer, direction).value38(),
                     self.total(layer, direction).exponent_log(),
-                    amount.value38(), amount.value_log().exponent_log())
+                    amount.number_log().value38(), amount.number_log().exponent_log())
                 || !self.ok_with(
                     layer, direction,
-                    self.total(layer, direction).value38() + amount.value38(),
+                    self.total(layer, direction).value38() + amount.number_log().value38(),
                     max_int(
                         self.total(layer, direction).exponent_log(),
-                        amount.value_log().exponent_log()))),
+                        amount.number_log().exponent_log()))),
     }))]
     pub fn try_apply(
         self,
         layer: Layer,
         direction: DebitOrCredit,
-        amount: SignedDecimalAmount<C>,
-    ) -> Result<Self, AmountRejection> {
+        amount: Quantity<C, SignedDecimal>,
+    ) -> Result<Self, QuantityRejection> {
         if amount.currency() != self.currency.code() {
-            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+            return Err(QuantityRejection::UnitMismatch(UnitMismatch));
         }
-        let units = amount.value();
+        let units = amount.number();
         let current = match direction {
             DebitOrCredit::Debit => self.dr_value(layer),
             DebitOrCredit::Credit => self.cr_value(layer),
         };
         let updated = match fit_add(current, units) {
             Ok(updated) => updated,
-            Err(_) => return Err(AmountRejection::Overflow(Overflow)),
+            Err(_) => return Err(QuantityRejection::Overflow(Overflow)),
         };
         let mut next = self;
         match (layer, direction) {
@@ -709,12 +790,12 @@ impl<C: Currency> BalanceTotals<C> {
         );
         match checked {
             Ok(totals) => Ok(totals),
-            Err(overflow) => Err(AmountRejection::Overflow(overflow)),
+            Err(overflow) => Err(QuantityRejection::Overflow(overflow)),
         }
     }
 
     /// The sum of two sets of totals: each total is `self + other`.
-    /// `CurrencyMismatch` exactly when the currencies differ (never for a
+    /// `UnitMismatch` exactly when the currencies differ (never for a
     /// static currency). `Overflow` when an addition overflows or the result
     /// fails the invariant.
     #[cfg_attr(creusot, ensures(match result {
@@ -724,50 +805,50 @@ impl<C: Currency> BalanceTotals<C> {
                 b.total(l, d).value38()
                     == self.total(l, d).value38() + other.total(l, d).value38()
                 && b.total(l, d).exponent_log() == self.joint_exponent(*other, l, d),
-        Err(AmountRejection::CurrencyMismatch(_)) =>
+        Err(QuantityRejection::UnitMismatch(_)) =>
             self.code_log().deep_model() != other.code_log().deep_model(),
-        Err(AmountRejection::Overflow(_)) =>
+        Err(QuantityRejection::Overflow(_)) =>
             self.code_log().deep_model() == other.code_log().deep_model()
             && ((exists<l: Layer, d: DebitOrCredit> self.add_overflows(*other, l, d))
                 || !self.sum_ok(*other)),
     }))]
-    pub fn try_add(&self, other: &Self) -> Result<Self, AmountRejection> {
+    pub fn try_add(&self, other: &Self) -> Result<Self, QuantityRejection> {
         if self.currency.code() != other.currency.code() {
-            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+            return Err(QuantityRejection::UnitMismatch(UnitMismatch));
         }
         let settled_dr = match fit_add(self.settled_dr, other.settled_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.add_overflows(*other, Layer::Settled, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let settled_cr = match fit_add(self.settled_cr, other.settled_cr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.add_overflows(*other, Layer::Settled, DebitOrCredit::Credit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let pending_dr = match fit_add(self.pending_dr, other.pending_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.add_overflows(*other, Layer::Pending, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let pending_cr = match fit_add(self.pending_cr, other.pending_cr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.add_overflows(*other, Layer::Pending, DebitOrCredit::Credit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let encumbrance_dr = match fit_add(self.encumbrance_dr, other.encumbrance_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.add_overflows(*other, Layer::Encumbrance, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let encumbrance_cr = match fit_add(self.encumbrance_cr, other.encumbrance_cr) {
@@ -778,7 +859,7 @@ impl<C: Currency> BalanceTotals<C> {
                     Layer::Encumbrance,
                     DebitOrCredit::Credit
                 ));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let checked = Self::try_new(
@@ -792,12 +873,12 @@ impl<C: Currency> BalanceTotals<C> {
         );
         match checked {
             Ok(totals) => Ok(totals),
-            Err(overflow) => Err(AmountRejection::Overflow(overflow)),
+            Err(overflow) => Err(QuantityRejection::Overflow(overflow)),
         }
     }
 
     /// The totals accumulated since `since`: each total is `self - since`.
-    /// `CurrencyMismatch` exactly when the currencies differ (never for a
+    /// `UnitMismatch` exactly when the currencies differ (never for a
     /// static currency). `Overflow` when a subtraction overflows or the result
     /// fails the invariant.
     #[cfg_attr(creusot, ensures(match result {
@@ -807,50 +888,50 @@ impl<C: Currency> BalanceTotals<C> {
                 b.total(l, d).value38()
                     == self.total(l, d).value38() - since.total(l, d).value38()
                 && b.total(l, d).exponent_log() == self.joint_exponent(*since, l, d),
-        Err(AmountRejection::CurrencyMismatch(_)) =>
+        Err(QuantityRejection::UnitMismatch(_)) =>
             self.code_log().deep_model() != since.code_log().deep_model(),
-        Err(AmountRejection::Overflow(_)) =>
+        Err(QuantityRejection::Overflow(_)) =>
             self.code_log().deep_model() == since.code_log().deep_model()
             && ((exists<l: Layer, d: DebitOrCredit> self.sub_overflows(*since, l, d))
                 || !self.diff_ok(*since)),
     }))]
-    pub fn try_diff(&self, since: &Self) -> Result<Self, AmountRejection> {
+    pub fn try_diff(&self, since: &Self) -> Result<Self, QuantityRejection> {
         if self.currency.code() != since.currency.code() {
-            return Err(AmountRejection::CurrencyMismatch(CurrencyMismatch));
+            return Err(QuantityRejection::UnitMismatch(UnitMismatch));
         }
         let settled_dr = match fit_sub(self.settled_dr, since.settled_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.sub_overflows(*since, Layer::Settled, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let settled_cr = match fit_sub(self.settled_cr, since.settled_cr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.sub_overflows(*since, Layer::Settled, DebitOrCredit::Credit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let pending_dr = match fit_sub(self.pending_dr, since.pending_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.sub_overflows(*since, Layer::Pending, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let pending_cr = match fit_sub(self.pending_cr, since.pending_cr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.sub_overflows(*since, Layer::Pending, DebitOrCredit::Credit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let encumbrance_dr = match fit_sub(self.encumbrance_dr, since.encumbrance_dr) {
             Ok(v) => v,
             Err(_) => {
                 proof_assert!(self.sub_overflows(*since, Layer::Encumbrance, DebitOrCredit::Debit));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let encumbrance_cr = match fit_sub(self.encumbrance_cr, since.encumbrance_cr) {
@@ -861,7 +942,7 @@ impl<C: Currency> BalanceTotals<C> {
                     Layer::Encumbrance,
                     DebitOrCredit::Credit
                 ));
-                return Err(AmountRejection::Overflow(Overflow));
+                return Err(QuantityRejection::Overflow(Overflow));
             }
         };
         let checked = Self::try_new(
@@ -875,7 +956,7 @@ impl<C: Currency> BalanceTotals<C> {
         );
         match checked {
             Ok(totals) => Ok(totals),
-            Err(overflow) => Err(AmountRejection::Overflow(overflow)),
+            Err(overflow) => Err(QuantityRejection::Overflow(overflow)),
         }
     }
 
@@ -898,15 +979,15 @@ impl<C: Currency> BalanceTotals<C> {
 }
 
 impl BalanceTotals<AnyCurrency> {
-    /// The same totals in the static currency `S`. `CurrencyMismatch` exactly
+    /// The same totals in the static currency `S`. `UnitMismatch` exactly
     /// when the currency is not `S::CODE`.
     #[cfg_attr(creusot, ensures(match result {
         Ok(b) => forall<l: Layer, d: DebitOrCredit> b.total(l, d) == self.total(l, d),
         Err(_) => self.currency_log().deep_model() != S::CODE.deep_model(),
     }))]
-    pub fn try_into_static<S: StaticCurrency>(self) -> Result<BalanceTotals<S>, CurrencyMismatch> {
+    pub fn try_into_static<S: StaticCurrency>(self) -> Result<BalanceTotals<S>, UnitMismatch> {
         if self.currency != S::CODE {
-            return Err(CurrencyMismatch);
+            return Err(UnitMismatch);
         }
         Ok(BalanceTotals {
             currency: S::INSTANCE,
@@ -925,8 +1006,8 @@ impl BalanceTotals<AnyCurrency> {
 /// currency of the totals.
 #[derive(Debug)]
 pub struct LayerTotals<C: Currency = AnyCurrency> {
-    pub debit: SignedDecimalAmount<C>,
-    pub credit: SignedDecimalAmount<C>,
+    pub debit: Quantity<C, SignedDecimal>,
+    pub credit: Quantity<C, SignedDecimal>,
 }
 
 impl<C: Currency> Clone for LayerTotals<C> {
@@ -995,12 +1076,12 @@ impl<C: Currency> NetBalances<C> {
 
     /// The balance of one layer alone.
     #[cfg_attr(creusot, ensures(
-        result.value38() == self.totals_log().net38(layer, self.normal_side_log())
-            && result.value_log().exponent_log() == self.totals_log().net_exponent(layer)
-            && result.currency_log() == self.totals_log().currency_log()
+        result.number_log().value38() == self.totals_log().net38(layer, self.normal_side_log())
+            && result.number_log().exponent_log() == self.totals_log().net_exponent(layer)
+            && result.unit_log() == self.totals_log().currency_log()
     ))]
-    pub fn net(&self, layer: Layer) -> SignedDecimalAmount<C> {
-        SignedDecimalAmount::new(
+    pub fn net(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
+        Quantity::new(
             self.totals.net_value(layer, self.normal_side),
             self.totals.currency,
         )
@@ -1008,38 +1089,38 @@ impl<C: Currency> NetBalances<C> {
 
     /// The balance of the `Settled` layer.
     #[cfg_attr(creusot, ensures(
-        result.value38() == self.totals_log().net38(Layer::Settled, self.normal_side_log())
-            && result.currency_log() == self.totals_log().currency_log()
+        result.number_log().value38() == self.totals_log().net38(Layer::Settled, self.normal_side_log())
+            && result.unit_log() == self.totals_log().currency_log()
     ))]
-    pub fn settled(&self) -> SignedDecimalAmount<C> {
+    pub fn settled(&self) -> Quantity<C, SignedDecimal> {
         self.net(Layer::Settled)
     }
 
     /// The balance of the `Pending` layer.
     #[cfg_attr(creusot, ensures(
-        result.value38() == self.totals_log().net38(Layer::Pending, self.normal_side_log())
-            && result.currency_log() == self.totals_log().currency_log()
+        result.number_log().value38() == self.totals_log().net38(Layer::Pending, self.normal_side_log())
+            && result.unit_log() == self.totals_log().currency_log()
     ))]
-    pub fn pending(&self) -> SignedDecimalAmount<C> {
+    pub fn pending(&self) -> Quantity<C, SignedDecimal> {
         self.net(Layer::Pending)
     }
 
     /// The balance of the `Encumbrance` layer.
     #[cfg_attr(creusot, ensures(
-        result.value38() == self.totals_log().net38(Layer::Encumbrance, self.normal_side_log())
-            && result.currency_log() == self.totals_log().currency_log()
+        result.number_log().value38() == self.totals_log().net38(Layer::Encumbrance, self.normal_side_log())
+            && result.unit_log() == self.totals_log().currency_log()
     ))]
-    pub fn encumbrance(&self) -> SignedDecimalAmount<C> {
+    pub fn encumbrance(&self) -> Quantity<C, SignedDecimal> {
         self.net(Layer::Encumbrance)
     }
 
     /// The balance of `layer` plus the balances of the layers below it.
     #[cfg_attr(creusot, ensures(
-        result.value38() == self.totals_log().available38(layer, self.normal_side_log())
-            && result.currency_log() == self.totals_log().currency_log()
+        result.number_log().value38() == self.totals_log().available38(layer, self.normal_side_log())
+            && result.unit_log() == self.totals_log().currency_log()
     ))]
-    pub fn available(&self, layer: Layer) -> SignedDecimalAmount<C> {
-        SignedDecimalAmount::new(
+    pub fn available(&self, layer: Layer) -> Quantity<C, SignedDecimal> {
+        Quantity::new(
             self.totals.available_value(layer, self.normal_side),
             self.totals.currency,
         )
@@ -1061,7 +1142,7 @@ impl<C: Currency> NetBalances<C> {
 mod serde_impls {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
-    use cala_money::{Currency, CurrencyCode, SignedDecimal};
+    use cala_units::{Currency, CurrencyCode, SignedDecimal};
 
     use super::BalanceTotals;
 
@@ -1114,24 +1195,24 @@ mod serde_impls {
 mod tests {
     use super::*;
 
-    use cala_money::{CurrencyCode, currencies::Usd};
+    use cala_units::{CurrencyCode, currencies::Usd};
 
     use DebitOrCredit::{Credit, Debit};
     use Layer::{Encumbrance, Pending, Settled};
 
     const USD: CurrencyCode = CurrencyCode::USD;
 
-    fn ss(value: i128, exponent: u8) -> SignedDecimal {
-        SignedDecimal::try_new(value < 0, value.unsigned_abs(), exponent).unwrap()
+    fn ss(value: i128, scale: i8) -> SignedDecimal {
+        SignedDecimal::try_from_parts(value < 0, value.unsigned_abs(), scale).unwrap()
     }
 
-    fn usd(value: i128, exponent: u8) -> SignedDecimalAmount<AnyCurrency> {
-        SignedDecimalAmount::new(ss(value, exponent), USD)
+    fn usd(value: i128, scale: i8) -> Quantity<AnyCurrency, SignedDecimal> {
+        Quantity::new(ss(value, scale), USD)
     }
 
-    fn parts(v: SignedDecimalAmount<AnyCurrency>) -> (bool, u128, u8) {
-        let v = v.value();
-        (v.is_negative(), v.units(), v.exponent())
+    fn parts(v: Quantity<AnyCurrency, SignedDecimal>) -> (bool, u128, i8) {
+        let v = v.number();
+        (v.is_negative(), v.unscaled(), v.scale())
     }
 
     /// Which case a rejection is, for each rejection type the totals return.
@@ -1149,7 +1230,7 @@ mod tests {
         }
     }
 
-    impl Case for CurrencyMismatch {
+    impl Case for UnitMismatch {
         fn is_overflow(&self) -> bool {
             false
         }
@@ -1158,12 +1239,12 @@ mod tests {
         }
     }
 
-    impl Case for AmountRejection {
+    impl Case for QuantityRejection {
         fn is_overflow(&self) -> bool {
-            matches!(self, AmountRejection::Overflow(_))
+            matches!(self, QuantityRejection::Overflow(_))
         }
         fn is_mismatch(&self) -> bool {
-            matches!(self, AmountRejection::CurrencyMismatch(_))
+            matches!(self, QuantityRejection::UnitMismatch(_))
         }
     }
 
@@ -1190,11 +1271,11 @@ mod tests {
     }
 
     fn max() -> SignedDecimal {
-        SignedDecimal::try_new(false, u128::MAX, 0).unwrap()
+        SignedDecimal::try_from_parts(false, u128::MAX, 0).unwrap()
     }
 
-    fn max_usd() -> SignedDecimalAmount<AnyCurrency> {
-        SignedDecimalAmount::new(max(), USD)
+    fn max_usd() -> Quantity<AnyCurrency, SignedDecimal> {
+        Quantity::new(max(), USD)
     }
 
     fn zero() -> BalanceTotals {
@@ -1251,7 +1332,7 @@ mod tests {
         // cr - dr does not fit.
         assert!(overflow(BalanceTotals::try_new(
             USD,
-            max().neg(),
+            -max(),
             max(),
             zero,
             zero,
@@ -1273,7 +1354,7 @@ mod tests {
             USD,
             zero,
             max(),
-            max().neg(),
+            -max(),
             zero,
             zero,
             zero
@@ -1289,7 +1370,7 @@ mod tests {
             zero
         )));
         // Near the limit but every computation fits.
-        let half = SignedDecimal::try_new(false, u128::MAX / 4, 0).unwrap();
+        let half = SignedDecimal::try_from_parts(false, u128::MAX / 4, 0).unwrap();
         assert!(BalanceTotals::try_new(USD, half, half, half, half, half, half).is_ok());
     }
 
@@ -1365,7 +1446,7 @@ mod tests {
 
     #[test]
     fn try_apply_rejects_another_currency() {
-        let btc = SignedDecimalAmount::new(ss(1, 0), CurrencyCode::BTC);
+        let btc = Quantity::new(ss(1, 0), CurrencyCode::BTC);
         assert!(mismatch(zero().try_apply(Settled, Credit, btc)));
     }
 
@@ -1386,7 +1467,7 @@ mod tests {
 
         let big = zero().try_apply(Settled, Credit, max_usd()).unwrap();
         let low = zero()
-            .try_apply(Settled, Credit, SignedDecimalAmount::new(max().neg(), USD))
+            .try_apply(Settled, Credit, Quantity::new(-max(), USD))
             .unwrap();
         assert!(overflow(big.try_diff(&low)));
     }
@@ -1424,9 +1505,9 @@ mod tests {
         let any = sample();
         let typed: BalanceTotals<Usd> = any.try_into_static().unwrap();
         assert_eq!(typed.currency(), USD);
-        assert_eq!(typed.cr(Settled).value(), ss(25, 0));
+        assert_eq!(typed.cr(Settled).number(), ss(25, 0));
         assert_eq!(
-            typed.normalized(Credit).available(Pending).value(),
+            typed.normalized(Credit).available(Pending).number(),
             ss(13, 0)
         );
         assert_eq!(typed.into_any(), any);
@@ -1435,7 +1516,7 @@ mod tests {
         ));
         // The same operations work on the static form.
         let sum = typed.try_add(&typed).unwrap();
-        assert_eq!(sum.cr(Settled).value(), ss(50, 0));
+        assert_eq!(sum.cr(Settled).number(), ss(50, 0));
     }
 
     #[cfg(feature = "serde")]
@@ -1450,7 +1531,7 @@ mod tests {
         let typed: BalanceTotals<Usd> = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(typed.into_any(), totals);
         assert!(
-            serde_json::from_value::<BalanceTotals<cala_money::currencies::Btc>>(json.clone())
+            serde_json::from_value::<BalanceTotals<cala_units::currencies::Btc>>(json.clone())
                 .is_err()
         );
         let mut broken = json;

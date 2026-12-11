@@ -1,7 +1,7 @@
 //! The double-entry check: the legs of a transaction sum to zero in every
 //! currency and layer.
 
-use cala_money::{CurrencyCode, Overflow, SignedDecimal};
+use cala_units::{CurrencyCode, Overflow, SignedDecimal};
 
 use crate::{
     error::LegsRejection,
@@ -147,7 +147,7 @@ fn group_total(legs: &[Leg], of: &Leg) -> Result<SignedDecimal, Overflow> {
         difference.value38() == net38(legs@, currency, layer) && difference.value38() != 0,
     Err(LegsRejection::Overflow(_)) => true,
 }))]
-// The `match` is written out instead of `?`, as `cala-money` does: Creusot
+// The `match` is written out instead of `?`, as `cala-units` does: Creusot
 // gives the `Try` desugaring no specification to reason with.
 #[allow(clippy::question_mark)]
 pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsRejection> {
@@ -191,8 +191,8 @@ pub fn check_balanced(legs: &[Leg]) -> Result<(), LegsRejection> {
 mod tests {
     use super::*;
 
-    fn ss(value: i128, exponent: u8) -> SignedDecimal {
-        SignedDecimal::try_new(value < 0, value.unsigned_abs(), exponent).unwrap()
+    fn ss(value: i128, scale: i8) -> SignedDecimal {
+        SignedDecimal::try_from_parts(value < 0, value.unsigned_abs(), scale).unwrap()
     }
 
     fn leg(
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_running_total_that_does_not_fit_is_overflow() {
-        let max = SignedDecimal::try_new(false, u128::MAX, 0).unwrap();
+        let max = SignedDecimal::try_from_parts(false, u128::MAX, 0).unwrap();
         let legs = [
             leg(USD, Layer::Settled, Credit, max),
             leg(USD, Layer::Settled, Credit, max),

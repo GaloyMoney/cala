@@ -1,7 +1,7 @@
 //! The direction of an entry and the layer it is posted on.
 //!
 //! Under Creusot, `PartialEq` is written by hand against a `DeepModel`, as
-//! `cala-money` does for `CurrencyCode`; a normal build uses the standard
+//! `cala-units` does for `CurrencyCode`; a normal build uses the standard
 //! derive. This crate branches on these enums with `match`, so no proof
 //! depends on `PartialEq`. The serde, sqlx, strum and schemars derives are
 //! behind the cargo features of the same name and are outside the Creusot run.

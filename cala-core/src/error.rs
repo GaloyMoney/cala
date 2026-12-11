@@ -1,6 +1,6 @@
 //! The rejection types of the crate.
 
-use cala_money::{CurrencyCode, Overflow, SignedDecimal};
+use cala_units::{CurrencyCode, Overflow, SignedDecimal};
 
 use crate::primitives::Layer;
 
