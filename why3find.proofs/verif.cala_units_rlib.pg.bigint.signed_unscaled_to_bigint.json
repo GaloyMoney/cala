@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_sub": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_signed_unscaled_to_bigint": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_unscaled_to_bigint": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

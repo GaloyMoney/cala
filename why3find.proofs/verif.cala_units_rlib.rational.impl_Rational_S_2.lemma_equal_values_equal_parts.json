@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_equal_values_equal_parts_S": {
+        "prover": "alt-ergo",
+        "time": 0.015
+      }
+    }
+  }
+}

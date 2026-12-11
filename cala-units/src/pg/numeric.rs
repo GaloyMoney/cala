@@ -274,9 +274,10 @@ pub(crate) fn decode_binary(bytes: &[u8]) -> Result<(bool, u128, u8), NumericErr
 }
 
 #[cfg(feature = "sqlx")]
-mod glue {
+pub(super) mod glue {
     use sqlx::encode::IsNull;
     use sqlx::error::BoxDynError;
+    use sqlx::postgres::types::Oid;
     use sqlx::postgres::{
         PgArgumentBuffer, PgHasArrayType, PgTypeInfo, PgValueFormat, PgValueRef, Postgres,
     };
@@ -284,6 +285,17 @@ mod glue {
 
     use super::{NumericError, decode_binary, try_encode};
     use crate::{AnyScale, CurrencyCode, FixedPoint, Sign, raw, text::parse_decimal};
+
+    /// `numeric`, declared by its builtin OID. A type declared by name has no
+    /// OID until sqlx looks it up in the catalog. For an array argument it
+    /// does so after parsing the statement and before binding it, through a
+    /// simple query, which drops an unnamed (non-persistent) prepared
+    /// statement: the bind then fails with "unnamed prepared statement does
+    /// not exist". sqlx's own `PgTypeInfo::NUMERIC` is not public.
+    pub(in crate::pg) const NUMERIC: PgTypeInfo = PgTypeInfo::with_oid(Oid(1700));
+
+    /// `numeric[]` (`_numeric`), by OID, for the same reason.
+    pub(in crate::pg) const NUMERIC_ARRAY: PgTypeInfo = PgTypeInfo::with_oid(Oid(1231));
 
     fn decode_value(value: PgValueRef<'_>) -> Result<(bool, u128, u8), BoxDynError> {
         match value.format() {
@@ -294,13 +306,13 @@ mod glue {
 
     impl<S: Sign> Type<Postgres> for FixedPoint<AnyScale, S> {
         fn type_info() -> PgTypeInfo {
-            PgTypeInfo::with_name("numeric")
+            NUMERIC
         }
     }
 
     impl<S: Sign> PgHasArrayType for FixedPoint<AnyScale, S> {
         fn array_type_info() -> PgTypeInfo {
-            PgTypeInfo::with_name("_numeric")
+            NUMERIC_ARRAY
         }
     }
 

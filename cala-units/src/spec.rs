@@ -2,6 +2,7 @@
 //! under `cfg(creusot)`: a normal build never sees it, and nothing here is
 //! executable. See `VERIFICATION.md`.
 
+use creusot_std::logic::real::Real;
 use creusot_std::prelude::*;
 
 use crate::raw::{LOW_64, Rounding, TOP_BIT};
@@ -566,6 +567,120 @@ pub fn lemma_gcd_reduced(n: Int, m: Int, g: Int) {
         proof_assert!(g * n == n * g && g * m == m * g);
         proof_assert!(g * gcd_log(n, m) == g * 1);
         lemma_scale_cmp(gcd_log(n, m), 1, g)
+    }
+}
+
+/// A value has one fraction in lowest terms: two fractions in lowest terms
+/// with equal cross products, `a / b` and `c / d`, are the same fraction.
+/// `gcd(d * a, d * b) == d` and `gcd(b * c, b * d) == b` are the greatest
+/// common divisor of one pair.
+#[logic]
+#[requires(a >= 0 && c >= 0 && b >= 1 && d >= 1)]
+#[requires(gcd_log(a, b) == 1 && gcd_log(c, d) == 1)]
+#[requires(a * d == c * b)]
+#[ensures(a == c && b == d)]
+pub fn lemma_lowest_terms_unique(a: Int, b: Int, c: Int, d: Int) {
+    pearlite! {
+        lemma_gcd_mul(a, b, d);
+        lemma_gcd_mul(c, d, b);
+        proof_assert!(d * a == b * c && d * b == b * d);
+        proof_assert!(gcd_log(d * a, d * b) == gcd_log(b * c, b * d));
+        proof_assert!(d * 1 == b * 1);
+        proof_assert!(a * d == c * d);
+        lemma_scale_cmp(a, c, d)
+    }
+}
+
+/// The greatest common divisor is the greatest: a common divisor `c >= 1` of
+/// `a` and `b` divides it.
+#[logic]
+#[requires(a >= 0 && b >= 0 && c >= 1 && a % c == 0 && b % c == 0)]
+#[ensures(gcd_log(a, b) % c == 0)]
+pub fn lemma_gcd_greatest(a: Int, b: Int, c: Int) {
+    pearlite! {
+        lemma_div_exact(a, c);
+        lemma_div_exact(b, c);
+        proof_assert!(a / c >= 0 && b / c >= 0);
+        lemma_gcd_mul(a / c, b / c, c);
+        proof_assert!(c * (a / c) == a && c * (b / c) == b);
+        proof_assert!(gcd_log(a, b) == c * gcd_log(a / c, b / c));
+        if a / c == 0 && b / c == 0 {
+            proof_assert!(a == 0 && b == 0 && gcd_log(a, b) == 0)
+        } else {
+            lemma_gcd_divides(a / c, b / c);
+            lemma_div_unique(gcd_log(a, b), c, gcd_log(a / c, b / c), 0)
+        }
+    }
+}
+
+/// The real value of the fraction `n / d`: the model of an exact value, for
+/// equality and order (`DeepModel`).
+#[logic(open)]
+pub fn frac(n: Int, d: Int) -> Real {
+    Real::from_int(n) / Real::from_int(d)
+}
+
+/// Fractions with positive denominators compare by their cross products:
+/// `n / d` against `m / e` as `n * e` against `m * d`.
+#[logic]
+#[requires(d >= 1 && e >= 1)]
+#[ensures((frac(n, d) == frac(m, e)) == (n * e == m * d))]
+#[ensures((frac(n, d) < frac(m, e)) == (n * e < m * d))]
+pub fn lemma_frac_cmp(n: Int, d: Int, m: Int, e: Int) {
+    pearlite! {
+        proof_assert!(Real::from_int(d) > Real::from_int(0) && Real::from_int(e) > Real::from_int(0));
+        proof_assert!(frac(n, d) * Real::from_int(d) == Real::from_int(n));
+        proof_assert!(frac(m, e) * Real::from_int(e) == Real::from_int(m));
+        proof_assert!(Real::from_int(d * e) == Real::from_int(d) * Real::from_int(e));
+        proof_assert!(Real::from_int(d * e) > Real::from_int(0));
+        proof_assert!(frac(n, d) * Real::from_int(d * e) == Real::from_int(n * e));
+        proof_assert!(frac(m, e) * Real::from_int(d * e) == Real::from_int(m * d));
+        proof_assert!((Real::from_int(n * e) == Real::from_int(m * d)) == (n * e == m * d));
+        proof_assert!((Real::from_int(n * e) < Real::from_int(m * d)) == (n * e < m * d))
+    }
+}
+
+/// A decimal value has one normal form: units at exponents `0..=38` with
+/// no trailing zero (or at exponent 0) and the same `v38` are the same
+/// units at the same exponent.
+#[logic]
+#[requires(0 <= e1 && e1 <= 38 && 0 <= e2 && e2 <= 38 && u1 >= 0 && u2 >= 0)]
+#[requires(e1 == 0 || u1 % 10 != 0)]
+#[requires(e2 == 0 || u2 % 10 != 0)]
+#[requires(v38(u1, e1) == v38(u2, e2))]
+#[ensures(u1 == u2 && e1 == e2)]
+pub fn lemma_normal_unique(u1: Int, e1: Int, u2: Int, e2: Int) {
+    pearlite! {
+        if e1 < e2 {
+            lemma_normal_unique_lt(u1, e1, u2, e2)
+        } else if e2 < e1 {
+            lemma_normal_unique_lt(u2, e2, u1, e1)
+        } else {
+            lemma_pow10_pos(38 - e1);
+            lemma_scale_cmp(u1, u2, pow10_spec(38 - e1))
+        }
+    }
+}
+
+/// Two values with equal `v38` at exponents `e1 < e2`: the finer units are
+/// the coarser times `10^(e2 - e1)`, so they end in a zero.
+#[logic]
+#[requires(0 <= e1 && e1 < e2 && e2 <= 38 && u1 >= 0 && u2 >= 0)]
+#[requires(v38(u1, e1) == v38(u2, e2))]
+#[ensures(u2 % 10 == 0)]
+pub fn lemma_normal_unique_lt(u1: Int, e1: Int, u2: Int, e2: Int) {
+    pearlite! {
+        lemma_pow10_add(e2 - e1, 38 - e2);
+        proof_assert!(38 - e1 == (e2 - e1) + (38 - e2));
+        lemma_pow10_pos(38 - e2);
+        lemma_pow10_pos(e2 - e1 - 1);
+        proof_assert!(u1 * pow10_spec(38 - e1)
+            == (u1 * pow10_spec(e2 - e1)) * pow10_spec(38 - e2));
+        lemma_scale_cmp(u1 * pow10_spec(e2 - e1), u2, pow10_spec(38 - e2));
+        proof_assert!(pow10_spec(e2 - e1) == 10 * pow10_spec(e2 - e1 - 1));
+        proof_assert!(u2 == 10 * (u1 * pow10_spec(e2 - e1 - 1)) + 0);
+        proof_assert!(u1 * pow10_spec(e2 - e1 - 1) >= 0);
+        lemma_div_unique(u2, 10, u1 * pow10_spec(e2 - e1 - 1), 0)
     }
 }
 

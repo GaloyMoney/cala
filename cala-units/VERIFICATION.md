@@ -56,22 +56,53 @@ Trusted items, all without contracts:
 | `FixedPoint::ZERO`, `FixedPoint::ONE`, `FixedPoint::ONE_HUNDRED`, `AtScale::STATIC`, the compile-time checks `AtScale::VALID` and `NonNegativeScale::VALID` | Creusot cannot expose a constant built from private fields or a `const fn`. Each constant has a contract-carrying function that proofs use instead (`zero()`, `scale()`). |
 | `FixedPoint::parse_literal`, `FixedPoint::literal_or_zero` (the `const fn`s behind `dec!` and `sdec!`) and `literal::parse_literal` | String content has no specification. A unit test compares the literal parser with `text::parse_decimal` on valid and invalid inputs. |
 | `CurrencyCode`: `as_str`, `kind`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals. Tests cover every code in the table. `minor_scale` and equality of `CurrencyCode` are proved (equality against the `u8` discriminant). |
-| `Display` and `FromStr` for `FixedPoint`, `text::parse_floating` | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: Creusot checks it for panics and overflow. |
+| `Display` and `FromStr` for `FixedPoint`, `text::parse_floating` | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it is proved (T1). |
 | `format.rs` and `format_table.rs` | Text and data only. Unit tests pin the expected reference strings. |
+
+Translated without a contract of their own. Creusot still checks each for
+panics and overflow; nothing about them is assumed. The list is the
+generated `verif/cala_units_rlib/` tree (one `.coma` file per function),
+filtered to the files whose function states no postcondition; it includes
+what the macros generate (`int.rs`, `define_currency!`, the `Calc` and `ops`
+macros, `calc_error_from!`, the `errlanes` derives), and every other
+macro-generated function carries a contract.
+
+| Item | Why there is no contract |
+|---|---|
+| `From<…Code> for &'static str`, 22 impls from the `errlanes::Rejection` derive: the stable code of each rejection | String content has no specification, as for `CurrencyCode::as_str`. The strings are the `code = …` literals in `error.rs`. |
+| Derived `Clone` (51 impls, on `Copy` types), `Debug` (79) and `Eq` (23 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed`, `Unsigned`, `Percent` and `BasisPoints` | Derive output. `Debug` writes text; a zero-sized marker has one value. |
+| `Dimensionless::unit` for `Percent` and `BasisPoints` | Returns the zero-sized marker. |
+| `raw::POWERS_OF_TEN` | Data. `raw::pow10` reads it and is proved to return `10^k`, which checks every entry. |
+| The logic functions `gcd_log`, `pow10_spec`, `pow2`, `total_weight`, `sum_units` and `digits_value` | Definitions. The only goal is that they terminate (`variant`). |
+
+The remaining files without a postcondition of their own (288 `__refines`)
+are not functions: each checks that a trait impl's contract implies the
+trait's.
 
 Not part of the Creusot run (behind cargo features or `cfg(test)`):
 `serde_impls.rs`, `serde_calc.rs` (`serde`), `schema.rs`, `schema_calc.rs`
-(`json-schema`), `pg.rs`, `pg_units.rs` (`sqlx`), `pg_json.rs` (`sqlx` with
-`serde`), and `std_traits.rs` (`cfg(not(creusot))`). The comparisons in
-`std_traits.rs` call the proved functions (`FixedPoint::cmp_value`,
-`Rational::cmp_exact`); `Hash` agrees with `==` (a fixed-point value hashes its
-normal form, an exact value its fraction in lowest terms by an unproved
-greatest common divisor; unit tests check equal values hash alike).
+(`json-schema`), `pg/numeric.rs`, `pg/units.rs` (`sqlx`), `pg/json.rs` (`sqlx`
+with `serde`), and `std_traits.rs` (`cfg(not(creusot))`), which holds only what
+has no specification:
+
+| Item | Why it is outside |
+|---|---|
+| `Hash` impls | A `Hasher` has no specification. Each impl hashes exactly the parts a proved `hash_parts` returns, and equal values give equal parts (E1). |
+| `Display` for `Rational`, `Quantity`, `NonZero` | Formatting has no specification. |
+| `PartialEq`, `Eq`, `PartialOrd` and `Hash` for `Quantity` | Creusot states `==` as equality of a `DeepModel` and `partial_cmp` through `PartialOrdLogic` on it. A quantity compares units with `Unit::same_unit`, which for the open `Unit` trait is any relation: a model would need a new law on the public trait (`same_log` is equality of a unit model), a model on every unit type, and a partial-order model type for `None` across units. The impls call proved functions (`same_unit`, the number's `==` and `partial_cmp`). |
+
+`pg/units.rs` (`BIGINT`) is sqlx glue only: the count conversions it calls
+are in `pg/bigint.rs`, which is always compiled and proved (P1).
+`pg/numeric.rs` (`NUMERIC`) is not proved:
+
+| Item | Why it is not proved |
+|---|---|
+| `pg::try_encode`, `pg::decode`, `pg::decode_binary` (units and exponent to and from base-10000 digit groups, weight and display scale) | The code is built on iterator chains and slice and integer methods that Creusot 0.15 has no specification for (`take_while`, `zip`, `rev`, `u128::pow`, `split_first_chunk`, `as_chunks`, `from_be_bytes`). A round-trip proof would mean rewriting the functions as index loops and stating a base-10000 digit theory for `raw::narrow`, the padding of the lowest group and the weight, which is out of proportion to the unit tests that pin the layout and round-trip the edge values (`u128::MAX` at scales 0, 37 and 38, `10^38`, zero at a scale). `decode` alone, against the value the groups denote, is the most tractable next step. |
 
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1334 files for `cala-units` (1562 with `cala-core`'s 228).
+`why3find.proofs/`: 1396 files for `cala-units` (1624 with `cala-core`'s 228).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of
@@ -81,7 +112,7 @@ and `divisible_above` in `spec.rs`).
 | Id | Property | Status |
 |---|---|---|
 | R1 | `raw`: `pow10`, `checked_add`, `checked_sub`, `widen`, `narrow`, `mul_wide`, `div_wide`, `mul_div`, `cmp_scaled`, `cmp_products`, `strip_zeros` | proved |
-| R5 | `raw::gcd` computes `gcd_log` (Euclid in logic); `raw::lowest_terms` divides both by it and the result is in lowest terms (`gcd_log == 1`), keeps the value, and is unchanged for a fraction already in lowest terms. The number theory (`gcd` divides both, is homogeneous, is symmetric) is proved in `spec.rs` with no trusted step | proved |
+| R5 | `raw::gcd` computes `gcd_log` (Euclid in logic); `raw::lowest_terms` divides both by it and the result is in lowest terms (`gcd_log == 1`), keeps the value, and is unchanged for a fraction already in lowest terms. The number theory (`gcd` divides both, is homogeneous, is symmetric, and every common divisor divides it, `lemma_gcd_greatest`) is proved in `spec.rs` with no trusted step. A value has exactly one fraction in lowest terms (`lemma_lowest_terms_unique`: two lowest-terms fractions with equal cross products have the same numerator and denominator), proved from homogeneity alone | proved |
 | R2 | `raw::round_rest`: rounding `(q·d + r)/d` returns the rounded quotient and a remainder with `q·d + r == n·d ± rest` | proved |
 | R3 | `raw::cross_up`, `raw::cross_down`: `wide(high, low)·10^k / d` and `wide / (d·10^k)` rounded, on 256-bit intermediates, with the remainder; `None` **exactly** when the rounded quotient does not fit (or `d·10^k` does not, for `cross_down`) | proved |
 | R4 | `raw::narrow_round`: `units / 10^k` rounded for `k` up to 76 | proved |
@@ -90,21 +121,23 @@ and `divisible_above` in `spec.rs`).
 | N14 | Operations on pure numbers that take any pure number (`Number`, whose `to_rational` is the exact value `is_value_log`): `Rational::checked_mul`, `Rational` and `FixedPoint` `checked_div`; `Rational` `checked_add`, `checked_sub`, `signed_sub`, `saturating_sub`. Each composes a proved core (`mul_core`, `div_core`, `add_core`, `sub_core`, `sub_signed_core`) on the operands' exact values | proved |
 | N3 | Unsigned `checked_sub` (`Negative`, `Overflow`), `signed_sub`, `saturating_sub`; signed `checked_sub` (all over `Join`, as N2), `neg` (the crate-private core of the unary `-` operator), `abs`, `sign_and_magnitude`, `try_unsigned`, `From<unsigned>` | proved |
 | N4 | `cmp_value`, `min_value`, `max_value` (crate-private cores of the std traits), `PartialEq`, `Ord` agree with `value38` | proved |
+| E1 | Equality, order and hash by value. `Rational`: the model is the real `snum / den` (`frac`, `Real`); `==` is true exactly when the cross products are equal (and is structural: `lemma_equal_values_equal_parts`, from R5's uniqueness), `Ord` and `PartialOrd` are `cmp_exact` and agree with the real order (`lemma_frac_cmp`); so `a == b` exactly when `a.cmp(&b) == Equal`. `Share` the same, through its exact value. `Remainder<T>`: the real fraction of one unit and the scale. `AnnualRate`: the percentage's `value38` and the day count. `NonZero<Q>`: the value's model. `hash_parts`: a fixed-point value's normal form (`normal_parts`; one per value, `lemma_hash_parts_unique` from `lemma_normal_unique`), an exact value's or a share's sign, numerator and denominator. `Neg`, `TryFrom` (signed to unsigned) and `Default` for the numbers and quantities carry the contracts of the functions they call | proved |
 | N5 | `round` and `round_with_remainder` to any scale (core `rescale_parts`): exact when finer; rounded when coarser with `value == rounded + remainder` exactly, remainder at the source scale; `Overflow` exactly when `rescale_overflows` | proved |
 | N6 | `rescale::<T>()`, `rescale_to(scale)` (core `rescale_in`): `Inexact` exactly when a non-zero digit would be dropped, `Overflow` exactly when the value does not fit | proved |
-| N7 | `normalize`, `to_decimal`, integer `From` impls; `TryFrom<FixedPoint>` for every integer type (N15; exact; the value on success, the error side one-directional), with their crate-private cores `whole_magnitude` and `magnitude_floating` | proved |
+| N7 | `normalize`, `to_decimal`, integer `From` impls; `TryFrom<FixedPoint>` for every integer type (N15; exact; the value on success, `Inexact` exactly when there is a fractional part, `Overflow` exactly when the whole value does not fit the type, `Integer::fits_log`), with their crate-private cores `whole_magnitude` and `magnitude_floating` | proved |
 | N8 | `Rational` invariant: den ≠ 0, **lowest terms** (`gcd(num, den) == 1`, zero is `0/1`), zero never negative, unsigned never negative, after every constructor and operation. `checked_mul` and `checked_div` cancel across before they multiply, `checked_add` and `checked_sub` (both signs) work over the least common multiple; each result has the mathematical value, and `Overflow` holds exactly when a cancelled product does not fit (`mul_overflows`, `sum_overflows`). That the cancelled product of two lowest-terms fractions is itself in lowest terms (so "overflows exactly when the reduced result does not fit") is tested, not proved: the result is reduced once more instead. `inverse`, `cmp_exact`. `From<integer>` (N15: the unsigned integers for either sign, every integer for `Signed`): the whole number, `snum == n` and `den == 1`. | proved |
 | N15 | Integers (`int.rs`): every std integer type through one widening path, `Integer::sign_magnitude` (sign and `u128` magnitude, exactly) and `Integer::from_sign_magnitude` (the value on `Some`; for a signed type `MAX` bounds the magnitude, so `MIN` is not reached). Proved cores, each per-type impl a one-line call: `int_rational` (`snum == n`, `den == 1`; an unsigned rational only from `n >= 0`), the `Number` impls (arithmetic takes one integer type per sign: `u64` for `Unsigned` only, `i64` for `Signed` only), `int_fixed` (`From<integer>` for `FixedPoint<AnyScale, _>`, `value38 == n·10^38`), `int_fixed_at` (`TryFrom<integer>` for `FixedPoint<AtScale<N>, _>` through `rescale_in`: the value on success, `Inexact` only at a negative scale), `mul_signed_int` (a signed decimal times an integer, used for `i64`: units times the magnitude, `value38` times the integer, `Overflow` exactly when the units do not fit), `whole_fixed` and `whole_rational` (`TryFrom<FixedPoint>` and `TryFrom<Rational>` for every integer type; the value on success, `Inexact` exactly for a non-whole rational). The `u64` / `i64` `Addend`, `Subtrahend`, `Divisor` and `Multiplier` impls compose these with the rational cores. There is no equality or order between a number and a primitive integer | proved |
 | N13 | Directed rounding: `Ceiling` and `Floor` round the magnitude up or down by the sign (`signed_rounding`), in every crossing and rescale; on an unsigned value they equal `AwayFromZero` and `TowardZero` | proved |
 | N9 | Crossings (amendment 2: one `round`, the target from the type): `Rational::round::<T>`, `round_with_remainder::<T>`, `round_to(scale)`, `round_with(spec)`, the exact `rescale::<T>`, `rescale_to(scale)`, and the `FixedPoint` forms: `rounded_to` (or `rescaled_magnitude`) on success, `Overflow` exactly when `round_overflows` (`rescale_overflows`). The value-only forms state the remainder exists | proved |
 | N10 | No operation rounds as a side effect: the fused multiply-and-round forms are removed. The cancelled product of `Rational::checked_mul` is in lowest terms, so the 256-bit intermediate of the former fused form adds nothing to it | — |
 | N11 | `From<FixedPoint> for Rational`; `FixedPoint::checked_div`; `FixedPoint::count` and `FixedPoint::signed_unscaled` (the count of `10^-scale`, `unscaled_log`; signed, `Overflow` exactly above `i128::MAX`) | proved |
+| N16 | The run-time constructors `FixedPoint::try_new` (`Decimal`, `SignedDecimal`) and `SignedDecimal::try_from_parts`: on success the count of `10^-scale`, the scale and the sign given (no negative zero); `ScaleOutOfRange` exactly when the scale is outside `-38..=38`, `Overflow` exactly when it is negative and the whole units, `count * 10^-scale`, do not fit. `From<RescaleRejection> for SubUnitScaleRescaleRejection` maps variant to variant | proved |
 | N12 | `Remainder::try_into_rational`: the remainder in whole units; `Overflow` exactly when the scaled denominator or numerator does not fit | proved |
 | Q1 | `Quantity` operations on fixed-point and exact numbers: the number's contract plus "unit mismatch exactly when the units differ" and the unit of the result | proved |
 | Q2 | `Unit` for `Percent`, `BasisPoints`, `Per`, every currency, with its natural scale (there is no "no unit" unit). `Dimensionless` conversions are exact: `try_into_ratio` and `try_from_ratio` to and from a pure `Rational`, `try_into_unit::<V>` between two such units in one step (`value * V::per_one / U::per_one`); each `Overflow` exactly when `mul_overflows` for that factor. Into a ratio and back (`per_one_round_trip`), and into another unit and back (`unit_round_trip`), return the value | proved |
 | Q3 | Quantity crossings: `round::<T>`, `round_with_remainder::<T>`, `rescale::<T>` for any `T: ScaleFor<U>` (the result's scale is the one the unit resolves, `resolves_log`: for `UnitScale` the unit's natural scale), `round_to`, `round_with`. There are no separate natural-scale forms: the natural scale is a target of `round` and `rescale` | proved |
 | Q4 | Multiply and divide: `checked_mul` typed by its `Multiplier` (`product_log`), on pure numbers and on quantities (unit kept). With a `Rational` or `Share` on either side: the exact values `is_value_log` exist and the product has the value, `Overflow` exactly when `mul_overflows` for them. A decimal times an integer (`FixedPoint::mul_int`): the same type, `value38` and stored units multiplied, `Overflow` exactly when the units times the integer exceed `u128::MAX`. A decimal times a decimal (`FixedPoint::mul_floating`): a `FixedPoint<AnyScale, S>` whose scale is the sum of the scales and whose count is the product of the counts, with the product's sign; `ScaleOutOfRange` exactly when the sum is outside `-38..=38`, `Overflow` exactly when (the sum in range) the count times `10^max(0, -scale)` exceeds `u128::MAX`. `checked_div` typed by its `Divisor` (`quotient_log`): a quantity of the same unit gives a pure `Rational`. `rate_per`. `Share: TryFrom<Rational>` for both signs (range kept; `Negative` and `AboveWhole` exactly) | proved |
-| Q6 | `Calc<T, E>`: every named carrier method (`mul`, `div`, `add`, `sub`, `neg`, `round`, `round_to`, `rescale`, `rescale_to`, `convert`, `inverse`, `signed_sub`, `saturating_sub`, `and_then`) is the plain method lifted (`lifted`): an error held on the left is the result's error; then one held by a carrier right-hand side; otherwise the result is the plain `checked_*` (or same-named) method's outcome, a rejection converted by `E::from`. Each `CalcMul`/`CalcDiv`/`CalcAdd`/`CalcSub`/`CalcNeg` impl carries the plain method's contract. `calc`/`calc_as` start with `Ok(self)`, `done` returns what is held. `CalcError: From` every arithmetic rejection, variant to variant. The operator impls (`*`, `/`, `+`, `-`, unary `-`) are one-line calls outside the verified build and are not proved | proved (operators: delegation, not proved) |
+| Q6 | `Calc<T, E>`: every named carrier method (`mul`, `div`, `add`, `sub`, `neg`, `round`, `round_to`, `rescale`, `rescale_to`, `convert`, `inverse`, `signed_sub`, `saturating_sub`, `and_then`) is the plain method lifted (`lifted`): an error held on the left is the result's error; then one held by a carrier right-hand side; otherwise the result is the plain `checked_*` (or same-named) method's outcome, a rejection converted by `E::from`. Each `CalcMul`/`CalcDiv`/`CalcAdd`/`CalcSub`/`CalcNeg` impl carries the plain method's contract. `calc`/`calc_as` start with `Ok(self)`, `done` returns what is held. `CalcError: From` every arithmetic rejection, variant to variant. The operator impls (`*`, `/`, `+`, `-`, unary `-`) are one-line calls whose contract is the named method's (`Calc::mul.postcondition(..)`) | proved |
 | Q5 | `SubUnitScale<X>`: resolution is natural + `X`, or `ScaleOutOfRange` exactly when that exceeds 38; `Join` rows proved to give the finer scale | proved |
 | M1 | `Currency` for `CurrencyCode` and every `StaticCurrency`: code, minor scale (in `0..=26`, the table row of the code), natural scale marker, `from_code`, `max_supply` | proved |
 | M2 | `Money::of_minor` (total; no fallback branch), `from_minor`, `from_u64`, `zero_of`, `zero`, `exceeds_max_supply`; each minor-unit constructor puts the number at the currency's natural scale | proved |
@@ -114,7 +147,18 @@ and `divisible_above` in `spec.rs`).
 | M5 | `allocate`: the parts add up exactly; each is its share rounded down or up | proved |
 | M6 | `NonZero` | proved |
 | M7 | Interest: `AnnualRate::from_percent` and `factor`, `simple_interest` (exact), `InterestAccrual::new`, `accrue`, `total` (exact) | proved |
-| A1 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds | proved, except where a contract is marked one-directional (the `Overflow` of the decimal cores `mul_decimal` and `div_decimal`, `simple_interest`, `convert`, `InterestAccrual::total`, the integer accessors, the generic `round::<T>` / `rescale::<T>` error sides on quantities, the error sides of `Rational::signed_sub` / `saturating_sub` and of the signed `Rational` subtrahend) |
+| P1 | The Postgres `BIGINT` form (`pg/bigint.rs`, used by `pg/units.rs`): `unscaled_to_bigint` (the count; `Overflow` exactly above `i64::MAX`), `signed_unscaled_to_bigint` (`-units` or `units`; `Overflow` exactly when the magnitude is above `i64::MAX`, so `i64::MIN` is never written), `bigint_to_unscaled` (`Negative` exactly below zero), `bigint_to_signed_unscaled` (sign and magnitude). Round trips: a count written reads back (`unscaled_round_trip`, `signed_unscaled_round_trip`, zero unsigned), and a `BIGINT` read writes back unchanged for all but `i64::MIN` (`bigint_round_trip`) | proved |
+| T1 | `text::parse_decimal`, the byte parser behind `FromStr` and the Postgres text form, against `spells(s, units, exponent)` in `text.rs` (an optional `-`, then digits, or digits, `.` and `exponent` digits, worth `units`; `digits_value` reads digits most significant first). `Ok` gives the sign (`-` present), an exponent of at most 38 and the units the text spells. `InvalidDecimal` exactly when the text spells no value in range: every reading has units above `u128::MAX` or more than 38 places, or there is none. `push_digit`: `units * 10 + digit`, `None` exactly for a non-digit or an overflow | proved |
+| A1 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds | proved, except where a contract is marked one-directional (see below). Exact: the integer accessors (`Integer::from_sign_magnitude` fails exactly when `!fits_log`; `whole_fixed`, `whole_rational`, `whole_magnitude`, `int_fixed_at` and their `TryFrom` impls name each rejection's condition), the generic `round::<T>`, `round_with_remainder::<T>` and (decimal) `rescale::<T>` on quantities (the unit does not resolve `T`, `ScaleFor::resolvable_log`, or the rounding to the resolved scale overflows or drops a digit), the decimal quantity `rescale_to`, and the error sides of `Rational::signed_sub` / `saturating_sub` and of the signed `Rational` subtrahend (`sum_overflows` of the operands) |
+
+One-directional `Overflow` sides that remain, with the reason:
+
+| Item | Why |
+|---|---|
+| `mul_decimal`, `mul_exact_by`, `div_decimal`, `simple_interest`, `convert`, `InterestAccrual::total` | Each multiplies through `Rational::mul_core`, which overflows exactly when the cross-cancelled product does not fit (`mul_overflows`). That this is the same as "the result in lowest terms does not fit" needs the cancelled product of two lowest-terms fractions to be in lowest terms (N8), which is Euclid's lemma (coprimality is multiplicative) and is not proved. Restating these sides as "the cancelled product overflows" would also re-open `div_decimal` and `simple_interest`, the two proofs that are already at the prover's time limit. |
+| `rescale::<T>` and `rescale_to` on an exact (`Rational`) quantity | `Rational::rescale_in` states `Inexact` only as "rounding toward zero does not overflow", not "the remainder is non-zero", so there is no exact condition to lift. Stating it needs the remainder of `cross_unscaled` toward zero against `n·10^t mod d`. |
+
+`Rational::mul_core`'s own lowest-terms result (N8) is still tested, not proved, for the same reason (Euclid).
 
 ### Notes on the proofs
 

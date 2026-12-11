@@ -44,17 +44,24 @@ pub trait ScaleFor<U: Unit>: Scale {
     #[logic]
     fn resolves_log(unit: U, marker: Self) -> bool;
 
-    /// This scale, as `unit` resolves it.
+    /// Whether `unit` resolves this scale at all (a sub-unit scale beyond 38
+    /// does not), in logic.
+    #[cfg(creusot)]
+    #[logic]
+    fn resolvable_log(unit: U) -> bool;
+
+    /// This scale, as `unit` resolves it. Fails exactly when it does not.
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve(unit: U) -> Result<Self, Self::Rejection>;
 
-    /// This scale, as `unit` resolves it, for an exact conversion.
+    /// This scale, as `unit` resolves it, for an exact conversion. Fails
+    /// exactly when it does not.
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve_rescale(unit: U) -> Result<Self, Self::RescaleRejection>;
 }
@@ -70,9 +77,16 @@ impl<U: Unit, const N: i8> ScaleFor<U> for AtScale<N> {
         true
     }
 
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn resolvable_log(unit: U) -> bool {
+        let _ = unit;
+        true
+    }
+
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve(unit: U) -> Result<Self, Overflow> {
         let _ = unit;
@@ -82,7 +96,7 @@ impl<U: Unit, const N: i8> ScaleFor<U> for AtScale<N> {
 
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve_rescale(unit: U) -> Result<Self, RescaleRejection> {
         let _ = unit;
@@ -101,9 +115,16 @@ impl<U: Unit<NaturalScale = UnitScale>> ScaleFor<U> for UnitScale {
         marker == unit.natural_scale_log()
     }
 
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn resolvable_log(unit: U) -> bool {
+        let _ = unit;
+        true
+    }
+
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve(unit: U) -> Result<Self, Overflow> {
         Ok(unit.natural_scale())
@@ -111,7 +132,7 @@ impl<U: Unit<NaturalScale = UnitScale>> ScaleFor<U> for UnitScale {
 
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve_rescale(unit: U) -> Result<Self, RescaleRejection> {
         Ok(unit.natural_scale())
@@ -128,9 +149,15 @@ impl<U: Unit<NaturalScale: GrainScale>, const X: u8> ScaleFor<U> for SubUnitScal
         pearlite! { marker.scale_log() == unit.natural_scale_log().scale_log() + X@ }
     }
 
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn resolvable_log(unit: U) -> bool {
+        pearlite! { unit.natural_scale_log().scale_log() + X@ <= 38 }
+    }
+
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve(unit: U) -> Result<Self, SubUnitScaleRejection> {
         match SubUnitScale::resolve_from(unit.natural_scale().scale()) {
@@ -141,7 +168,7 @@ impl<U: Unit<NaturalScale: GrainScale>, const X: u8> ScaleFor<U> for SubUnitScal
 
     #[cfg_attr(creusot, ensures(match result {
         Ok(m) => Self::resolves_log(unit, m),
-        Err(_) => true,
+        Err(_) => !Self::resolvable_log(unit),
     }))]
     fn resolve_rescale(unit: U) -> Result<Self, SubUnitScaleRescaleRejection> {
         match SubUnitScale::resolve_from(unit.natural_scale().scale()) {
@@ -163,7 +190,12 @@ impl<U: Unit, S: Sign> Quantity<U, Rational<S>> {
             && exists<rest: Remainder<T>> rounded_to(self.number_log().negative_log(),
                 self.number_log().num_log(), self.number_log().den_log(),
                 r.number_log().scale_value_log(), rounding, r.number_log(), rest),
-        Err(_) => true,
+        // The unit does not resolve `T`, or the rounding to it overflows.
+        Err(_) => !T::resolvable_log(self.unit_log())
+            || exists<m: T> T::resolves_log(self.unit_log(), m)
+                && crate::round_overflows(self.number_log().num_log(),
+                    self.number_log().den_log(), m.scale_log(),
+                    signed_rounding(rounding, self.number_log().negative_log())),
     }))]
     pub fn round<T: ScaleFor<U>>(
         self,
@@ -187,7 +219,11 @@ impl<U: Unit, S: Sign> Quantity<U, Rational<S>> {
             && rounded_to(self.number_log().negative_log(), self.number_log().num_log(),
                 self.number_log().den_log(), r.number_log().scale_value_log(), rounding,
                 r.number_log(), rest),
-        Err(_) => true,
+        Err(_) => !T::resolvable_log(self.unit_log())
+            || exists<m: T> T::resolves_log(self.unit_log(), m)
+                && crate::round_overflows(self.number_log().num_log(),
+                    self.number_log().den_log(), m.scale_log(),
+                    signed_rounding(rounding, self.number_log().negative_log())),
     }))]
     pub fn round_with_remainder<T: ScaleFor<U>>(
         self,
@@ -253,7 +289,12 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
                 r.number_log().scale_log(),
                 signed_rounding(rounding, self.number_log().negative_log()))
                 == Some(r.number_log().units_log()),
-        Err(_) => true,
+        // The unit does not resolve `T`, or the rounding to it overflows.
+        Err(_) => !T::resolvable_log(self.unit_log())
+            || exists<m: T> T::resolves_log(self.unit_log(), m)
+                && crate::rescale_overflows(self.number_log().units_log(),
+                    self.number_log().exponent_log(), self.number_log().scale_log(),
+                    m.scale_log(), signed_rounding(rounding, self.number_log().negative_log())),
     }))]
     pub fn round<T: ScaleFor<U>>(
         self,
@@ -276,7 +317,11 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
             && T::resolves_log(self.unit_log(), r.number_log().scale_value_log())
             && r.number_log().value38() + rest.number_log().value38()
                 == self.number_log().value38(),
-        Err(_) => true,
+        Err(_) => !T::resolvable_log(self.unit_log())
+            || exists<m: T> T::resolves_log(self.unit_log(), m)
+                && crate::rescale_overflows(self.number_log().units_log(),
+                    self.number_log().exponent_log(), self.number_log().scale_log(),
+                    m.scale_log(), signed_rounding(rounding, self.number_log().negative_log())),
     }))]
     pub fn round_with_remainder<T: ScaleFor<U>>(
         self,
@@ -317,7 +362,17 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
         Ok(r) => r.unit_log() == self.unit_log()
             && T::resolves_log(self.unit_log(), r.number_log().scale_value_log())
             && r.number_log().value38() == self.number_log().value38(),
-        Err(_) => true,
+        // The unit does not resolve `T`, or the value does not fit at it, or
+        // a non-zero digit would be dropped.
+        Err(_) => !T::resolvable_log(self.unit_log())
+            || exists<m: T> T::resolves_log(self.unit_log(), m)
+                && (crate::rescaled_magnitude(self.number_log().units_log(),
+                    self.number_log().exponent_log(), self.number_log().scale_log(),
+                    m.scale_log(), Rounding::TowardZero) == None
+                    || (m.scale_log() < self.number_log().scale_log()
+                        && self.number_log().units_log()
+                            % pow10_spec(self.number_log().exponent_log() - m.scale_log())
+                            != 0)),
     }))]
     pub fn rescale<T: ScaleFor<U>>(
         self,
@@ -337,7 +392,15 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.unit_log() == self.unit_log() && r.number_log().scale_value_log() == scale
             && r.number_log().value38() == self.number_log().value38(),
-        Err(_) => true,
+        Err(RescaleRejection::Overflow(_)) => crate::rescaled_magnitude(
+            self.number_log().units_log(), self.number_log().exponent_log(),
+            self.number_log().scale_log(), scale.scale_log(), Rounding::TowardZero) == None,
+        Err(RescaleRejection::Inexact(_)) => crate::rescaled_magnitude(
+            self.number_log().units_log(), self.number_log().exponent_log(),
+            self.number_log().scale_log(), scale.scale_log(), Rounding::TowardZero) != None
+            && scale.scale_log() < self.number_log().scale_log()
+            && self.number_log().units_log()
+                % pow10_spec(self.number_log().exponent_log() - scale.scale_log()) != 0,
     }))]
     pub fn rescale_to(
         self,

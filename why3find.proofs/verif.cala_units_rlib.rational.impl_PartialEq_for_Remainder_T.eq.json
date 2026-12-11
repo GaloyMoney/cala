@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_Rational_Signed": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_Remainder_T": { "prover": "z3", "time": 0.019 },
+      "vc_eq_T": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_fraction_T": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_marker_T": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

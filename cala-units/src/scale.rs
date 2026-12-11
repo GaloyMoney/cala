@@ -19,6 +19,11 @@ pub const MAX_SCALE: i8 = 38;
 pub const MIN_SCALE: i8 = -38;
 
 mod sealed {
+    // Under `cargo creusot` a scale marker has a model, so that equality of
+    // a type generic over the scale (`Remainder<T>`) can be stated.
+    #[cfg(creusot)]
+    pub trait Sealed: creusot_std::model::DeepModel {}
+    #[cfg(not(creusot))]
     pub trait Sealed {}
     impl<const N: i8> Sealed for super::AtScale<N> {}
     impl Sealed for super::AnyScale {}
@@ -523,5 +528,48 @@ impl<const N: i8> From<AtScale<N>> for AnyScale {
     #[cfg_attr(creusot, ensures(result.scale_log() == scale.scale_log()))]
     fn from(scale: AtScale<N>) -> Self {
         Self(scale.scale())
+    }
+}
+
+// ------------------------------------------------------------------ models
+//
+// Under `cargo creusot` the derives of `PartialEq` are off; each marker is
+// modelled by the scale it carries (a static scale has one value).
+
+#[cfg(creusot)]
+impl<const N: i8> creusot_std::model::DeepModel for AtScale<N> {
+    type DeepModelTy = ();
+
+    #[logic(open)]
+    fn deep_model(self) {}
+}
+
+#[cfg(creusot)]
+impl creusot_std::model::DeepModel for AnyScale {
+    type DeepModelTy = Int;
+
+    #[logic(open)]
+    fn deep_model(self) -> Int {
+        self.scale_log()
+    }
+}
+
+#[cfg(creusot)]
+impl creusot_std::model::DeepModel for UnitScale {
+    type DeepModelTy = Int;
+
+    #[logic(open)]
+    fn deep_model(self) -> Int {
+        self.scale_log()
+    }
+}
+
+#[cfg(creusot)]
+impl<const X: u8> creusot_std::model::DeepModel for SubUnitScale<X> {
+    type DeepModelTy = Int;
+
+    #[logic(open)]
+    fn deep_model(self) -> Int {
+        self.scale_log()
     }
 }

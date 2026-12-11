@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_NonZero_Q": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_Q": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

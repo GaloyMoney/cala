@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_hash_parts_Sc": { "prover": "z3", "time": 0.094 },
+      "vc_is_negative_AnyScale": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_normalize_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_scale_AnyScale": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unscaled_AnyScale": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

@@ -3,7 +3,7 @@
 use crate::{FixedPoint, Quantity, Scale, Sign, Unit};
 
 #[cfg(creusot)]
-use creusot_std::{invariant::Invariant, macros::*};
+use creusot_std::{invariant::Invariant, macros::*, model::DeepModel};
 
 /// A quantity that is not zero. A function that takes one cannot be handed an
 /// empty payment, withdrawal or fee.
@@ -77,6 +77,40 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
         NonZero::new(self)
     }
 }
+
+#[cfg(creusot)]
+impl<Q: DeepModel> DeepModel for NonZero<Q> {
+    type DeepModelTy = Q::DeepModelTy;
+
+    #[logic(open)]
+    fn deep_model(self) -> Q::DeepModelTy {
+        self.get_log().deep_model()
+    }
+}
+
+/// By the value.
+#[cfg(not(creusot))]
+impl<Q: Copy + PartialEq> PartialEq for NonZero<Q> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+/// The same impl for `cargo creusot`, which needs the model of `Q` named in
+/// the bound.
+#[cfg(creusot)]
+impl<Q: Copy + PartialEq + DeepModel> PartialEq for NonZero<Q> {
+    #[ensures(result == ((*self).deep_model() == (*other).deep_model()))]
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+#[cfg(not(creusot))]
+impl<Q: Copy + Eq> Eq for NonZero<Q> {}
+
+#[cfg(creusot)]
+impl<Q: Copy + Eq + DeepModel> Eq for NonZero<Q> {}
 
 #[cfg(test)]
 mod tests {

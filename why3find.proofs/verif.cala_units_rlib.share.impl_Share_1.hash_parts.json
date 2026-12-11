@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_hash_parts": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_hash_parts_Unsigned": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_value": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

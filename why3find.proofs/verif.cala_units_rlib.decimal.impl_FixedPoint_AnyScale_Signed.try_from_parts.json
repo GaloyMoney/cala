@@ -2,17 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_branch_Result_FixedPoint_AnyScale_Signed_ScaleRejection": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
-      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_ScaleRejection": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_residual_Result_FixedPoint_AnyScale_Signed_ScaleRejection": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
       "vc_neg_AnyScale": { "prover": "alt-ergo", "time": 0.005 },
       "vc_try_from_parts": { "prover": "alt-ergo", "time": 0.016 },
       "vc_try_new_Signed": { "prover": "alt-ergo", "time": 0.006 }

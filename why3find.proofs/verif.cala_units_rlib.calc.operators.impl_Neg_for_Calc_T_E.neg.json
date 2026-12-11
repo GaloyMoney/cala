@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_neg_T": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_neg_Calc_T_E": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_neg_T": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

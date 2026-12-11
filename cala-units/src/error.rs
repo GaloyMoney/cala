@@ -137,6 +137,10 @@ pub enum SubUnitScaleRescaleRejection {
 }
 
 impl From<RescaleRejection> for SubUnitScaleRescaleRejection {
+    #[cfg_attr(creusot, ::creusot_std::macros::ensures(match e {
+        RescaleRejection::Overflow(leaf) => result == Self::Overflow(leaf),
+        RescaleRejection::Inexact(leaf) => result == Self::Inexact(leaf),
+    }))]
     fn from(e: RescaleRejection) -> Self {
         match e {
             RescaleRejection::Overflow(e) => Self::Overflow(e),

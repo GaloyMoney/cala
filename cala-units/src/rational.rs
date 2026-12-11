@@ -31,8 +31,9 @@ use crate::spec::*;
 #[cfg(creusot)]
 use creusot_std::{
     invariant::{Invariant, inv},
-    logic::Int,
+    logic::{Int, ord::OrdLogic, ord::PartialOrdLogic, real::Real},
     macros::*,
+    model::DeepModel,
 };
 
 /// The fraction `num / den`, with `den != 0`, and a sign when `S` is
@@ -1030,8 +1031,8 @@ impl Rational<Signed> {
         Ok(Self::from_parts(negative, num, den))
     }
 
-    /// `-self`. The proved core of the unary `-` operator (`std_traits`),
-    /// which is the public form.
+    /// `-self`. The proved core of the unary `-` operator (the `Neg` impl
+    /// below), which is the public form.
     #[allow(clippy::should_implement_trait)]
     #[cfg_attr(creusot, ensures(result.snum_log() == -self.snum_log()
         && result.num_log() == self.num_log() && result.den_log() == self.den_log()
@@ -1380,3 +1381,178 @@ impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
         }
     }
 }
+
+// ------------------------------------------------------ equality and order
+//
+// An exact value is in lowest terms (the type invariant) and has one such
+// form (`lemma_lowest_terms_unique`), so equality is structural and agrees
+// with the order by cross products: both are stated against the real value
+// `snum / den`.
+
+#[cfg(creusot)]
+impl<S: Sign> DeepModel for Rational<S> {
+    type DeepModelTy = Real;
+
+    #[logic(open)]
+    fn deep_model(self) -> Real {
+        frac(self.snum_log(), self.den_log())
+    }
+}
+
+#[cfg(creusot)]
+impl<S: Sign> Rational<S> {
+    /// Two values compare as their cross products.
+    #[logic]
+    #[requires(inv(self) && inv(other))]
+    #[ensures((self.deep_model() == other.deep_model())
+        == (self.snum_log() * other.den_log() == other.snum_log() * self.den_log()))]
+    #[ensures((self.deep_model() < other.deep_model())
+        == (self.snum_log() * other.den_log() < other.snum_log() * self.den_log()))]
+    pub fn lemma_value_cmp(self, other: Self) {
+        pearlite! {
+            self.lemma_invariant();
+            other.lemma_invariant();
+            lemma_frac_cmp(self.snum_log(), self.den_log(), other.snum_log(), other.den_log())
+        }
+    }
+
+    /// Equal values have equal parts: the sign, the numerator and the
+    /// denominator.
+    #[logic]
+    #[requires(inv(self) && inv(other))]
+    #[requires(self.deep_model() == other.deep_model())]
+    #[ensures(self.negative_log() == other.negative_log())]
+    #[ensures(self.num_log() == other.num_log() && self.den_log() == other.den_log())]
+    pub fn lemma_equal_values_equal_parts(self, other: Self) {
+        pearlite! {
+            self.lemma_invariant();
+            other.lemma_invariant();
+            self.lemma_value_cmp(other);
+            proof_assert!(self.num_log() * other.den_log() >= 0
+                && other.num_log() * self.den_log() >= 0);
+            proof_assert!(self.num_log() == 0 ==> other.num_log() * self.den_log() == 0);
+            proof_assert!(other.num_log() == 0 ==> self.num_log() * other.den_log() == 0);
+            proof_assert!(self.negative_log() == other.negative_log());
+            proof_assert!(self.num_log() * other.den_log() == other.num_log() * self.den_log());
+            lemma_lowest_terms_unique(
+                self.num_log(),
+                self.den_log(),
+                other.num_log(),
+                other.den_log()
+            )
+        }
+    }
+}
+
+impl<S: Sign> Rational<S> {
+    /// What `Hash` hashes: the sign, the numerator and the denominator. Equal
+    /// values give equal parts (`lemma_equal_values_equal_parts`).
+    #[cfg_attr(creusot, ensures(result.0 == self.negative_log()
+        && result.1@ == self.num_log() && result.2@ == self.den_log()))]
+    pub(crate) fn hash_parts(self) -> (bool, u128, u128) {
+        (self.negative, self.num, self.den)
+    }
+}
+
+/// By value: true exactly when the cross products are equal. Each value is
+/// in lowest terms, so that is the same sign, numerator and denominator.
+impl<S: Sign> PartialEq for Rational<S> {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    #[cfg_attr(creusot, ensures(result
+        == (self.snum_log() * other.den_log() == other.snum_log() * self.den_log())))]
+    fn eq(&self, other: &Self) -> bool {
+        proof_assert!({
+            self.lemma_value_cmp(*other);
+            if self.deep_model() == other.deep_model() {
+                self.lemma_equal_values_equal_parts(*other)
+            }
+            true
+        });
+        self.negative == other.negative && self.num == other.num && self.den == other.den
+    }
+}
+
+impl<S: Sign> Eq for Rational<S> {}
+
+impl<S: Sign> PartialOrd for Rational<S> {
+    #[cfg_attr(creusot, ensures(result == (*self).deep_model().partial_cmp_log((*other).deep_model())))]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// By value, by cross products ([`Rational::cmp_exact`]).
+impl<S: Sign> Ord for Rational<S> {
+    #[cfg_attr(creusot, ensures(result == (*self).deep_model().cmp_log((*other).deep_model())))]
+    fn cmp(&self, other: &Self) -> Ordering {
+        proof_assert!({
+            self.lemma_value_cmp(*other);
+            true
+        });
+        self.cmp_exact(*other)
+    }
+}
+
+// -------------------------------------------------- negation, conversion
+
+/// `-x`: the public negation.
+impl core::ops::Neg for Rational<Signed> {
+    type Output = Self;
+
+    #[cfg_attr(creusot, ensures(result.snum_log() == -self.snum_log()
+        && result.den_log() == self.den_log()))]
+    fn neg(self) -> Self {
+        Rational::neg(self)
+    }
+}
+
+/// The same value, unsigned ([`Rational::try_unsigned`]).
+impl TryFrom<Rational<Signed>> for Rational<Unsigned> {
+    type Error = Negative;
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.num_log() == value.num_log() && r.den_log() == value.den_log()
+            && !value.negative_log(),
+        Err(_) => value.negative_log(),
+    }))]
+    fn try_from(value: Rational<Signed>) -> Result<Self, Self::Error> {
+        value.try_unsigned()
+    }
+}
+
+// ------------------------------------------------------ remainder equality
+
+/// A remainder is its real value as a fraction of one unit of its scale, and
+/// the scale.
+#[cfg(creusot)]
+impl<T: Scale + DeepModel> DeepModel for Remainder<T> {
+    type DeepModelTy = (Real, T::DeepModelTy);
+
+    #[logic(open)]
+    fn deep_model(self) -> (Real, T::DeepModelTy) {
+        (
+            frac(self.snum_log(), self.den_log()),
+            self.scale_value_log().deep_model(),
+        )
+    }
+}
+
+/// By value: the same fraction of one unit (`1/3 == 2/6`) of the same scale.
+impl<T: Scale + PartialEq> PartialEq for Remainder<T> {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        let a = self.fraction();
+        let b = other.fraction();
+        proof_assert!({
+            a.lemma_invariant();
+            b.lemma_invariant();
+            lemma_frac_cmp(a.snum_log(), a.den_log(), self.snum_log(), self.den_log());
+            lemma_frac_cmp(b.snum_log(), b.den_log(), other.snum_log(), other.den_log());
+            a.deep_model() == frac(self.snum_log(), self.den_log())
+                && b.deep_model() == frac(other.snum_log(), other.den_log())
+        });
+        a == b && self.marker() == other.marker()
+    }
+}
+
+impl<T: Scale + Eq> Eq for Remainder<T> {}

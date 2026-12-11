@@ -936,13 +936,14 @@ lifted_method! {
 
 // ----------------------------------------------------------------- operators
 //
-// One-line calls of the named methods. Operator impls are outside the
-// verified build (as `Neg` for the numbers is): what is proved is the named
-// method each one calls.
+// One-line calls of the named methods, each with the contract of the method
+// it calls.
 
-#[cfg(not(creusot))]
 mod operators {
     use super::{Calc, CalcAdd, CalcDiv, CalcMul, CalcNeg, CalcSub, Operand, Signedness};
+
+    #[cfg(creusot)]
+    use creusot_std::{macros::*, std::ops::FnExt};
 
     impl<T, R, E> core::ops::Mul<R> for Calc<T, E>
     where
@@ -952,6 +953,7 @@ mod operators {
     {
         type Output = Calc<T::Output, E>;
 
+        #[cfg_attr(creusot, ensures(Calc::<T, E>::mul::<R>.postcondition((self, rhs), result)))]
         fn mul(self, rhs: R) -> Self::Output {
             Calc::mul(self, rhs)
         }
@@ -965,6 +967,7 @@ mod operators {
     {
         type Output = Calc<T::Output, E>;
 
+        #[cfg_attr(creusot, ensures(Calc::<T, E>::div::<R>.postcondition((self, rhs), result)))]
         fn div(self, rhs: R) -> Self::Output {
             Calc::div(self, rhs)
         }
@@ -978,6 +981,7 @@ mod operators {
     {
         type Output = Calc<T::Output, E>;
 
+        #[cfg_attr(creusot, ensures(Calc::<T, E>::add::<R>.postcondition((self, rhs), result)))]
         fn add(self, rhs: R) -> Self::Output {
             Calc::add(self, rhs)
         }
@@ -991,6 +995,7 @@ mod operators {
     {
         type Output = Calc<T::Output, E>;
 
+        #[cfg_attr(creusot, ensures(Calc::<T, E>::sub::<R>.postcondition((self, rhs), result)))]
         fn sub(self, rhs: R) -> Self::Output {
             Calc::sub(self, rhs)
         }
@@ -999,6 +1004,7 @@ mod operators {
     impl<T: CalcNeg, E> core::ops::Neg for Calc<T, E> {
         type Output = Self;
 
+        #[cfg_attr(creusot, ensures(Calc::<T, E>::neg.postcondition((self,), result)))]
         fn neg(self) -> Self {
             Calc::neg(self)
         }
