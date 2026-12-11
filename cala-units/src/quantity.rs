@@ -473,8 +473,8 @@ impl<U: Unit, Sc: Scale> Quantity<U, FixedPoint<Sc, Signed>> {
     }
 
     /// `-self`, in the same unit. The proved core of the unary `-` operator
-    /// (`std_traits`), which is the public form and its only caller.
-    #[allow(clippy::should_implement_trait, dead_code)]
+    /// (below), which is the public form and its only caller.
+    #[allow(clippy::should_implement_trait)]
     #[cfg_attr(creusot, ensures(result.unit_log() == self.unit_log()
         && result.number_log().value38() == -self.number_log().value38()))]
     pub(crate) fn neg(self) -> Self {
@@ -623,3 +623,32 @@ impl<U: Unit, S: Sign> Quantity<U, Rational<S>> {
 /// give when the target is the unit's natural scale
 /// (`let cents: NaturalQuantity<Usd, Unsigned> = exact.round(rounding)?`).
 pub type NaturalQuantity<U, S> = Quantity<U, FixedPoint<<U as Unit>::NaturalScale, S>>;
+
+// -------------------------------------------------- negation, conversion
+
+/// `-x`: the public negation, of the number; the unit is kept.
+impl<U: Unit, Sc: Scale> core::ops::Neg for Quantity<U, FixedPoint<Sc, Signed>> {
+    type Output = Self;
+
+    #[cfg_attr(creusot, ensures(result.unit_log() == self.unit_log()
+        && result.number_log().value38() == -self.number_log().value38()))]
+    fn neg(self) -> Self {
+        Quantity::neg(self)
+    }
+}
+
+/// The same quantity, unsigned ([`Quantity::try_unsigned`]).
+impl<U: Unit, Sc: Scale> TryFrom<Quantity<U, FixedPoint<Sc, Signed>>>
+    for Quantity<U, FixedPoint<Sc, Unsigned>>
+{
+    type Error = Negative;
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == value.unit_log()
+            && r.number_log().value38() == value.number_log().value38(),
+        Err(_) => value.number_log().value38() < 0,
+    }))]
+    fn try_from(value: Quantity<U, FixedPoint<Sc, Signed>>) -> Result<Self, Self::Error> {
+        value.try_unsigned()
+    }
+}

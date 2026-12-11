@@ -141,7 +141,7 @@ signed_integer!(i8, i16, i32, i64, i128, isize);
 
 // ------------------------------------------------------------- proved cores
 //
-// Each per-type impl (here, in `ops.rs` and in `std_traits.rs`) is one call
+// Each per-type impl (here and in `ops.rs`) is one call
 // of one of these.
 
 /// The whole number `k` as a rational of the sign `S`. An unsigned rational

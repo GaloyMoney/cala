@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_cmp_Share": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_value": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

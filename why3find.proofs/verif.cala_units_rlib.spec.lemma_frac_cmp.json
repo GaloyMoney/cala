@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_frac_cmp": { "prover": "cvc4", "time": 0.021 } }
+  }
+}

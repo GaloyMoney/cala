@@ -15,7 +15,7 @@ use crate::{
 #[cfg(creusot)]
 use crate::{rounded_to, spec::*};
 #[cfg(creusot)]
-use creusot_std::{invariant::Invariant, logic::Int, macros::*};
+use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel};
 
 /// The longest year a day count uses, in days.
 const LONGEST_YEAR: u128 = 366;
@@ -48,6 +48,26 @@ impl DayCount {
             DayCount::Actual365Fixed => 365,
             DayCount::Actual360 => 360,
         }
+    }
+}
+
+/// Under `cargo creusot` the derives are off; a day count is modelled by its
+/// days in a year, which tell the two apart.
+#[cfg(creusot)]
+impl DeepModel for DayCount {
+    type DeepModelTy = Int;
+
+    #[logic(open)]
+    fn deep_model(self) -> Int {
+        year_days(self)
+    }
+}
+
+#[cfg(creusot)]
+impl PartialEq for DayCount {
+    #[ensures(result == (self.deep_model() == other.deep_model()))]
+    fn eq(&self, other: &Self) -> bool {
+        self.days_in_year() == other.days_in_year()
     }
 }
 
@@ -715,6 +735,32 @@ impl<U: Unit, Sc: Scale> InterestAccrual<U, Sc> {
         self.exponent
     }
 }
+
+// ------------------------------------------------------------------ equality
+
+/// A rate is its percentage's value and its day count.
+#[cfg(creusot)]
+impl DeepModel for AnnualRate {
+    type DeepModelTy = (Int, Int);
+
+    #[logic(open)]
+    fn deep_model(self) -> (Int, Int) {
+        (
+            self.percent_log().value38(),
+            self.day_count_log().deep_model(),
+        )
+    }
+}
+
+/// By value: the same percentage (`5 == 5.00`) and the same day count.
+impl PartialEq for AnnualRate {
+    #[cfg_attr(creusot, ensures(result == ((*self).deep_model() == (*other).deep_model())))]
+    fn eq(&self, other: &Self) -> bool {
+        self.percent == other.percent && self.day_count == other.day_count
+    }
+}
+
+impl Eq for AnnualRate {}
 
 #[cfg(test)]
 mod tests {
