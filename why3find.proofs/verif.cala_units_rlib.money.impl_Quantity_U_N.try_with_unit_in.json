@@ -1,0 +1,48 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_parts_S": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_instance_V": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_mul_core_S": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_number_U": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_pair_V": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_per_one_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_per_one_V": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_to_rational_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_try_with_unit_in_U": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.005 },
+              { "prover": "alt-ergo", "time": 0.005 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.016 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "alt-ergo", "time": 0.048 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "cvc5", "time": 0.073 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.025 },
+              { "prover": "alt-ergo", "time": 0.011 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_parts_S": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_mul_core_S": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_number_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_per_one_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_to_rational_N": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_try_into_ratio_U": { "prover": "alt-ergo", "time": 0.139 }
+    }
+  }
+}

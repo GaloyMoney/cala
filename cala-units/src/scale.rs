@@ -166,9 +166,11 @@ impl AnyScale {
         pearlite! { AnyScale(0i8) }
     }
 
-    /// Scale 0: the natural scale marker of a unit with no grain.
+    /// Scale 0: the natural scale marker of a unit with no grain. Public for
+    /// the `Unit` impl that `define_unit!` writes in another crate.
+    #[doc(hidden)]
     #[cfg_attr(creusot, ensures(result == AnyScale::zero_log()))]
-    pub(crate) const fn zero_scale() -> Self {
+    pub const fn zero_scale() -> Self {
         Self(0)
     }
 

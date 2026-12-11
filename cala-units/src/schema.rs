@@ -172,8 +172,7 @@ impl<U: UnitWire, N: JsonSchema + NumberWire> JsonSchema for Quantity<U, N> {
                 "type": "object",
                 "properties": {
                     "number": generator.subschema_for::<N>(),
-                    "unit": generator.subschema_for::<CurrencyCode>(),
-                    "currency": generator.subschema_for::<crate::CurrencyInfo>()
+                    "unit": generator.subschema_for::<CurrencyCode>()
                 },
                 "required": ["number", "unit"]
             }),

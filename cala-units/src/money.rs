@@ -8,9 +8,9 @@
 //! multiplication by a rate.
 
 use crate::{
-    AnyCurrency, Currency, Dimensionless, DivisionByZero, FixedPoint, OpenScale, Overflow, Per,
-    Quantity, QuantityRejection, Rational, Scale, Sign, StaticCurrency, Unit, UnitMismatch,
-    UnitScale, Unsigned,
+    AnyCurrency, Currency, DivisionByZero, FixedPoint, Number, NumericUnit, OpenScale, Overflow,
+    Per, Quantity, QuantityRejection, Rational, Scale, Sign, StaticCurrency, StaticUnit, Unit,
+    UnitMismatch, UnitScale, Unsigned,
 };
 
 #[cfg(creusot)]
@@ -293,20 +293,31 @@ impl<N: Unit, D: Unit> Per<N, D> {
     }
 }
 
-// ------------------------------------------------------ dimensionless units
+// ------------------------------------------------------------ numeric units
+//
+// Two pairs of conversions, and only the second applies the factor:
+//
+// | | number into quantity | quantity into number |
+// |---|---|---|
+// | by count | `80.of(Percent)` | `q.number()` |
+// | by value | `ratio.try_with_unit::<Percent>()` | `q.try_into_ratio()` |
 
-impl<U: Dimensionless, S: Sign> Quantity<U, Rational<S>> {
+impl<U: NumericUnit, N: Copy> Quantity<U, N> {
     /// The same value as a pure ratio: `80 %` is `4/5` (where `number()`
     /// is `80`, the count of the unit). Exact, in lowest
-    /// terms: the value divided by [`Dimensionless::per_one`]. `Overflow` exactly
-    /// when that product overflows (`mul_overflows` with `1 / per_one`).
+    /// terms: the value divided by [`NumericUnit::per_one`]. `Overflow` exactly
+    /// when that product overflows (`mul_overflows` with `1 / per_one`). For
+    /// any number type: the count's exact value is divided.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.snum_log() * (self.number_log().den_log() * U::per_one_log())
-            == self.number_log().snum_log() * r.den_log(),
-        Err(_) => crate::mul_overflows(self.number_log().num_log(), self.number_log().den_log(),
-            1, U::per_one_log()),
+        Ok(r) => exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && r.snum_log() * (a.den_log() * U::per_one_log()) == a.snum_log() * r.den_log(),
+        Err(_) => exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && crate::mul_overflows(a.num_log(), a.den_log(), 1, U::per_one_log()),
     }))]
-    pub fn try_into_ratio(self) -> Result<Rational<S>, Overflow> {
+    pub fn try_into_ratio<S: Sign>(self) -> Result<Rational<S>, Overflow>
+    where
+        N: Number<S>,
+    {
         let k = U::per_one();
         proof_assert!({
             lemma_gcd_sym(1, k@);
@@ -315,40 +326,27 @@ impl<U: Dimensionless, S: Sign> Quantity<U, Rational<S>> {
         });
         let inverse = Rational::<S>::from_parts(false, 1, k);
         proof_assert!(inverse.num_log() == 1 && inverse.den_log() == k@);
-        self.number().mul_core(inverse)
+        self.number().to_rational().mul_core(inverse)
     }
 
-    /// The pure ratio `number` in this unit: `4/5` is `80 %` (where
-    /// `Quantity::new(4/5, Percent)` is `0.8 %`: `new` takes the count of
-    /// the unit). Exact, in
-    /// lowest terms: the ratio multiplied by [`Dimensionless::per_one`]. `Overflow`
-    /// exactly when that product overflows (`mul_overflows` with
-    /// `per_one / 1`).
+    /// The same value in the numeric unit `V`, for any number type: the core
+    /// of the public `try_with_unit`, which fixes the sign.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.number_log().snum_log() * number.den_log()
-            == (number.snum_log() * U::per_one_log()) * r.number_log().den_log(),
-        Err(_) => crate::mul_overflows(number.num_log(), number.den_log(), U::per_one_log(), 1),
+        Ok(r) => r.unit_log() == V::instance_log()
+            && exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && r.number_log().snum_log() * (a.den_log() * U::per_one_log())
+                == (a.snum_log() * V::per_one_log()) * r.number_log().den_log(),
+        Err(_) => exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && crate::mul_overflows(a.num_log(), a.den_log(),
+                V::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log()),
+                U::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log())),
     }))]
-    pub fn try_from_ratio(number: Rational<S>) -> Result<Self, Overflow> {
-        let factor = Rational::<S>::from(U::per_one());
-        match number.mul_core(factor) {
-            Ok(number) => Ok(Quantity::pair(number, U::unit())),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// The same value in the dimensionless unit `V`: `80 %` is `8000 bp`.
-    /// Exact, in one step: the value multiplied by the ratio
-    /// `V::per_one / U::per_one` in lowest terms. `Overflow` exactly when
-    /// that product overflows (`mul_overflows` with that ratio).
-    #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => r.number_log().snum_log() * (self.number_log().den_log() * U::per_one_log())
-            == (self.number_log().snum_log() * V::per_one_log()) * r.number_log().den_log(),
-        Err(_) => crate::mul_overflows(self.number_log().num_log(), self.number_log().den_log(),
-            V::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log()),
-            U::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log())),
-    }))]
-    pub fn try_into_unit<V: Dimensionless>(self) -> Result<Quantity<V, Rational<S>>, Overflow> {
+    fn try_with_unit_in<S: Sign, V: NumericUnit + StaticUnit>(
+        self,
+    ) -> Result<Quantity<V, Rational<S>>, Overflow>
+    where
+        N: Number<S>,
+    {
         let u = U::per_one();
         let v = V::per_one();
         let ratio = Rational::<S>::from_parts(false, v, u);
@@ -357,7 +355,7 @@ impl<U: Dimensionless, S: Sign> Quantity<U, Rational<S>> {
             ratio.den_log() >= 1
         });
         proof_assert!(ratio.snum_log() * u@ == v@ * ratio.den_log());
-        let a = self.number();
+        let a = self.number().to_rational();
         match a.mul_core(ratio) {
             Ok(number) => {
                 proof_assert!(
@@ -390,10 +388,93 @@ impl<U: Dimensionless, S: Sign> Quantity<U, Rational<S>> {
                     number.snum_log() * (a.den_log() * u@)
                         == (a.snum_log() * v@) * number.den_log()
                 });
-                Ok(Quantity::pair(number, V::unit()))
+                Ok(Quantity::pair(number, V::instance()))
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+impl<U: NumericUnit, S: Sign> Quantity<U, Rational<S>> {
+    /// The same value in the numeric unit `V`: `80 %` is `8000 bp`. Exact, in
+    /// one step: the value multiplied by the ratio `V::per_one / U::per_one`
+    /// in lowest terms. `Overflow` exactly when that product overflows
+    /// (`mul_overflows` with that ratio).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == V::instance_log()
+            && r.number_log().snum_log() * (self.number_log().den_log() * U::per_one_log())
+                == (self.number_log().snum_log() * V::per_one_log()) * r.number_log().den_log(),
+        Err(_) => crate::mul_overflows(self.number_log().num_log(), self.number_log().den_log(),
+            V::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log()),
+            U::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log())),
+    }))]
+    pub fn try_with_unit<V: NumericUnit + StaticUnit>(
+        self,
+    ) -> Result<Quantity<V, Rational<S>>, Overflow> {
+        self.try_with_unit_in::<S, V>()
+    }
+}
+
+impl<U: NumericUnit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
+    /// The same value in the numeric unit `V`: `80 %` is `8000 bp`. Exact:
+    /// the value multiplied by `V::per_one / U::per_one`. `Overflow` exactly
+    /// when that product overflows.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == V::instance_log()
+            && exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && r.number_log().snum_log() * (a.den_log() * U::per_one_log())
+                == (a.snum_log() * V::per_one_log()) * r.number_log().den_log(),
+        Err(_) => exists<a: Rational<S>> self.number_log().is_value_log(a)
+            && crate::mul_overflows(a.num_log(), a.den_log(),
+                V::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log()),
+                U::per_one_log() / gcd_log(V::per_one_log(), U::per_one_log())),
+    }))]
+    pub fn try_with_unit<V: NumericUnit + StaticUnit>(
+        self,
+    ) -> Result<Quantity<V, Rational<S>>, Overflow> {
+        self.try_with_unit_in::<S, V>()
+    }
+}
+
+impl<S: Sign> Rational<S> {
+    /// This pure ratio as a quantity of the numeric unit `V`, the value kept:
+    /// `4/5` is `80 %` (where `Quantity::new(4/5, Percent)` is `0.8 %`: `new`
+    /// takes the count of the unit). Exact, in lowest terms: the ratio
+    /// multiplied by [`NumericUnit::per_one`]. `Overflow` exactly when that
+    /// product overflows (`mul_overflows` with `per_one / 1`).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == V::instance_log()
+            && r.number_log().snum_log() * self.den_log()
+                == (self.snum_log() * V::per_one_log()) * r.number_log().den_log(),
+        Err(_) => crate::mul_overflows(self.num_log(), self.den_log(), V::per_one_log(), 1),
+    }))]
+    pub fn try_with_unit<V: NumericUnit + StaticUnit>(
+        self,
+    ) -> Result<Quantity<V, Rational<S>>, Overflow> {
+        let factor = Rational::<S>::from(V::per_one());
+        match self.mul_core(factor) {
+            Ok(number) => Ok(Quantity::pair(number, V::instance())),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
+    /// This decimal as a quantity of the numeric unit `V`, the value kept:
+    /// `0.8` is `80 %`. Exact; `Overflow` exactly when the product with
+    /// `per_one` overflows.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == V::instance_log()
+            && exists<a: Rational<S>> self.is_value_log(a)
+            && r.number_log().snum_log() * a.den_log()
+                == (a.snum_log() * V::per_one_log()) * r.number_log().den_log(),
+        Err(_) => exists<a: Rational<S>> self.is_value_log(a)
+            && crate::mul_overflows(a.num_log(), a.den_log(), V::per_one_log(), 1),
+    }))]
+    pub fn try_with_unit<V: NumericUnit + StaticUnit>(
+        self,
+    ) -> Result<Quantity<V, Rational<S>>, Overflow> {
+        Number::<S>::to_rational(self).try_with_unit::<V>()
     }
 }
 
@@ -405,10 +486,10 @@ impl<U: Dimensionless, S: Sign> Quantity<U, Rational<S>> {
         == value.number_log().snum_log() * back.number_log().den_log(),
     None => true,
 })]
-pub fn per_one_round_trip<U: Dimensionless, S: Sign>(
+pub fn per_one_round_trip<U: NumericUnit + StaticUnit, S: Sign>(
     value: Quantity<U, Rational<S>>,
 ) -> Option<Quantity<U, Rational<S>>> {
-    let one = match value.try_into_ratio() {
+    let one = match value.try_into_ratio::<S>() {
         Ok(one) => one,
         Err(_) => return None,
     };
@@ -416,7 +497,7 @@ pub fn per_one_round_trip<U: Dimensionless, S: Sign>(
         one.lemma_invariant();
         one.den_log() >= 1
     });
-    match Quantity::<U, Rational<S>>::try_from_ratio(one) {
+    match one.try_with_unit::<U>() {
         Ok(back) => {
             let k = U::per_one();
             proof_assert!(k@ >= 1 && k@ == U::per_one_log());
@@ -462,10 +543,10 @@ pub fn per_one_round_trip<U: Dimensionless, S: Sign>(
         == value.number_log().snum_log() * back.number_log().den_log(),
     None => true,
 })]
-pub fn unit_round_trip<U: Dimensionless, V: Dimensionless, S: Sign>(
+pub fn unit_round_trip<U: NumericUnit + StaticUnit, V: NumericUnit + StaticUnit, S: Sign>(
     value: Quantity<U, Rational<S>>,
 ) -> Option<Quantity<U, Rational<S>>> {
-    let mid = match value.try_into_unit::<V>() {
+    let mid = match value.try_with_unit::<V>() {
         Ok(mid) => mid,
         Err(_) => return None,
     };
@@ -474,7 +555,7 @@ pub fn unit_round_trip<U: Dimensionless, V: Dimensionless, S: Sign>(
         m.lemma_invariant();
         m.den_log() >= 1
     });
-    match mid.try_into_unit::<U>() {
+    match mid.try_with_unit::<U>() {
         Ok(back) => {
             let u = U::per_one();
             let v = V::per_one();

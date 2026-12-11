@@ -1,7 +1,7 @@
 //! Postgres `JSONB` for the runtime-currency forms (features `sqlx` and
 //! `serde` together), each stored in its serde form:
 //!
-//! - `Money<AnyCurrency, N>`: `{"number", "unit", "currency"}`, the number as
+//! - `Money<AnyCurrency, N>`: `{"number", "unit"}`, the number as
 //!   its decimal text, which casts to `numeric`;
 //! - [`CurrencyInfo`]: `{"code", "minor_units_per_major", "is_iso"}`.
 //!

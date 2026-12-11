@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_to_rational_FixedPoint_Sc_S": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      },
+      "vc_try_with_unit_S": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_try_with_unit_Sc": { "prover": "cvc5", "time": 0.016 }
+    }
+  }
+}

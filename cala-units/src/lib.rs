@@ -152,7 +152,9 @@ pub use int::Integer;
 pub use interest::*;
 pub use money::*;
 pub use non_zero::*;
-pub use ops::{Addend, Divisor, Multiplier, Number, Subtrahend};
+#[doc(hidden)]
+pub use ops::DividedBy;
+pub use ops::{Addend, Divisor, Multiplier, Number, PureValue, Subtrahend};
 pub use quantity::*;
 pub use rational::{Rational, Remainder};
 #[cfg(creusot)]
