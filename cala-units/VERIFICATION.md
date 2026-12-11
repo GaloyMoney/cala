@@ -59,6 +59,27 @@ Trusted items, all without contracts:
 | `Display` and `FromStr` for `FixedPoint`, `text::parse_floating` | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: Creusot checks it for panics and overflow. |
 | `format.rs` and `format_table.rs` | Text and data only. Unit tests pin the expected reference strings. |
 
+Translated without a contract of their own. Creusot still checks each for
+panics and overflow; nothing about them is assumed. The list is the
+generated `verif/cala_units_rlib/` tree (one `.coma` file per function),
+filtered to the files whose function states no postcondition; it includes
+what the macros generate (`int.rs`, `define_currency!`, the `Calc` and `ops`
+macros, `calc_error_from!`, the `errlanes` derives), and every other
+macro-generated function carries a contract.
+
+| Item | Why there is no contract |
+|---|---|
+| `From<…Code> for &'static str`, 22 impls from the `errlanes::Rejection` derive: the stable code of each rejection | String content has no specification, as for `CurrencyCode::as_str`. The strings are the `code = …` literals in `error.rs`. |
+| Derived `Clone` (52 impls, on `Copy` types), `Debug` (79) and `Eq` (23 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed`, `Unsigned`, `Percent` and `BasisPoints` | Derive output. `Debug` writes text; a zero-sized marker has one value. |
+| `Dimensionless::unit` for `Percent` and `BasisPoints` | Returns the zero-sized marker. |
+| `raw::POWERS_OF_TEN` | Data. `raw::pow10` reads it and is proved to return `10^k`, which checks every entry. |
+| The logic functions `gcd_log`, `pow10_spec`, `pow2`, `total_weight` and `sum_units` | Definitions. The only goal is that they terminate (`variant`). |
+| `text::parse_decimal`, `text::push_digit` | Checked for panics and overflow, with no contract on the result (see `FromStr` above). |
+
+The remaining files without a postcondition of their own (276 `__refines`)
+are not functions: each checks that a trait impl's contract implies the
+trait's.
+
 Not part of the Creusot run (behind cargo features or `cfg(test)`):
 `serde_impls.rs`, `serde_calc.rs` (`serde`), `schema.rs`, `schema_calc.rs`
 (`json-schema`), `pg.rs`, `pg_units.rs` (`sqlx`), `pg_json.rs` (`sqlx` with
