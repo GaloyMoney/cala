@@ -10,7 +10,7 @@ done
 
 sed -i'' "s/cel-interpreter\", version = .*/cel-interpreter\", version = \"${VERSION}\" }/" ./Cargo.toml
 sed -i'' "s/cala-units\", version = .*/cala-units\", version = \"${VERSION}\" }/" ./Cargo.toml
-sed -i'' "s/cala-core\", version = .*/cala-core\", version = \"${VERSION}\" }/" ./Cargo.toml
+sed -i'' "s/cala-ledger-core\", version = .*/cala-ledger-core\", version = \"${VERSION}\" }/" ./Cargo.toml
 sed -i'' "s/cala-ledger\", version = .*/cala-ledger\", version = \"${VERSION}\" }/" ./Cargo.toml
 
 cargo update --workspace

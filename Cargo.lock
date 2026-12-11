@@ -324,7 +324,7 @@ version = "0.37.2-dev"
 dependencies = [
  "anyhow",
  "cached",
- "cala-core",
+ "cala-ledger-core",
  "cala-units",
  "cel",
  "chrono",
@@ -338,20 +338,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cala-core"
-version = "0.37.2-dev"
-dependencies = [
- "cala-units",
- "creusot-std",
- "errlanes",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "strum",
-]
-
-[[package]]
 name = "cala-ledger"
 version = "0.37.2-dev"
 dependencies = [
@@ -359,7 +345,7 @@ dependencies = [
  "bon",
  "cached",
  "cala-cel-interpreter",
- "cala-core",
+ "cala-ledger-core",
  "cala-units",
  "chrono",
  "es-entity",
@@ -378,6 +364,20 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "cala-ledger-core"
+version = "0.37.2-dev"
+dependencies = [
+ "cala-units",
+ "creusot-std",
+ "errlanes",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "strum",
 ]
 
 [[package]]

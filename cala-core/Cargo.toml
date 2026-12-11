@@ -1,10 +1,15 @@
 [package]
-name = "cala-core"
+name = "cala-ledger-core"
 repository = "https://github.com/GaloyMoney/cala"
 description = "Double-entry and balance rules for cala, proved correct by Creusot"
 version = "0.37.2-dev"
 edition = "2024"
 license = "Apache-2.0"
+
+# Published as `cala-ledger-core`: the name `cala-core` belongs to another
+# crate on crates.io. The library keeps the name `cala_core`.
+[lib]
+name = "cala_core"
 
 [features]
 default = []
