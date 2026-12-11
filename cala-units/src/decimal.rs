@@ -1839,9 +1839,21 @@ impl<S: Sign> FixedPoint<AnyScale, S> {
     /// `unscaled` units of `10^-scale`, not negative, for either sign.
     /// `ScaleOutOfRange` exactly when the scale is outside `-38..=38`,
     /// `Overflow` exactly when it is negative and the whole units do not fit.
-    pub fn try_new(unscaled: u128, scale: i8) -> Result<Self, crate::ScaleRejection> {
-        let scale = AnyScale::try_new(scale)?;
-        Ok(Self::try_from_unscaled_in(unscaled, scale)?)
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.scale_log() == scale@ && r.unscaled_log() == unscaled@ && !r.negative_log(),
+        Err(ScaleRejection::ScaleOutOfRange(_)) => scale@ < -38 || scale@ > 38,
+        Err(ScaleRejection::Overflow(_)) => -38 <= scale@ && scale@ < 0
+            && unscaled@ * pow10_spec(-scale@) > u128::MAX@,
+    }))]
+    pub fn try_new(unscaled: u128, scale: i8) -> Result<Self, ScaleRejection> {
+        let scale = match AnyScale::try_new(scale) {
+            Ok(scale) => scale,
+            Err(e) => return Err(ScaleRejection::ScaleOutOfRange(e)),
+        };
+        match Self::try_from_unscaled_in(unscaled, scale) {
+            Ok(r) => Ok(r),
+            Err(e) => Err(ScaleRejection::Overflow(e)),
+        }
     }
 }
 
@@ -1939,12 +1951,28 @@ impl<S: Sign> FixedPoint<AnyScale, S> {
 impl FixedPoint<AnyScale, Signed> {
     /// `-unscaled` units of `10^-scale` when `negative`, else `unscaled`; the
     /// rejections of [`SignedDecimal::try_new`].
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.scale_log() == scale@ && r.unscaled_log() == unscaled@
+            && r.negative_log() == (negative && unscaled@ != 0),
+        Err(ScaleRejection::ScaleOutOfRange(_)) => scale@ < -38 || scale@ > 38,
+        Err(ScaleRejection::Overflow(_)) => -38 <= scale@ && scale@ < 0
+            && unscaled@ * pow10_spec(-scale@) > u128::MAX@,
+    }))]
     pub fn try_from_parts(
         negative: bool,
         unscaled: u128,
         scale: i8,
-    ) -> Result<Self, crate::ScaleRejection> {
-        let value = Self::try_new(unscaled, scale)?;
+    ) -> Result<Self, ScaleRejection> {
+        let value = match Self::try_new(unscaled, scale) {
+            Ok(value) => value,
+            Err(e) => return Err(e),
+        };
+        proof_assert!({
+            value.lemma_invariant();
+            value.lemma_unscaled_value();
+            lemma_pow10_pos(38 - value.scale_log());
+            (value.units_log() == 0) == (unscaled@ == 0)
+        });
         Ok(if negative { value.neg() } else { value })
     }
 }

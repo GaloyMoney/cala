@@ -2,28 +2,10 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_branch_Result_AnyScale_ScaleOutOfRange": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
-      "vc_branch_Result_FixedPoint_AnyScale_S_Overflow": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
-      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_elim_Break'0": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_elim_Continue'0": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_ScaleRejection": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_ScaleRejection'0": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_from_residual_Result_FixedPoint_AnyScale_S_ScaleRejection": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
-      "vc_from_residual_Result_FixedPoint_AnyScale_S_ScaleRejection'0": {
-        "prover": "alt-ergo",
-        "time": 0.005
-      },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Err'0": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok'0": { "prover": "alt-ergo", "time": 0.006 },
       "vc_try_from_unscaled_in_AnyScale": {
         "prover": "alt-ergo",
         "time": 0.005
