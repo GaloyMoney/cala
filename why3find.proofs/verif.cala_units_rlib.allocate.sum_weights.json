@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.006 },
+      "vc_get_u128": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_saturating_add": { "prover": "z3", "time": 0.006 },
+      "vc_sum_weights": { "prover": "cvc5", "time": 0.187 }
+    }
+  }
+}

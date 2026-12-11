@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use tracing::instrument;
 
-use cala_types::{
+use crate::{
     entry::EntryValues, transaction::TransactionValues, velocity::VelocityContextAccountValues,
 };
 use cel_interpreter::{CelMap, CelValue};
 use es_entity::clock::ClockHandle;
+use es_entity::errlanes::{Fatal, FatalKind};
 
 use crate::{
     cel_context::*,
@@ -35,7 +36,17 @@ impl EvalContext {
     }
 
     #[instrument(name = "velocity.context_for_entry", skip(self, entry), fields(account_id = %account_id, entry_id = %entry.id), level = "debug")]
-    pub fn context_for_entry(&mut self, account_id: AccountId, entry: &EntryValues) -> CelContext {
+    pub fn context_for_entry(
+        &mut self,
+        account_id: AccountId,
+        entry: &EntryValues,
+    ) -> Result<CelContext, Fatal> {
+        // Callers build the context only for accounts whose values they
+        // loaded, so a missing account is an internal invariant failure.
+        let Some(account) = self.account_values.get(&account_id).cloned() else {
+            return Err(Fatal::new(FatalKind::Invariant)
+                .with_context("account values not set for evaluation context"));
+        };
         let cel_entry = self
             .entry_values
             .entry(entry.id)
@@ -44,13 +55,7 @@ impl EvalContext {
         let mut vars = CelMap::new();
         vars.insert("transaction", self.transaction.clone());
         vars.insert("entry", cel_entry.clone());
-        vars.insert(
-            "account",
-            self.account_values
-                .get(&account_id)
-                .expect("account values not set for context")
-                .clone(),
-        );
+        vars.insert("account", account);
 
         let mut context = CelMap::new();
         context.insert("vars", vars);
@@ -58,14 +63,14 @@ impl EvalContext {
         let mut ctx = initialize(self.clock.clone());
         ctx.add_variable("context", context);
 
-        ctx
+        Ok(ctx)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use cala_units::SignedDecimal;
     use es_entity::clock::Clock;
-    use rust_decimal::Decimal;
     use serde_json::json;
 
     use cel_interpreter::CelExpression;
@@ -120,7 +125,7 @@ mod tests {
             layer: Layer::Settled,
             currency: "USD".parse().unwrap(),
             direction: DebitOrCredit::Credit,
-            units: Decimal::from(100),
+            units: SignedDecimal::from(100),
             description: None,
             metadata: None,
         }
@@ -132,7 +137,7 @@ mod tests {
         let tx = transaction();
         let entry = entry(account.id, &tx);
         let mut context = EvalContext::new(Clock::handle().clone(), &tx, std::iter::once(&account));
-        let ctx = context.context_for_entry(entry.account_id, &entry);
+        let ctx = context.context_for_entry(entry.account_id, &entry).unwrap();
 
         let expr: CelExpression = "context.vars.transaction.id".parse().unwrap();
         let result: uuid::Uuid = expr.try_evaluate(&ctx).unwrap();

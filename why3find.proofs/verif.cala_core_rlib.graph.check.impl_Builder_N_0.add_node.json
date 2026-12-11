@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_node_N": { "prover": "z3", "time": 0.021 },
+      "vc_count_N": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

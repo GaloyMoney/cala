@@ -4,8 +4,9 @@ use tracing::instrument;
 
 use es_entity::*;
 
+use super::values::*;
 pub use crate::dimension::NewPartitionKey;
-pub use cala_types::{calculation::*, primitives::*};
+pub use crate::primitives::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -97,9 +98,9 @@ pub struct NewCalculation {
     pub(super) name: String,
     description: Option<String>,
     scope: CalculationScope,
-    condition: Option<String>,
+    condition: Option<CelExpression>,
     dimensions: Vec<NewPartitionKey>,
-    effective_date_source: Option<String>,
+    effective_date_source: Option<CelExpression>,
     history: History,
     activation_sequence: u64,
 }
@@ -130,8 +131,8 @@ impl NewCalculation {
         #[builder(into)] effective_date_source: Option<String>,
         #[builder(default)] history: History,
     ) -> Result<Self, CelParseRejection> {
-        validate_optional_expression(&condition)?;
-        validate_optional_expression(&effective_date_source)?;
+        let condition = parse_optional_expression(condition)?;
+        let effective_date_source = parse_optional_expression(effective_date_source)?;
         Ok(Self {
             id,
             journal_id,
@@ -188,21 +189,14 @@ impl IntoEvents<CalculationEvent> for NewCalculation {
                     name: self.name,
                     description: self.description,
                     scope: self.scope,
-                    condition: self
-                        .condition
-                        .map(|expr| CelExpression::try_from(expr).expect("already validated")),
+                    condition: self.condition,
                     dimensions: self
                         .dimensions
                         .into_iter()
-                        .map(|input| PartitionKey {
-                            alias: input.alias,
-                            value: CelExpression::try_from(input.value).expect("already validated"),
-                        })
+                        .map(PartitionKey::from)
                         .collect(),
                     config: CalculationConfig {
-                        effective_date_source: self
-                            .effective_date_source
-                            .map(|expr| CelExpression::try_from(expr).expect("already validated")),
+                        effective_date_source: self.effective_date_source,
                     },
                     activation_sequence: self.activation_sequence,
                     backfill_status,
@@ -213,9 +207,8 @@ impl IntoEvents<CalculationEvent> for NewCalculation {
 }
 
 #[instrument(name = "calculation.validate_optional_expression", skip(expr), err(level = tracing::Level::WARN))]
-fn validate_optional_expression(expr: &Option<String>) -> Result<(), CelParseRejection> {
-    if let Some(expr) = expr {
-        CelExpression::try_from(expr.as_str())?;
-    }
-    Ok(())
+fn parse_optional_expression(
+    expr: Option<String>,
+) -> Result<Option<CelExpression>, CelParseRejection> {
+    expr.map(CelExpression::try_from).transpose()
 }

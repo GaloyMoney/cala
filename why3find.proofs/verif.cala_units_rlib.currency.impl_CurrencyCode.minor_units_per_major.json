@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_minor_scale": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_minor_units_per_major": { "prover": "z3", "time": 0.012 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_unsigned_abs": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unwrap_or_u128": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

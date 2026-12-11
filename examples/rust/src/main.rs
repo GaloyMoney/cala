@@ -1,5 +1,5 @@
+use cala_ledger::money::SignedDecimal;
 use rand::RngExt;
-use rust_decimal::Decimal;
 
 use cala_ledger::{account::*, journal::*, migrate::IncludeMigrations, tx_template::*, *};
 
@@ -129,7 +129,7 @@ async fn main() -> anyhow::Result<()> {
     let mut post_params = Params::new();
     post_params.insert("sender", sender.id());
     post_params.insert("recipient", recipient.id());
-    post_params.insert("amount", Decimal::from(1290));
+    post_params.insert("amount", SignedDecimal::from(1290));
 
     cala.post_transaction(TransactionId::new(), &tx_code, post_params)
         .await?;
@@ -143,8 +143,14 @@ async fn main() -> anyhow::Result<()> {
         .balances()
         .find(journal_id, recipient.id(), currency)
         .await?;
-    println!("sender settled BTC: {}", sender_balance.settled());
-    println!("recipient settled BTC: {}", recipient_balance.settled());
+    println!(
+        "sender settled BTC: {}",
+        sender_balance.balances().settled().number()
+    );
+    println!(
+        "recipient settled BTC: {}",
+        recipient_balance.balances().settled().number()
+    );
 
     Ok(())
 }

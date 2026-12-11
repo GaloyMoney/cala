@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.174 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.172 },
+      "vc_from_code_C": { "prover": "alt-ergo", "time": 0.174 },
+      "vc_minor_marker_C": { "prover": "alt-ergo", "time": 0.174 },
+      "vc_number_CurrencyCode": { "prover": "alt-ergo", "time": 0.19 },
+      "vc_pair_C": { "prover": "z3", "time": 0.008 },
+      "vc_rescale_unscaled_at_UnitScale": { "prover": "z3", "time": 0.006 },
+      "vc_try_into_currency_S": { "prover": "alt-ergo", "time": 0.397 },
+      "vc_unit_CurrencyCode": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

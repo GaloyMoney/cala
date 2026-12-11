@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_value_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_Ordering": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_same_unit_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_try_max_U": { "prover": "alt-ergo", "time": 0.012 }
+    }
+  }
+}

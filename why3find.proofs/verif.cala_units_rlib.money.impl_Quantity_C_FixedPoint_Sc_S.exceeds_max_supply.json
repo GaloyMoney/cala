@@ -1,0 +1,18 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_value_AnyScale": { "prover": "z3", "time": 0.006 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.193 },
+      "vc_eq_Ordering": { "prover": "alt-ergo", "time": 0.191 },
+      "vc_exceeds_max_supply_C": { "prover": "z3", "time": 0.045 },
+      "vc_from_unscaled_in_NaturalScale": { "prover": "z3", "time": 0.009 },
+      "vc_magnitude_floating_Sc": { "prover": "alt-ergo", "time": 0.177 },
+      "vc_max_supply_C": { "prover": "alt-ergo", "time": 0.193 },
+      "vc_minor_marker_C": { "prover": "alt-ergo", "time": 0.18 },
+      "vc_number_C": { "prover": "alt-ergo", "time": 0.176 },
+      "vc_to_decimal_NaturalScale": { "prover": "alt-ergo", "time": 0.166 },
+      "vc_unit_C": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

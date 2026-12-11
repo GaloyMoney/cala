@@ -1,7 +1,7 @@
 #![no_main]
 
 use arbitrary::{Arbitrary, Unstructured};
-use cala_types::param::ParamDataType;
+use cala_ledger::tx_template::ParamDataType;
 use cel_interpreter::{CelArray, CelMap, CelValue};
 use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;
@@ -49,12 +49,14 @@ fn arb_value(u: &mut Unstructured, depth: u8) -> Option<CelValue> {
         }
         6 => CelValue::Bytes(Arc::new(<Vec<u8>>::arbitrary(u).ok()?)),
         7 => {
-            // Decimal from an arbitrary i128 mantissa + scale so we exercise a
-            // wide range without relying on Decimal: Arbitrary.
-            let mantissa = i64::arbitrary(u).ok()?;
-            let scale = u.int_in_range(0..=27u32).ok()?;
-            rust_decimal::Decimal::try_from_i128_with_scale(mantissa as i128, scale)
-                .unwrap_or_default()
+            // Decimal from an arbitrary sign, 128-bit magnitude and exponent so
+            // we exercise the whole range, including the most decimal places.
+            let negative = bool::arbitrary(u).ok()?;
+            let units = u128::arbitrary(u).ok()?;
+            let scale = u.int_in_range(0..=38i8).ok()?;
+            type Value = cala_ledger::money::SignedDecimal;
+            Value::try_from_parts(negative, units, scale)
+                .unwrap_or(Value::ZERO)
                 .into()
         }
         8 => {

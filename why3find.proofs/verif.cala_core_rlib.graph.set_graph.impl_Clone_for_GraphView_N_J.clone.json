@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_GraphView_N_J": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_clone_Option_ref_SetGraph_N_J": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_clone_ref_SetGraph_N_J": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

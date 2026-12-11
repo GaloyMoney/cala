@@ -1,8 +1,8 @@
 mod helpers;
 
 use futures::StreamExt;
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
 use cala_ledger::{
     account::NewAccount,
@@ -367,7 +367,7 @@ async fn activation_sequence_is_the_frontier() -> anyhow::Result<()> {
         params.insert("journal_id", journal_id);
         params.insert("sender", sender);
         params.insert("recipient", recipient);
-        params.insert("amount", Decimal::ONE);
+        params.insert("amount", dec("1"));
         params
     };
     cala.post_transaction(TransactionId::new(), &tx_code, post())

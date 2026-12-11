@@ -1,0 +1,37 @@
+name: Creusot
+
+# Replays the committed Creusot proofs of cala-units and cala-core
+# (cala-units/VERIFICATION.md, cala-core/VERIFICATION.md).
+# Building the Creusot toolchain is slow (50 to 80 minutes on a cold cache), so
+# this runs only when something it depends on changes, and is not part of
+# `nix flake check`.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cala-units/**"
+      - "cala-core/**"
+      - "why3find.json"
+      - "why3find.proofs/**"
+      - "flake.nix"
+      - "flake.lock"
+      - "Cargo.lock"
+      - ".github/workflows/creusot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  creusot:
+    name: Replay Creusot proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+      - name: Run the Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@v15
+      - uses: actions/checkout@v7
+      - name: Replay proofs
+        run: nix build .#cala-units-creusot -L

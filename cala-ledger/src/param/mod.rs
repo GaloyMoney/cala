@@ -1,23 +1,14 @@
 pub mod definition;
+mod error;
+mod values;
 
-use cel_interpreter::{CelContext, CelConversionRejection, CelMap, CelValue};
+use cel_interpreter::{CelContext, CelMap, CelValue};
 use es_entity::clock::ClockHandle;
-use es_entity::errlanes;
 use std::collections::HashMap;
 use tracing::instrument;
 
-pub use cala_types::param::*;
-
-/// Evaluating an omitted parameter's default and coercing it to its declared type.
-#[derive(Debug, errlanes::Rejection)]
-pub enum ParamDefaultRejection {
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Evaluation(CelConversionRejection),
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Value(ParamValueRejection),
-}
+pub use error::*;
+pub use values::*;
 
 #[derive(Clone, Debug)]
 pub struct Params {
@@ -90,7 +81,7 @@ mod tests {
         primitives::TransactionId,
         velocity::error::AttachVelocityControlRejection,
     };
-    use cel_interpreter::{CelExpression, CelType};
+    use cel_interpreter::{CelConversionRejection, CelExpression, CelType};
     use chrono::{TimeZone, Utc};
     use es_entity::{
         clock::Clock,
@@ -136,7 +127,7 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2025, 6, 15, 10, 30, 0).unwrap();
         let (clock, _control) = ClockHandle::manual_at(now);
         let id = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        let decimal = rust_decimal::Decimal::new(125, 2);
+        let decimal = cala_units::SignedDecimal::try_from_parts(false, 125, 2).unwrap();
         let cases = [
             (
                 ParamDataType::Uuid,
@@ -253,7 +244,7 @@ mod tests {
                     assert!(has_source::<uuid::Error>(&attachment));
                 }
                 ParamDefaultRejection::Value(ParamValueRejection::InvalidDecimal { .. }) => {
-                    assert!(has_source::<rust_decimal::Error>(&attachment))
+                    assert!(has_source::<cala_units::ParseRejection>(&attachment))
                 }
                 ParamDefaultRejection::Value(ParamValueRejection::InvalidDate { .. }) => {
                     assert!(has_source::<chrono::ParseError>(&attachment))

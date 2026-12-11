@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_eq_CurrencyCode": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_same_unit_CurrencyCode": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

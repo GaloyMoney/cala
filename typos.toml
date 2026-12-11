@@ -1,5 +1,6 @@
 [files]
-extend-exclude = ["CHANGELOG.md", "fuzz/seeds", "fuzz/corpus", "fuzz/artifacts"]
+extend-exclude = ["CHANGELOG.md", "fuzz/seeds", "fuzz/corpus", "fuzz/artifacts", "why3find.proofs", "cala-units/src/currency_table.rs", "cala-units/src/format_table.rs"]
 
 [default.extend-words]
 accoun = "accoun"
+ede = "ede"

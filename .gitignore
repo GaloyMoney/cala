@@ -22,3 +22,11 @@ target/
 .env
 .bacon-locations
 .claude/
+
+# Creusot (cala-units/VERIFICATION.md): generated Why3 files and caches.
+# why3find.proofs/ holds the proof certificates and is committed.
+verif/
+_creusot_erasure/
+.why3find/
+target/creusot/
+*.coma

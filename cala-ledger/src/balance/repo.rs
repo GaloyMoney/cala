@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 use std::collections::{HashMap, HashSet};
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot,
     primitives::{
         AccountId, AccountSetId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId, Status,
@@ -68,7 +68,7 @@ impl BalanceRepo {
             "#,
                 journal_id as JournalId,
                 account_id as AccountId,
-                currency.code(),
+                currency.as_str(),
             ))
             .await?;
 
@@ -130,7 +130,7 @@ impl BalanceRepo {
         for (journal_id, account_id, currency) in ids {
             journal_ids.push(uuid::Uuid::from(journal_id));
             account_ids.push(uuid::Uuid::from(account_id));
-            currencies.push(currency.code().to_string());
+            currencies.push(currency.as_str().to_string());
         }
 
         let rows = op
@@ -161,10 +161,8 @@ impl BalanceRepo {
         for row in rows {
             let details: BalanceSnapshot = serde_json::from_value(row.values)
                 .classify::<crate::error::CouldNotDecodeStored>()?;
-            ret.insert(
-                (details.journal_id, details.account_id, details.currency),
-                AccountBalance::new(row.normal_balance_type, details),
-            );
+            let balance = AccountBalance::new(row.normal_balance_type, details);
+            ret.insert(balance.id(), balance);
         }
         Ok(ret)
     }
@@ -185,7 +183,7 @@ impl BalanceRepo {
         CalaFault,
     > {
         let es_entity::PaginatedQueryArgs { first, after } = args;
-        let after_currency = after.map(|cursor| cursor.currency.code().to_string());
+        let after_currency = after.map(|cursor| cursor.currency.as_str().to_string());
 
         let rows = op
             .into_executor()
@@ -202,7 +200,7 @@ impl BalanceRepo {
                   AND ($4::text IS NULL OR c.currency > $4)
                 ORDER BY c.currency ASC
                 LIMIT $1"#,
-                (first + 1) as i64,
+                crate::limit::limit_plus_one(first),
                 journal_id as JournalId,
                 account_id as AccountId,
                 after_currency.as_deref(),
@@ -245,7 +243,7 @@ impl BalanceRepo {
         let (after_account_id, after_currency) = if let Some(after) = after {
             (
                 Some(uuid::Uuid::from(after.account_id)),
-                Some(after.currency.code().to_string()),
+                Some(after.currency.as_str().to_string()),
             )
         } else {
             (None, None)
@@ -278,7 +276,7 @@ impl BalanceRepo {
                 account_ids as &[AccountId],
                 after_account_id,
                 after_currency.as_deref(),
-                (first + 1) as i64,
+                crate::limit::limit_plus_one(first),
             ))
             .await?;
 
@@ -474,11 +472,14 @@ impl BalanceRepo {
             let mut values = Vec::with_capacity(chunk.len());
 
             for balance in chunk.iter() {
-                journal_ids.push(balance.journal_id);
-                account_ids.push(balance.account_id);
-                entry_ids.push(balance.entry_id);
-                currencies.push(balance.currency.code());
-                versions.push(balance.version as i32);
+                journal_ids.push(balance.journal_id());
+                account_ids.push(balance.account_id());
+                entry_ids.push(balance.entry_id());
+                currencies.push(balance.currency().as_str());
+                versions.push(
+                    i64::try_from(balance.version())
+                        .classify::<crate::error::IntegerOutOfColumnRange>()?,
+                );
                 values.push(
                     serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?,
                 );
@@ -494,7 +495,7 @@ impl BalanceRepo {
                 $1::uuid[],
                 $2::uuid[],
                 $3::text[],
-                $4::int4[],
+                $4::int8[],
                 $5::uuid[],
                 $6::jsonb[]
             )
@@ -523,7 +524,7 @@ impl BalanceRepo {
                 &journal_ids as &[JournalId],
                 &account_ids as &[AccountId],
                 &currencies as &[&str],
-                &versions as &[i32],
+                &versions as &[i64],
                 &entry_ids as &[EntryId],
                 &values
             )
@@ -712,5 +713,154 @@ impl BalanceRepo {
             );
         }
         Ok(ret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp};
+    use cala_units::SignedDecimal;
+    use chrono::{NaiveDate, Utc};
+
+    use super::BalanceRepo;
+    use crate::{
+        account::NewAccount,
+        journal::NewJournal,
+        primitives::{AccountId, Currency, EntryId, JournalId, Layer},
+        CalaLedger, CalaLedgerConfig,
+    };
+
+    /// A balance version above `i32::MAX`, which the 32-bit columns could
+    /// not hold.
+    const WIDE_VERSION: u64 = i32::MAX as u64 + 7;
+
+    async fn fixture() -> anyhow::Result<(sqlx::PgPool, CalaLedger, JournalId, AccountId)> {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&std::env::var("PG_CON")?)
+            .await?;
+        sqlx::migrate!().run(&pool).await?;
+        let mut jobs =
+            job::Jobs::init(job::JobSvcConfig::builder().pool(pool.clone()).build()?).await?;
+        let cala = CalaLedger::init(
+            CalaLedgerConfig::builder()
+                .pool(pool.clone())
+                .exec_migrations(false)
+                .build()?,
+            &mut jobs,
+        )
+        .await?;
+        let journal_id = JournalId::new();
+        cala.journals()
+            .create(
+                NewJournal::builder()
+                    .id(journal_id)
+                    .name(format!("wide-{journal_id}"))
+                    .build(),
+            )
+            .await?;
+        let account_id = AccountId::new();
+        cala.accounts()
+            .create(
+                NewAccount::builder()
+                    .id(account_id)
+                    .name(format!("wide-{account_id}"))
+                    .code(format!("wide-{account_id}"))
+                    .build(),
+            )
+            .await?;
+        Ok((pool, cala, journal_id, account_id))
+    }
+
+    #[tokio::test]
+    async fn stores_and_reads_a_balance_version_above_i32_max() -> anyhow::Result<()> {
+        let (pool, cala, journal_id, account_id) = fixture().await?;
+        let currency: Currency = "USD".parse()?;
+        let entry_id = EntryId::new();
+        let time = Utc::now();
+        let stamp = Stamp::new(entry_id, time);
+        let totals = BalanceTotals::try_new(
+            currency,
+            SignedDecimal::ZERO,
+            SignedDecimal::from(5),
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+            SignedDecimal::ZERO,
+        )?;
+        let snapshot = BalanceSnapshot::new(
+            journal_id,
+            account_id,
+            WIDE_VERSION,
+            time,
+            stamp,
+            totals,
+            LayerStamps::all(stamp),
+        );
+
+        let mut op = cala.begin_operation().await?;
+        BalanceRepo::new(&pool)
+            .insert_new_snapshots(&mut op, journal_id, vec![snapshot])
+            .await?;
+        op.commit().await?;
+
+        let read = cala
+            .balances()
+            .find(journal_id, account_id, currency)
+            .await?;
+        assert_eq!(read.snapshot.version(), WIDE_VERSION);
+        assert_eq!(
+            read.totals().cr(Layer::Settled).number(),
+            SignedDecimal::from(5)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reads_an_effective_balance_version_above_i32_max() -> anyhow::Result<()> {
+        let (pool, cala, journal_id, account_id) = fixture().await?;
+        let currency: Currency = "USD".parse()?;
+        let entry_id = EntryId::new();
+        let effective = NaiveDate::from_ymd_opt(2026, 1, 15).expect("valid date");
+        let wide = i64::try_from(WIDE_VERSION)?;
+        sqlx::query(
+            "INSERT INTO cala_cumulative_effective_balances (
+                journal_id, account_id, currency, effective, version, all_time_version,
+                latest_entry_id,
+                settled_dr_balance, settled_cr_balance, settled_entry_id, settled_modified_at,
+                pending_dr_balance, pending_cr_balance, pending_entry_id, pending_modified_at,
+                encumbrance_dr_balance, encumbrance_cr_balance, encumbrance_entry_id,
+                encumbrance_modified_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 5, $7, NOW(), 0, 0, $7, NOW(),
+                      0, 0, $7, NOW())",
+        )
+        .bind(journal_id)
+        .bind(account_id)
+        .bind(currency.as_str())
+        .bind(effective)
+        .bind(wide)
+        .bind(wide)
+        .bind(entry_id)
+        .execute(&pool)
+        .await?;
+
+        let read = cala
+            .balances()
+            .effective()
+            .find_cumulative(journal_id, account_id, currency, effective)
+            .await?;
+        assert_eq!(read.snapshot.version(), WIDE_VERSION);
+        assert_eq!(
+            read.totals().cr(Layer::Settled).number(),
+            SignedDecimal::from(5)
+        );
+
+        let range = cala
+            .balances()
+            .effective()
+            .find_in_range(journal_id, account_id, currency, effective, Some(effective))
+            .await?;
+        assert_eq!(range.period.snapshot.version(), WIDE_VERSION);
+        Ok(())
     }
 }

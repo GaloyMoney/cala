@@ -1,8 +1,8 @@
 use crate::param::ParamDefaultRejection;
-use cala_types::{param::*, primitives::*};
+use crate::{param::*, primitives::*};
+use cala_units::SignedDecimal;
 use cel_interpreter::*;
 use es_entity::errlanes;
-use rust_decimal::Decimal;
 
 /// The input responsible for a preparation or direct validation rejection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub enum PreparePostingRejection {
         posting: PostingRef,
         currency: Currency,
         layer: Layer,
-        amount: Decimal,
+        amount: SignedDecimal,
     },
     /// Evaluating a transaction or entry field, including result conversion.
     #[rejection(code = "CALA_POSTING_EXPRESSION_FAILED")]
@@ -99,6 +99,19 @@ pub enum PreparePostingRejection {
         #[source]
         source: Box<ParamValueRejection>,
     },
+    /// A per-currency, per-layer total of the template's entries does not fit.
+    #[rejection(code = "CALA_POSTING_TOTAL_OUT_OF_RANGE")]
+    #[error("Posting total out of range")]
+    AmountOutOfRange {
+        posting: PostingRef,
+        #[source]
+        source: cala_units::Overflow,
+    },
+    /// The template yields more entries than an entry sequence (`u32`) can
+    /// number.
+    #[rejection(code = "CALA_POSTING_TOO_MANY_ENTRIES")]
+    #[error("Posting has too many entries")]
+    TooManyEntries { posting: PostingRef },
     #[error("{0}")]
     #[rejection(delegate, from)]
     TemplateNotFound(crate::tx_template::error::TxTemplateNotFound),
@@ -127,6 +140,21 @@ pub enum ValidatePostingRejection {
     AccountLocked {
         posting: PostingRef,
         account_id: AccountId,
+    },
+    /// An entry has a non-zero digit finer than the account's scale ceiling
+    /// for its currency.
+    #[rejection(code = "CALA_POSTING_ENTRY_FINER_THAN_CEILING")]
+    #[error(
+        "EntryFinerThanCeiling: account {} accepts {} down to scale {}",
+        account_id,
+        currency,
+        ceiling
+    )]
+    EntryFinerThanCeiling {
+        posting: PostingRef,
+        account_id: AccountId,
+        currency: Currency,
+        ceiling: i8,
     },
     #[rejection(code = "CALA_POSTING_JOURNAL_NOT_FOUND")]
     #[error("JournalNotFound: {}", journal_id)]
@@ -160,6 +188,11 @@ pub enum ApplyPostingRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     AncestorAccountLocked(crate::balance::error::BalanceAccountLocked),
+    /// A balance total, or a value derived from it, would not fit once the
+    /// batch's entries are added.
+    #[rejection(code = "CALA_POSTING_AMOUNT_OUT_OF_RANGE", from)]
+    #[error("Posting amount out of range")]
+    AmountOutOfRange(#[source] cala_units::Overflow),
 }
 
 /// Batch preparation reuses single-posting preparation and adds cross-input checks.
@@ -210,7 +243,7 @@ impl PreparePostingRejection {
     pub(crate) fn unbalanced(
         currency: Currency,
         layer: Layer,
-        amount: Decimal,
+        amount: SignedDecimal,
         posting: PostingRef,
     ) -> Self {
         Self::UnbalancedTransaction {
@@ -246,6 +279,22 @@ pub(crate) enum PostWrite {
     Domain(ApplyPostingRejection),
     #[classify(delegate)]
     Sqlx(sqlx::Error),
+    /// A balance snapshot built by this write could not be serialised.
+    #[classify(delegate)]
+    Serialize(crate::error::CouldNotSerialize),
+    /// A balance version built by this write does not fit its column.
+    #[classify(delegate)]
+    VersionOutOfRange(crate::error::IntegerOutOfColumnRange),
+}
+impl From<crate::error::IntegerOutOfColumnRange> for PostWrite {
+    fn from(error: crate::error::IntegerOutOfColumnRange) -> Self {
+        Self::VersionOutOfRange(error)
+    }
+}
+impl From<crate::error::CouldNotSerialize> for PostWrite {
+    fn from(error: crate::error::CouldNotSerialize) -> Self {
+        Self::Serialize(error)
+    }
 }
 impl From<sqlx::Error> for PostWrite {
     fn from(error: sqlx::Error) -> Self {
@@ -267,15 +316,18 @@ impl From<sqlx::Error> for PostWrite {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
+    use cala_units::ParseRejection;
     use es_entity::errlanes::{Level, Rejection, ResultExt};
     use std::error::Error;
 
     fn preparation_context(error: PreparePostingRejection) -> Option<PostingRef> {
         match error {
             PreparePostingRejection::UnbalancedTransaction { posting, .. }
+            | PreparePostingRejection::AmountOutOfRange { posting, .. }
             | PreparePostingRejection::Cel { posting, .. }
             | PreparePostingRejection::Default { posting, .. }
-            | PreparePostingRejection::Param { posting, .. } => Some(posting),
+            | PreparePostingRejection::Param { posting, .. }
+            | PreparePostingRejection::TooManyEntries { posting } => Some(posting),
             PreparePostingRejection::TemplateNotFound(_)
             | PreparePostingRejection::TooManyBalances(_) => None,
         }
@@ -286,6 +338,7 @@ mod contract_tests {
             ValidatePostingRejection::AccountNotFound { posting, .. }
             | ValidatePostingRejection::EntryTargetsAccountSet { posting, .. }
             | ValidatePostingRejection::AccountLocked { posting, .. }
+            | ValidatePostingRejection::EntryFinerThanCeiling { posting, .. }
             | ValidatePostingRejection::JournalNotFound { posting, .. }
             | ValidatePostingRejection::JournalLocked { posting, .. } => posting,
         }
@@ -305,9 +358,11 @@ mod contract_tests {
                 BatchPreparePostingRejection::DuplicateTransactionIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::DuplicateExternalIdInBatch { posting, .. }
                 | BatchPreparePostingRejection::UnbalancedTransaction { posting, .. }
+                | BatchPreparePostingRejection::AmountOutOfRange { posting, .. }
                 | BatchPreparePostingRejection::Cel { posting, .. }
                 | BatchPreparePostingRejection::Default { posting, .. }
-                | BatchPreparePostingRejection::Param { posting, .. } => Some(posting),
+                | BatchPreparePostingRejection::Param { posting, .. }
+                | BatchPreparePostingRejection::TooManyEntries { posting } => Some(posting),
                 BatchPreparePostingRejection::TemplateNotFound(_)
                 | BatchPreparePostingRejection::TooManyBalances(_) => None,
             },
@@ -326,7 +381,7 @@ mod contract_tests {
             PostingRejection::from(PreparePostingRejection::unbalanced(
                 Currency::USD,
                 Layer::Settled,
-                Decimal::ONE,
+                SignedDecimal::from(1),
                 posting,
             ))
         };
@@ -337,8 +392,8 @@ mod contract_tests {
         );
         assert_eq!(single.level(), Level::Warn);
         assert!(matches!(&single, PostingRejection::Prepare(
-            PreparePostingRejection::UnbalancedTransaction { currency: Currency::Iso(_), layer: Layer::Settled, amount, .. }
-        ) if *amount == Decimal::ONE));
+            PreparePostingRejection::UnbalancedTransaction { currency, layer: Layer::Settled, amount, .. }
+        ) if *currency == Currency::USD && *amount == SignedDecimal::from(1)));
         assert_eq!(single_context(single), Some(posting));
         let batch = BatchPostingRejection::from(attributed());
         assert_eq!(
@@ -408,8 +463,8 @@ mod contract_tests {
                 .unwrap();
             assert_eq!(detail.type_name, "currency");
             assert!(matches!(
-                detail.source().unwrap().downcast_ref::<ParseCurrencyError>(),
-                Some(ParseCurrencyError::UnknownCurrency(value)) if value == "INVALID"
+                detail.source().unwrap().downcast_ref::<ParseRejection>(),
+                Some(ParseRejection::InvalidCurrencyCode)
             ));
         }
         assert_eq!(
@@ -496,7 +551,7 @@ mod attribution_telemetry_tests {
                 Err(PreparePostingRejection::unbalanced(
                     Currency::USD,
                     Layer::Settled,
-                    Decimal::ONE,
+                    SignedDecimal::from(1),
                     posting,
                 ))
             };

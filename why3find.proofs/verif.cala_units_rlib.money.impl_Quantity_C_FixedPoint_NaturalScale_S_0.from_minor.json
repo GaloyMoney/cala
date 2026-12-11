@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_minor_C": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_instance_C": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_of_minor_C": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

@@ -2,11 +2,11 @@ use es_entity::errlanes::{lanes, Fail};
 mod repo;
 mod value;
 
+use cala_units::SignedDecimal;
 use es_entity::clock::ClockHandle;
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 
-use cala_types::velocity::{VelocityControlValues, VelocityLimitValues};
+use crate::velocity::{VelocityControlValues, VelocityLimitValues};
 
 use crate::{
     param::Params,
@@ -124,7 +124,7 @@ impl AccountControls {
             let mut limits = Vec::new();
             for limit in velocity.limit.balance {
                 let layer: Layer = limit.layer.try_evaluate(&ctx)?;
-                let amount: Decimal = limit.amount.try_evaluate(&ctx)?;
+                let amount: SignedDecimal = limit.amount.try_evaluate(&ctx)?;
                 let enforcement_direction: DebitOrCredit =
                     limit.enforcement_direction.try_evaluate(&ctx)?;
                 let start = limit.start.try_evaluate(&ctx)?;
@@ -160,7 +160,7 @@ impl AccountControls {
 mod tests {
     use super::*;
     use crate::param::ParamDefaultRejection;
-    use cala_types::velocity::{BalanceLimit, Limit, ParamDataType, ParamDefinition};
+    use crate::velocity::{BalanceLimit, Limit, ParamDataType, ParamDefinition};
     use cel_interpreter::{CelConversionRejection, CelExecutionError, CoreTypeCoercion};
     use es_entity::{
         clock::Clock,
@@ -221,13 +221,16 @@ mod tests {
         let mut with_default = limit.clone();
         with_default.params.as_mut().unwrap()[0].default = Some("'1.25'".parse().unwrap());
         let evaluated = evaluate(with_default.clone(), Params::new()).unwrap();
-        assert_eq!(evaluated[0].limit.balance[0].amount, Decimal::new(125, 2));
+        assert_eq!(
+            evaluated[0].limit.balance[0].amount,
+            SignedDecimal::try_from_parts(false, 125, 2).unwrap()
+        );
         with_default.params.as_mut().unwrap()[0].default = Some("'invalid'".parse().unwrap());
         assert!(matches!(
             evaluate(with_default, Params::new()),
             Err(AttachVelocityControlRejection::Default(
                 ParamDefaultRejection::Value(
-                    cala_types::param::ParamValueRejection::InvalidDecimal { .. }
+                    crate::param::ParamValueRejection::InvalidDecimal { .. }
                 )
             ))
         ));
@@ -240,19 +243,19 @@ mod tests {
             "CALA_VELOCITY_PARAMETER_INVALID"
         );
         assert!(matches!(&supplied, AttachVelocityControlRejection::Param(
-            cala_types::param::ParamValueRejection::InvalidDecimal { input, .. }
+            crate::param::ParamValueRejection::InvalidDecimal { input, .. }
         ) if input == "not a decimal"));
         assert!(supplied
             .source()
             .unwrap()
             .source()
             .unwrap()
-            .is::<rust_decimal::Error>());
+            .is::<cala_units::ParseRejection>());
 
         let mut params = Params::new();
-        params.insert("amount", Decimal::ONE);
+        params.insert("amount", SignedDecimal::from(1));
         let evaluated = evaluate(limit.clone(), params.clone()).unwrap();
-        assert_eq!(evaluated[0].limit.balance[0].amount, Decimal::ONE);
+        assert_eq!(evaluated[0].limit.balance[0].amount, SignedDecimal::from(1));
 
         for (expression, code) in [
             ("missing_amount", "CEL_UNKNOWN_IDENTIFIER"),

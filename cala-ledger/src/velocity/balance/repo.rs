@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 use std::collections::HashMap;
 
-use cala_types::{balance::BalanceSnapshot, velocity::Window};
+use crate::{balance::BalanceSnapshot, velocity::Window};
 
 use crate::primitives::*;
 
@@ -89,7 +89,7 @@ impl VelocityBalanceRepo {
                      limit_id,
                  }| {
                     windows.push(window.inner().clone());
-                    currencies.push(currency.code());
+                    currencies.push(currency.as_str());
                     journal_ids.push(journal_id);
                     account_ids.push(account_id);
                     control_ids.push(control_id);
@@ -251,12 +251,15 @@ impl VelocityBalanceRepo {
 
             journal_ids.push(*journal_id);
             account_ids.push(*account_id);
-            currencies.push(currency.code());
+            currencies.push(currency.as_str());
             velocity_control_ids.push(*velocity_control_id);
             velocity_limit_ids.push(*velocity_limit_id);
             partition_windows.push(window.inner().clone());
-            latest_entry_ids.push(snapshot.entry_id);
-            versions.push(snapshot.version as i32);
+            latest_entry_ids.push(snapshot.entry_id());
+            versions.push(
+                i64::try_from(snapshot.version())
+                    .classify::<crate::error::IntegerOutOfColumnRange>()?,
+            );
             values.push(
                 serde_json::to_value(snapshot).classify::<crate::error::CouldNotSerialize>()?,
             );
@@ -277,7 +280,7 @@ impl VelocityBalanceRepo {
                     $5::uuid[],
                     $6::jsonb[],
                     $7::uuid[],
-                    $8::integer[],
+                    $8::int8[],
                     $9::jsonb[]
                 ) AS t(
                     journal_id, account_id, currency, velocity_control_id, velocity_limit_id,

@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_add_Quantity_U_Rational_S": { "prover": "z3", "time": 0.003 },
+      "vc_checked_add_U": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

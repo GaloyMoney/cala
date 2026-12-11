@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_from_parts_Unsigned": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

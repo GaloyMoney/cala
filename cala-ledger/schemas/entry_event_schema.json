@@ -76,9 +76,9 @@
         "units": {
           "type": [
             "string",
-            "number"
+            "integer"
           ],
-          "pattern": "^-?\\d+(\\.\\d+)?([eE]\\d+)?$"
+          "pattern": "^-?\\d+(\\.\\d+)?$"
         },
         "version": {
           "type": "integer",

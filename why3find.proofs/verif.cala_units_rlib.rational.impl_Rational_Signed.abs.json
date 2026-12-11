@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_abs": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_from_lowest_Signed": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_collect_seeds_N": { "prover": "z3", "time": 0.005 },
+      "vc_new_A": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_seeds_by_account_N": { "prover": "z3", "time": 0.015 }
+    }
+  }
+}

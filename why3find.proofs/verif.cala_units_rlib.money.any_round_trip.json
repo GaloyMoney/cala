@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_any_round_trip_C": { "prover": "z3", "time": 0.036 },
+      "vc_to_any_C": { "prover": "alt-ergo", "time": 0.154 },
+      "vc_try_into_currency_S": { "prover": "alt-ergo", "time": 0.149 }
+    }
+  }
+}

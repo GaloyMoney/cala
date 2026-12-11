@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Err'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Ok'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_RescaleRejection": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_rescale_U": { "prover": "alt-ergo", "time": 0.036 },
+      "vc_rescale_in_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_resolve_rescale_T": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unit_U": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

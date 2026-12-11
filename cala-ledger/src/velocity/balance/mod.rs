@@ -1,6 +1,6 @@
 use super::error::EnforceVelocityRejection;
 use cel_interpreter::CelConversionRejection;
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, Fatal, FatalKind, ResultExt};
 mod repo;
 
 use chrono::{DateTime, Utc};
@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     balance::BalanceSnapshot, entry::EntryValues, transaction::TransactionValues,
     velocity::VelocityContextAccountValues,
 };
@@ -53,6 +53,9 @@ impl VelocityBalances {
     /// read, no write. Before this, every posting paid a control probe
     /// unconditionally, and any posting against a controlled account paid the
     /// lock and read even when no limit's window applied.
+    // `LimitExceededError` carries two `SignedDecimal`s; errlanes delegation
+    // cannot box it, so the rejection stays above clippy's size threshold.
+    #[allow(clippy::result_large_err)]
     pub(crate) async fn enforce_batch_in_op(
         &self,
         db: &mut impl es_entity::AtomicOperation,
@@ -88,9 +91,9 @@ impl VelocityBalances {
         > = HashMap::new();
         let empty = HashMap::new();
         for (transaction, entries) in postings {
-            let context = contexts
-                .get_mut(&transaction.id)
-                .expect("context built for every posting");
+            let Some(context) = contexts.get_mut(&transaction.id) else {
+                return Err(missing_context().into());
+            };
             // A leaf may belong to sets in several journals; enforce only
             // against the ones in this posting's own journal, or a limit on a
             // foreign journal's set would be checked (and its balance written)
@@ -104,7 +107,8 @@ impl VelocityBalances {
                 controls,
                 mappings,
                 &mut entries_to_enforce,
-            )?;
+            )
+            .lift()?;
         }
 
         if entries_to_enforce.is_empty() {
@@ -121,7 +125,8 @@ impl VelocityBalances {
             created_at,
             current_balances,
             &entries_to_enforce,
-        )?;
+        )
+        .lift()?;
 
         self.repo.insert_new_snapshots(db, new_balances).await?;
 
@@ -143,7 +148,7 @@ impl VelocityBalances {
             VelocityBalanceKey,
             Vec<(&'a AccountVelocityLimit, &'a EntryValues)>,
         >,
-    ) -> Result<(), CelConversionRejection> {
+    ) -> Result<(), Fail<CelConversionRejection, lanes!(Fatal)>> {
         let empty = Vec::new();
         for entry in entries {
             for account_id in account_set_mappings
@@ -156,7 +161,9 @@ impl VelocityBalances {
                 let Some((_, controls)) = controls.get(&account_id) else {
                     continue;
                 };
-                let ctx = context.context_for_entry(account_id, entry);
+                // `controls` and the context's account values come from the
+                // same read, so the account is present.
+                let ctx = context.context_for_entry(account_id, entry)?;
 
                 for control in controls.iter() {
                     if !control.needs_enforcement(&ctx)? {
@@ -190,37 +197,45 @@ impl VelocityBalances {
     /// `contexts` is keyed by transaction: within a batch the entries under one
     /// balance key can come from different postings, and a limit condition is
     /// evaluated against the posting that produced the entry.
+    #[allow(clippy::result_large_err)] // see `enforce_batch_in_op`
     fn new_snapshots_with_limit_enforcement<'a>(
         contexts: &mut HashMap<TransactionId, EvalContext>,
         time: DateTime<Utc>,
         mut current_balances: HashMap<VelocityBalanceKey, Option<BalanceSnapshot>>,
         entries_to_add: &'a HashMap<VelocityBalanceKey, Vec<(&AccountVelocityLimit, &EntryValues)>>,
-    ) -> Result<HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>, EnforceVelocityRejection>
-    {
+    ) -> Result<
+        HashMap<&'a VelocityBalanceKey, Vec<BalanceSnapshot>>,
+        Fail<EnforceVelocityRejection, lanes!(Fatal)>,
+    > {
         let mut res = HashMap::new();
 
         for (key, entries) in entries_to_add.iter() {
-            let mut latest_balance = current_balances
-                .remove(key)
-                .expect("entries_to_add key missing in current_balances");
+            // `find_for_update` returns an entry, `None` or a snapshot, for
+            // every key it was asked for.
+            let Some(mut latest_balance) = current_balances.remove(key) else {
+                return Err(Fatal::new(FatalKind::Invariant)
+                    .with_context("velocity balance key missing from the read")
+                    .into());
+            };
 
             let mut new_balances = Vec::new();
 
             for (limit, entry) in entries {
                 let new_balance = match latest_balance.take() {
                     Some(balance) => {
-                        crate::balance::Snapshots::update_snapshot(time, balance, entry)
+                        crate::balance::Snapshots::update_snapshot(time, balance, entry).lift()?
                     }
                     // The snapshot belongs to the balance key's account
                     // (which may be an account *set* aggregating member
                     // entries), not necessarily to the entry's account.
-                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry),
+                    None => crate::balance::Snapshots::new_snapshot(time, key.account_id, entry)
+                        .lift()?,
                 };
 
-                let ctx = contexts
-                    .get_mut(&entry.transaction_id)
-                    .expect("context built for every posting")
-                    .context_for_entry(key.account_id, entry);
+                let Some(context) = contexts.get_mut(&entry.transaction_id) else {
+                    return Err(missing_context().into());
+                };
+                let ctx = context.context_for_entry(key.account_id, entry)?;
                 limit.enforce(&ctx, time, &new_balance)?;
 
                 new_balances.push(new_balance.clone());
@@ -233,6 +248,12 @@ impl VelocityBalances {
     }
 }
 
+/// One evaluation context is built for every posting of the batch, so a
+/// posting or entry without one is an internal invariant failure.
+fn missing_context() -> Fatal {
+    Fatal::new(FatalKind::Invariant).with_context("no evaluation context for a posting")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,12 +261,15 @@ mod tests {
     mod new_snapshots_with_limit_enforcement {
         use super::*;
 
+        use cala_units::SignedDecimal;
         use chrono::Utc;
         use es_entity::clock::Clock;
-        use rust_decimal::Decimal;
         use std::collections::HashMap;
 
-        use cala_types::{balance::BalanceAmount, velocity::Window};
+        use crate::{
+            balance::{BalanceTotals, LayerStamps, Stamp},
+            velocity::Window,
+        };
 
         use crate::{
             primitives::{
@@ -256,7 +280,7 @@ mod tests {
         };
 
         fn create_test_entry(
-            units: Decimal,
+            units: SignedDecimal,
             direction: DebitOrCredit,
             layer: Layer,
             currency: &str,
@@ -295,37 +319,48 @@ mod tests {
             account_id: AccountId,
             journal_id: JournalId,
             currency: Currency,
-            version: u32,
+            version: u64,
+        ) -> BalanceSnapshot {
+            create_test_balance_snapshot_with_settled(
+                account_id,
+                journal_id,
+                currency,
+                version,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+        }
+
+        fn create_test_balance_snapshot_with_settled(
+            account_id: AccountId,
+            journal_id: JournalId,
+            currency: Currency,
+            version: u64,
+            settled_dr: SignedDecimal,
+            settled_cr: SignedDecimal,
         ) -> BalanceSnapshot {
             let time = Utc::now();
             let entry_id = EntryId::new();
-            BalanceSnapshot {
+            let stamp = Stamp::new(entry_id, time);
+            let totals = BalanceTotals::try_new(
+                currency,
+                settled_dr,
+                settled_cr,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+                SignedDecimal::ZERO,
+            )
+            .unwrap();
+            BalanceSnapshot::new(
                 journal_id,
                 account_id,
-                entry_id,
-                currency,
-                settled: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                pending: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
-                encumbrance: BalanceAmount {
-                    dr_balance: Decimal::ZERO,
-                    cr_balance: Decimal::ZERO,
-                    entry_id,
-                    modified_at: time,
-                },
                 version,
-                modified_at: time,
-                created_at: time,
-            }
+                time,
+                stamp,
+                totals,
+                LayerStamps::all(stamp),
+            )
         }
 
         fn create_test_key() -> VelocityBalanceKey {
@@ -393,7 +428,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(50),
+                SignedDecimal::from(50),
                 DebitOrCredit::Credit,
                 Layer::Pending,
                 "USD",
@@ -422,7 +457,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, version + 1);
+            assert_eq!(snapshot.version(), version + 1);
         }
 
         #[test]
@@ -435,7 +470,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -461,7 +496,7 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
-            assert_eq!(snapshot.version, 1);
+            assert_eq!(snapshot.version(), 1);
         }
 
         #[test]
@@ -473,26 +508,30 @@ mod tests {
             let account = create_test_account_values(key.account_id);
             let mut contexts = contexts_for(&transaction, &account);
 
-            let initial_debit = Decimal::from(100);
-            let initial_credit = Decimal::from(25);
+            let initial_debit = SignedDecimal::from(100);
+            let initial_credit = SignedDecimal::from(25);
             let version = 3;
-            let mut current_balance =
-                create_test_balance_snapshot(key.account_id, key.journal_id, key.currency, version);
-            current_balance.settled.dr_balance = initial_debit;
-            current_balance.settled.cr_balance = initial_credit;
+            let current_balance = create_test_balance_snapshot_with_settled(
+                key.account_id,
+                key.journal_id,
+                key.currency,
+                version,
+                initial_debit,
+                initial_credit,
+            );
 
             let mut current_balances = HashMap::new();
             current_balances.insert(key.clone(), Some(current_balance));
 
             // First entry will create a latest balance
-            let entry1_debit = Decimal::from(50);
+            let entry1_debit = SignedDecimal::from(50);
             let mut entry1 =
                 create_test_entry(entry1_debit, DebitOrCredit::Debit, Layer::Settled, "USD");
             entry1.account_id = key.account_id;
             entry_tx(&mut entry1, &transaction);
 
             // Second entry should use the latest balance, not the current
-            let entry2_credit = Decimal::from(30);
+            let entry2_credit = SignedDecimal::from(30);
             let mut entry2 =
                 create_test_entry(entry2_credit, DebitOrCredit::Credit, Layer::Settled, "USD");
             entry2.account_id = key.account_id;
@@ -513,16 +552,16 @@ mod tests {
             let snapshots = result.get(&key).unwrap();
             assert_eq!(snapshots.len(), 2);
 
-            assert_eq!(snapshots[0].version, version + 1);
+            assert_eq!(snapshots[0].version(), version + 1);
             assert_eq!(
-                snapshots[0].settled.dr_balance,
-                initial_debit + entry1_debit
+                snapshots[0].totals().dr(Layer::Settled).number(),
+                initial_debit.checked_add(entry1_debit).unwrap()
             );
 
-            assert_eq!(snapshots[1].version, version + 2);
+            assert_eq!(snapshots[1].version(), version + 2);
             assert_eq!(
-                snapshots[1].settled.cr_balance,
-                initial_credit + entry2_credit
+                snapshots[1].totals().cr(Layer::Settled).number(),
+                initial_credit.checked_add(entry2_credit).unwrap()
             );
         }
 
@@ -541,7 +580,7 @@ mod tests {
             let member_account_id = AccountId::new();
             assert_ne!(member_account_id, key.account_id);
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -564,11 +603,10 @@ mod tests {
             .unwrap();
 
             let snapshot = &result.get(&key).unwrap()[0];
-            assert_eq!(snapshot.account_id, key.account_id);
+            assert_eq!(snapshot.account_id(), key.account_id);
         }
 
         #[test]
-        #[should_panic(expected = "entries_to_add key missing in current_balances")]
         fn new_snapshots_fails_for_missing_key_in_current_balances() {
             let key = create_test_key();
             let limit = dummy_test_limit();
@@ -578,7 +616,7 @@ mod tests {
             let mut contexts = contexts_for(&transaction, &account);
 
             let mut entry = create_test_entry(
-                Decimal::from(100),
+                SignedDecimal::from(100),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -591,12 +629,16 @@ mod tests {
 
             let current_balances = HashMap::new();
 
-            let _ = VelocityBalances::new_snapshots_with_limit_enforcement(
+            let result = VelocityBalances::new_snapshots_with_limit_enforcement(
                 &mut contexts,
                 Utc::now(),
                 current_balances,
                 &entries_to_add,
             );
+            assert!(matches!(
+                result,
+                Err(Fail::Fatal(fatal)) if fatal.kind == FatalKind::Invariant
+            ));
         }
 
         #[test]
@@ -616,7 +658,7 @@ mod tests {
                     timestamp_source: None,
                     balance: vec![AccountBalanceLimit {
                         layer: Layer::Settled,
-                        amount: Decimal::from(100),
+                        amount: SignedDecimal::from(100),
                         enforcement_direction: DebitOrCredit::Debit,
                         start: Utc::now() - chrono::Duration::seconds(1), // Start 1 second ago to ensure it's active
                         end: None,
@@ -625,7 +667,7 @@ mod tests {
             };
 
             let mut entry = create_test_entry(
-                Decimal::from(500),
+                SignedDecimal::from(500),
                 DebitOrCredit::Debit,
                 Layer::Settled,
                 "USD",
@@ -647,7 +689,7 @@ mod tests {
             );
             assert!(matches!(
                 result,
-                Err(EnforceVelocityRejection::LimitExceeded(_))
+                Err(Fail::Rejected(EnforceVelocityRejection::LimitExceeded(_)))
             ));
         }
     }

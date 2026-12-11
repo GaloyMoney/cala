@@ -3,25 +3,27 @@ use crate::posting::{PostingRef, PreparePostingRejection};
 use es_entity::errlanes::{lanes, Fail, ResultExt};
 mod entity;
 mod repo;
+mod values;
 
 pub mod error;
 
+use cala_core::{check_balanced, Leg, LegsRejection};
+use cala_units::SignedDecimal;
 use chrono::NaiveDate;
 use es_entity::clock::ClockHandle;
 use es_entity::Ensured;
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::outbox::*;
-pub use crate::param::*;
 use crate::{entry::NewEntry, primitives::*, transaction::NewTransaction};
 
 pub use entity::*;
 use error::*;
 pub use repo::tx_template_cursor::TxTemplateByCodeCursor;
 use repo::*;
+pub use values::*;
 
 /// A transaction evaluated down to the rows it will write.
 ///
@@ -288,7 +290,7 @@ impl TxTemplates {
     ) -> Result<Vec<NewEntry>, PreparePostingRejection> {
         let transaction_id = posting.tx_id;
         let mut new_entries = Vec::with_capacity(tmpl.entries.len());
-        let mut totals = HashMap::new();
+        let mut legs = Vec::with_capacity(tmpl.entries.len());
         let mut sequence = 0u32;
         for entry in tmpl.entries.iter() {
             if let Some(condition) = entry.condition.as_ref() {
@@ -303,7 +305,9 @@ impl TxTemplates {
                     continue;
                 }
             }
-            sequence += 1;
+            sequence = sequence
+                .checked_add(1)
+                .ok_or(PreparePostingRejection::TooManyEntries { posting })?;
 
             let account_id: Uuid = entry.account_id.try_evaluate(ctx).map_err(|source| {
                 PreparePostingRejection::Cel {
@@ -328,14 +332,17 @@ impl TxTemplates {
                         source: Box::new(source),
                     })?;
 
-            let units: Decimal =
-                entry
-                    .units
-                    .try_evaluate(ctx)
-                    .map_err(|source| PreparePostingRejection::Cel {
-                        posting,
-                        source: Box::new(source),
-                    })?;
+            // The one place trailing zeros are stripped: a CEL result
+            // becoming an entry's units. Balances keep the finest exponent
+            // ever added to them.
+            let units: SignedDecimal = entry
+                .units
+                .try_evaluate::<SignedDecimal>(ctx)
+                .map_err(|source| PreparePostingRejection::Cel {
+                    posting,
+                    source: Box::new(source),
+                })?
+                .normalize();
             let currency: Currency = entry.currency.try_evaluate(ctx).map_err(|source| {
                 PreparePostingRejection::Cel {
                     posting,
@@ -349,11 +356,12 @@ impl TxTemplates {
                 }
             })?;
 
-            let total = totals.entry((currency, layer)).or_insert(Decimal::ZERO);
-            match direction {
-                DebitOrCredit::Debit => *total -= units,
-                DebitOrCredit::Credit => *total += units,
-            };
+            legs.push(Leg {
+                currency,
+                layer,
+                direction,
+                units,
+            });
             let description: Option<String> = match entry.description.as_ref() {
                 Some(description) => Some(description.try_evaluate(ctx).map_err(|source| {
                     PreparePostingRejection::Cel {
@@ -392,9 +400,19 @@ impl TxTemplates {
             );
         }
 
-        for ((c, l), v) in totals {
-            if v != Decimal::ZERO {
-                return Err(PreparePostingRejection::unbalanced(c, l, v, posting));
+        match check_balanced(&legs) {
+            Ok(()) => {}
+            Err(LegsRejection::Unbalanced {
+                currency,
+                layer,
+                difference,
+            }) => {
+                return Err(PreparePostingRejection::unbalanced(
+                    currency, layer, difference, posting,
+                ));
+            }
+            Err(LegsRejection::Overflow(source)) => {
+                return Err(PreparePostingRejection::AmountOutOfRange { posting, source });
             }
         }
 

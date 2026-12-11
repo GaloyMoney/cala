@@ -1,0 +1,63 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_collect_seeds_N": { "prover": "z3", "time": 0.005 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.004 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.003 },
+      "vc_has_duplicate_account_paths_N": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.017 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.026 },
+              { "prover": "z3", "time": 0.042 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.034 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "cvc5", "time": 0.038 },
+              { "prover": "z3", "time": 0.227 },
+              { "prover": "cvc5", "time": 0.063 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.01 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.014 },
+              { "prover": "cvc5", "time": 0.08 },
+              { "prover": "z3", "time": 0.023 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.05 },
+              { "prover": "z3", "time": 0.049 },
+              { "prover": "z3", "time": 0.037 }
+            ]
+          }
+        ]
+      },
+      "vc_into_iter_HashMap_A_VecDeque_N_Global_RandomState_Global": {
+        "prover": "z3",
+        "time": 0.005
+      },
+      "vc_next_IntoIter_A_VecDeque_N_Global_Global": {
+        "prover": "z3",
+        "time": 0.003
+      },
+      "vc_reaches_twice_N": { "prover": "z3", "time": 0.003 },
+      "vc_seeds_by_account_N": { "prover": "z3", "time": 0.006 }
+    }
+  }
+}

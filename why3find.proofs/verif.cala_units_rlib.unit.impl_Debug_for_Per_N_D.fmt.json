@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_debug_tuple_field2_finish": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_fmt_Per_N_D": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

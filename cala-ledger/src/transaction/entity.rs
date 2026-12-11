@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::values::*;
+pub use crate::primitives::TransactionId;
 use crate::primitives::*;
-pub use cala_types::{primitives::TransactionId, transaction::*};
 use es_entity::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
@@ -42,6 +43,13 @@ impl Transaction {
         self.values
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_first_persisted_at()
@@ -52,6 +60,13 @@ impl Transaction {
         self.values.effective
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn modified_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_last_modified_at()

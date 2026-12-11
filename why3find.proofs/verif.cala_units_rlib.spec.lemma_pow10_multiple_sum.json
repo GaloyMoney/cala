@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_pow10_multiple_sum": { "prover": "z3", "time": 0.02 }
+    }
+  }
+}

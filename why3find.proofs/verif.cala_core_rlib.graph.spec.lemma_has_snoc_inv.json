@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_has_snoc_inv_N": { "prover": "z3", "time": 0.011 } }
+  }
+}

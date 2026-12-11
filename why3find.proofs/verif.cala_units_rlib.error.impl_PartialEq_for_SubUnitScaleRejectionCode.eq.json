@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_OverflowCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_ScaleOutOfRangeCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_SubUnitScaleRejectionCode": {
+        "prover": "alt-ergo",
+        "time": 0.009
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_exceeds_max_supply": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.005 },
+              {
+                "tactic": "split_vc",
+                "children": [
+                  { "prover": "alt-ergo", "time": 0.194 },
+                  { "prover": "z3", "time": 0.006 },
+                  { "prover": "z3", "time": 0.013 }
+                ]
+              },
+              { "prover": "z3", "time": 0.006 }
+            ]
+          }
+        ]
+      },
+      "vc_max_supply": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

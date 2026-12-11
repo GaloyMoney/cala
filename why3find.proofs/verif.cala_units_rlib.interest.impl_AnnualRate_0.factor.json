@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_factor": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_from_parts_Unsigned": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_interest_ratio": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

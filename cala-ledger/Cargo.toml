@@ -25,7 +25,7 @@ fail-on-warnings = []
 # Exposes `cala_ledger::fuzz` — internal harnesses that drive pub(crate) logic
 # for the out-of-tree cargo-fuzz crate. Not part of the public API.
 fuzz = []
-json-schema = ["cala-types/json-schema", "job/json-schema", "es-entity/json-schema", "dep:schemars"]
+json-schema = ["cala-units/json-schema", "cala-core/json-schema", "cel-interpreter/json-schema", "job/json-schema", "es-entity/json-schema", "dep:schemars"]
 
 [[bin]]
 name = "event-schemas"
@@ -33,7 +33,8 @@ path = "src/bin/event_schemas.rs"
 required-features = ["json-schema"]
 
 [dependencies]
-cala-types = { workspace = true }
+cala-units = { workspace = true, features = ["serde", "sqlx"] }
+cala-core = { workspace = true, features = ["serde", "sqlx", "strum"] }
 cel-interpreter = { workspace = true }
 es-entity = { workspace = true }
 job = { workspace = true }
@@ -51,14 +52,12 @@ tracing = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
 futures = { workspace = true }
-rust_decimal = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
 rand = { workspace = true }
 tokio-test = "0.4"
-rust_decimal_macros = { workspace = true }
 # Already resolved workspace-wide via tracing-opentelemetry's dependency on
 # it (see Cargo.lock) — no new dependency-tree surface, just reusing an
 # already-vetted version for a test-only span counter. Only the `registry`

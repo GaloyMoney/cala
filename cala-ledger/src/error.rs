@@ -19,12 +19,42 @@ pub(crate) struct CouldNotDecodeStored(#[source] serde_json::Error);
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(CorruptState), from)]
 #[error("could not decode stored ledger currency")]
-pub(crate) struct CouldNotDecodeCurrency(#[source] crate::primitives::ParseCurrencyError);
+pub(crate) struct CouldNotDecodeCurrency(#[source] cala_units::ParseRejection);
+
+/// A stored balance whose derived values do not fit. The write path refuses to
+/// store such a balance, so reading one means the database holds a balance
+/// cala could not have written.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not derive a stored ledger balance")]
+pub(crate) struct CouldNotDeriveStoredBalance(#[source] cala_units::Overflow);
+
+/// The difference of two stored balances of one account does not fit, or they
+/// are in different currencies. Either way the database holds balances cala
+/// could not have written.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not take the difference of two stored ledger balances")]
+pub(crate) struct CouldNotDiffStoredBalances(#[source] cala_units::QuantityRejection);
 
 #[derive(Debug, errlanes::Classify)]
 #[classify(fatal(Invariant), from)]
 #[error("could not serialize a ledger value")]
 pub(crate) struct CouldNotSerialize(#[source] serde_json::Error);
+
+/// A stored integer outside the range cala writes, such as a negative
+/// balance version.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(CorruptState), from)]
+#[error("could not decode a stored ledger integer")]
+pub(crate) struct CouldNotDecodeStoredInteger(#[source] std::num::TryFromIntError);
+
+/// An integer cala is about to store, such as a balance version, does not
+/// fit its column.
+#[derive(Debug, errlanes::Classify)]
+#[classify(fatal(Invariant), from)]
+#[error("a ledger integer does not fit its column")]
+pub(crate) struct IntegerOutOfColumnRange(#[source] std::num::TryFromIntError);
 
 #[cfg(test)]
 mod tests {
@@ -228,7 +258,7 @@ mod rejection_code_contracts {
         journal::error::*, ledger::error::*, posting::error::*, transaction::error::*,
         tx_template::error::*, velocity::error::*,
     };
-    use cala_types::{param::*, primitives::*};
+    use crate::{param::*, primitives::*};
     use cel_interpreter::*;
     use es_entity::errlanes::RejectionCode;
 
@@ -302,17 +332,19 @@ mod rejection_code_contracts {
             ParamDefaultRejectionCode,
             UnsupportedParamTypeCode,
             ParseLayerErrorCode,
-            ParseCurrencyErrorCode,
             AccountCodeAlreadyExistsCode,
             AccountExternalIdAlreadyExistsCode,
             JournalCodeAlreadyExistsCode,
+            UnknownJournalUpdateFieldCode,
             AccountSetExternalIdAlreadyExistsCode,
+            UnknownAccountSetUpdateFieldCode,
             AccountSetJournalIdMismatchCode,
             PersistAccountRejectionCode,
             AccountNotFoundCode,
             AccountCodeNotFoundCode,
             AccountExternalIdNotFoundCode,
             InitialAccountSetNotFoundCode,
+            ScaleCeilingOutOfRangeCode,
             CreateAccountRejectionCode,
             SetAccountStatusRejectionCode,
             AccountSetNotFoundCode,

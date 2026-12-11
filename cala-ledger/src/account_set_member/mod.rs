@@ -93,10 +93,10 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMember,
+            crate::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_created_at(id, args).await
     }
@@ -108,10 +108,10 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByCreatedAtCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMember,
+            crate::account_set::AccountSetMember,
             members_cursor::AccountSetMemberByCreatedAtCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_created_at_in_op(op, id, args).await
     }
@@ -122,10 +122,10 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByExternalIdCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMemberByExternalId,
+            crate::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_external_id(id, args).await
     }
@@ -137,10 +137,10 @@ impl AccountSetMembers {
         args: es_entity::PaginatedQueryArgs<members_cursor::AccountSetMemberByExternalIdCursor>,
     ) -> Result<
         es_entity::PaginatedQueryRet<
-            cala_types::account_set::AccountSetMemberByExternalId,
+            crate::account_set::AccountSetMemberByExternalId,
             members_cursor::AccountSetMemberByExternalIdCursor,
         >,
-        sqlx::Error,
+        crate::error::CalaFault,
     > {
         self.repo.list_by_external_id_in_op(op, id, args).await
     }

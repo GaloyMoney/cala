@@ -1,0 +1,37 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_recorded_step_N": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.016 },
+              { "prover": "cvc5", "time": 0.038 },
+              { "prover": "z3", "time": 0.017 },
+              { "prover": "z3", "time": 0.027 },
+              { "prover": "z3", "time": 0.03 },
+              { "prover": "z3", "time": 0.035 },
+              { "prover": "z3", "time": 0.036 },
+              { "prover": "z3", "time": 0.007 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.019 },
+              { "prover": "z3", "time": 0.025 },
+              { "prover": "z3", "time": 0.02 },
+              { "prover": "z3", "time": 0.023 },
+              { "prover": "z3", "time": 0.055 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.025 },
+              { "prover": "z3", "time": 0.023 },
+              { "prover": "z3", "time": 0.037 },
+              { "prover": "z3", "time": 0.026 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

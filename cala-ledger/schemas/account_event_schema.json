@@ -51,6 +51,10 @@
         },
         "is_account_set": {
           "type": "boolean"
+        },
+        "scale_ceilings": {
+          "description": "Per-currency overrides of the finest scale the account accepts.",
+          "$ref": "#/$defs/ScaleCeilings"
         }
       },
       "required": [
@@ -115,6 +119,16 @@
         "debit",
         "credit"
       ]
+    },
+    "ScaleCeilings": {
+      "description": "The finest scale an account accepts, per currency (the account scale\nceiling). A currency with no override uses its minor scale: cents for\nUSD. An entry with a non-zero digit finer than the ceiling is rejected at\nposting; a coarser entry is accepted.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "int8",
+        "maximum": 127,
+        "minimum": -128
+      }
     },
     "Status": {
       "type": "string",

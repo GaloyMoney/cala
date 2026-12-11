@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_and_then_T": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_call_once_F": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_lift_T2": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

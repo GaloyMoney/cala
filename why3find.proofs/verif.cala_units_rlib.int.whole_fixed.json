@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_sign_magnitude_I": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_stored_negative_Sc": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_whole_fixed_Sc": { "prover": "z3", "time": 0.044 },
+      "vc_whole_magnitude_Sc": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

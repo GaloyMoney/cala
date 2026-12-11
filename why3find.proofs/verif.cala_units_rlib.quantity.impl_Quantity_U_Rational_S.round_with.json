@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_round_to_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_round_with_U": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_rounding": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_scale_marker": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

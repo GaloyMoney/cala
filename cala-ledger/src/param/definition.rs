@@ -1,31 +1,14 @@
 use serde::{Deserialize, Serialize};
 
-pub use cala_types::param::*;
-use cel_interpreter::{CelConversionRejection, CelExpression, CelParseRejection};
-use es_entity::errlanes;
-
-#[derive(Debug, errlanes::Rejection)]
-pub enum InvalidParamDefinition {
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Parse(CelParseRejection),
-    #[error("{0}")]
-    #[rejection(delegate, from)]
-    Evaluation(CelConversionRejection),
-    #[error("Default expression does not match parameter type {specified:?}: {source}")]
-    #[rejection(code = "CALA_PARAM_DEFAULT_TYPE_MISMATCH")]
-    DefaultTypeMismatch {
-        specified: ParamDataType,
-        #[source]
-        source: ParamValueRejection,
-    },
-}
+pub use super::error::*;
+pub use super::values::*;
+use cel_interpreter::CelExpression;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NewParamDefinition {
     pub(crate) name: String,
     pub(crate) r#type: ParamDataType,
-    pub(crate) default: Option<String>,
+    pub(crate) default: Option<CelExpression>,
     pub(crate) description: Option<String>,
 }
 
@@ -39,8 +22,8 @@ impl NewParamDefinition {
         #[builder(into)] description: Option<String>,
     ) -> Result<Self, InvalidParamDefinition> {
         use es_entity::clock::Clock;
+        let default = default.map(CelExpression::try_from).transpose()?;
         if let Some(expr) = default.as_ref() {
-            let expr = CelExpression::try_from(expr.as_str())?;
             let value = expr.evaluate(&crate::cel_context::initialize(Clock::handle().clone()))?;
             r#type.coerce_value(value).map_err(|source| {
                 InvalidParamDefinition::DefaultTypeMismatch {
@@ -58,19 +41,16 @@ impl NewParamDefinition {
     }
 
     pub fn default_expr(&self) -> Option<CelExpression> {
-        self.default
-            .as_ref()
-            .map(|v| v.parse().expect("Couldn't create default_expr"))
+        self.default.clone()
     }
 }
 
-impl From<NewParamDefinition> for cala_types::tx_template::ParamDefinition {
+impl From<NewParamDefinition> for ParamDefinition {
     fn from(param: NewParamDefinition) -> Self {
-        let default = param.default_expr();
-        cala_types::tx_template::ParamDefinition {
+        ParamDefinition {
             name: param.name,
             r#type: param.r#type,
-            default,
+            default: param.default,
             description: param.description,
         }
     }

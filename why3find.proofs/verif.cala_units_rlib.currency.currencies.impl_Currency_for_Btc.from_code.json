@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_code_Btc": { "prover": "z3", "time": 0.007 },
+      "vc_ne_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

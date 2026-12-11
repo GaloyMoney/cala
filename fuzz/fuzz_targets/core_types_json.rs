@@ -1,16 +1,15 @@
 #![no_main]
 
-use cala_types::{
+use cala_ledger::{
     account::AccountValues,
     account_set::AccountSetValues,
     balance::{BalanceSnapshot, EffectiveBalanceSnapshot},
     entry::EntryValues,
     journal::JournalValues,
     outbox::OutboxEventPayload,
-    param::ParamDefinition,
     primitives::{Currency, Layer},
     transaction::TransactionValues,
-    tx_template::TxTemplateValues,
+    tx_template::{ParamDefinition, TxTemplateValues},
     velocity::{VelocityControlValues, VelocityLimitValues},
 };
 use libfuzzer_sys::fuzz_target;
@@ -37,6 +36,8 @@ fuzz_target!(|data: &[u8]| {
     roundtrip!(AccountValues);
     roundtrip!(AccountSetValues);
     roundtrip!(JournalValues);
+    // Deserialising a snapshot rejects totals whose derived values do not
+    // fit; that is a normal outcome, like any other decode error.
     roundtrip!(BalanceSnapshot);
     roundtrip!(EffectiveBalanceSnapshot);
     roundtrip!(OutboxEventPayload);

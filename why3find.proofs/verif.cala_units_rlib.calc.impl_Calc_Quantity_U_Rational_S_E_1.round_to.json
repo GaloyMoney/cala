@@ -1,0 +1,18 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_lift_Quantity_U_FixedPoint_AnyScale_S": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      },
+      "vc_round_to_E": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc5", "time": 0.849 } ]
+      },
+      "vc_round_to_U": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 use crate::error::CalaFault;
-use cala_types::outbox::OutboxEventPayload;
+use crate::outbox::OutboxEventPayload;
 use es_entity::clock::ClockHandle;
 
 use super::ObixOutbox;

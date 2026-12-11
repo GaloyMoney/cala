@@ -5,7 +5,7 @@ use cala_cel_interpreter::{CelContext, CelExpression, CelMap};
 
 fn velocity_like_context() -> CelContext {
     let mut entry = CelMap::new();
-    entry.insert("units", rust_decimal::Decimal::new(100, 0));
+    entry.insert("units", cala_units::SignedDecimal::from(100i64));
     let mut vars = CelMap::new();
     vars.insert("entry", entry);
     let mut context = CelMap::new();

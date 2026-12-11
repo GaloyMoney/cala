@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_natural_scale_Chf": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

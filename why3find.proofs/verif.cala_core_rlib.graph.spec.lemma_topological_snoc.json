@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_topological_snoc_N": { "prover": "cvc4", "time": 0.035 }
+    }
+  }
+}

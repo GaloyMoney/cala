@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_distinct_concat_N": { "prover": "z3", "time": 0.054 }
+    }
+  }
+}

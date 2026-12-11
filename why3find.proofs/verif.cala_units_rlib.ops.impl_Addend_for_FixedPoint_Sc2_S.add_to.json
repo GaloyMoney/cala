@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_decimal_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_add_to_FixedPoint_Sc2_S": { "prover": "alt-ergo", "time": 0.019 }
+    }
+  }
+}

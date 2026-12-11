@@ -29,9 +29,6 @@ mod helpers;
 
 use std::time::Duration;
 
-use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal_macros::dec;
-
 use cala_ledger::{
     account::*,
     account_set::{error::*, NewAccountSet},
@@ -39,6 +36,8 @@ use cala_ledger::{
     tx_template::Params,
     *,
 };
+use helpers::dec;
+use rand::distr::{Alphanumeric, SampleString};
 
 /// How long a lock-blocked task must remain pending before we accept
 /// that it is truly waiting (and not just slow).
@@ -86,7 +85,7 @@ fn posting_params(
     journal_id: JournalId,
     sender: AccountId,
     recipient: AccountId,
-    amount: rust_decimal::Decimal,
+    amount: money::SignedDecimal,
 ) -> Params {
     let mut params = Params::new();
     params.insert("journal_id", journal_id.to_string());
@@ -134,7 +133,7 @@ async fn attach_blocks_on_in_flight_first_ec_posting_then_rejects() -> anyhow::R
         &mut op,
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), ec_x.id(), ec_y.id(), dec!(5)),
+        posting_params(journal.id(), ec_x.id(), ec_y.id(), dec("5")),
     )
     .await?;
 
@@ -207,7 +206,7 @@ async fn poster_blocks_on_open_ec_attach_then_folds_into_new_parent() -> anyhow:
     // The poster must BLOCK at the fence prelude, before any entry
     // insert and before the mappings read.
     let cala2 = cala.clone();
-    let params = posting_params(journal.id(), ec_y.id(), ec_x.id(), dec!(5));
+    let params = posting_params(journal.id(), ec_y.id(), ec_x.id(), dec("5"));
     let code = tx_code.clone();
     let mut blocked = tokio::spawn(async move {
         cala2
@@ -227,7 +226,7 @@ async fn poster_blocks_on_open_ec_attach_then_folds_into_new_parent() -> anyhow:
 
     // The rollup folds the (post-join) entries into the new parent.
     jobs.start_poll().await?;
-    helpers::wait_for_settled(&cala, journal.id(), ec_set.id(), usd, dec!(5)).await?;
+    helpers::wait_for_settled(&cala, journal.id(), ec_set.id(), usd, dec("5")).await?;
 
     Ok(())
 }
@@ -275,7 +274,7 @@ async fn poster_blocks_on_open_synchronous_attach_then_fans_into_new_parent() ->
     // The poster must block at the fence prelude — before the mappings
     // read, not merely before its balance writes.
     let cala2 = cala.clone();
-    let params = posting_params(journal.id(), sync_y.id(), sync_x.id(), dec!(5));
+    let params = posting_params(journal.id(), sync_y.id(), sync_x.id(), dec("5"));
     let code = tx_code.clone();
     let mut blocked = tokio::spawn(async move {
         cala2
@@ -299,8 +298,8 @@ async fn poster_blocks_on_open_synchronous_attach_then_fans_into_new_parent() ->
         .find(journal.id(), sync_set.id(), usd)
         .await?;
     assert_eq!(
-        parent_balance.settled(),
-        dec!(5),
+        parent_balance.balances().settled().number(),
+        dec("5"),
         "the synchronous parent must include the concurrent posting's entries"
     );
 

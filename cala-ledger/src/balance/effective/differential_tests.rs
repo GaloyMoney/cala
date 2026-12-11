@@ -15,13 +15,13 @@
 //! Needs `PG_CON` (the repo's dev Postgres); each case uses fresh random
 //! journal/account ids, so cases and other suites do not interfere.
 
+use cala_units::SignedDecimal;
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
-use rust_decimal::Decimal;
 
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     balance::{BalanceSnapshot, EffectiveBalanceSnapshot},
     entry::EntryValues,
     primitives::*,
@@ -42,27 +42,23 @@ struct OracleTxn {
     entries: Vec<(Vec<AccountId>, EntryValues)>,
 }
 
-fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
-    BalanceSnapshot {
-        journal_id: row.journal_id,
-        account_id: row.account_id,
-        currency: row.currency,
-        version: row.version,
-        created_at: row.created_at,
-        modified_at: row.modified_at,
-        entry_id: row.entry_id,
-        settled: row.settled.clone(),
-        pending: row.pending.clone(),
-        encumbrance: row.encumbrance.clone(),
-    }
+fn units(units: u128, exponent: u8) -> SignedDecimal {
+    let scale = i8::try_from(exponent).expect("exponent at most 38");
+    SignedDecimal::try_from_parts(false, units, scale).expect("exponent at most 38")
 }
 
+fn to_balance_snapshot(row: &EffectiveBalanceSnapshot) -> BalanceSnapshot {
+    row.snapshot.clone()
+}
+
+/// Entry units are `1..=100` units at an exponent drawn from `exponents`.
 fn random_history(
     rng: &mut StdRng,
     journal_id: JournalId,
     accounts: &[AccountId],
     base_date: NaiveDate,
     base_time: DateTime<Utc>,
+    exponents: &[u8],
 ) -> Vec<Vec<OracleTxn>> {
     let batches = rng.random_range(1..=7);
     let span_days = rng.random_range(1..=9);
@@ -109,7 +105,10 @@ fn random_history(
                                 entry_type: "ENTRY".to_string(),
                                 sequence,
                                 layer,
-                                units: Decimal::from(rng.random_range(1..=100)),
+                                units: units(
+                                    rng.random_range(1..=100),
+                                    exponents[rng.random_range(0..exponents.len())],
+                                ),
                                 currency,
                                 direction,
                                 description: None,
@@ -177,7 +176,8 @@ fn apply_batch_with_oracle(
         for (tx_index, effective, created_at, entry) in entries {
             data.push(effective, tx_index, created_at, entry);
         }
-        data.re_calculate_snapshots(rewritten_at);
+        data.re_calculate_snapshots(rewritten_at)
+            .expect("test totals fit");
         let mut rebuilt = kept;
         rebuilt.extend(data.into_snapshots(journal_id));
         *rows = rebuilt;
@@ -194,7 +194,7 @@ async fn apply_batch_with_sql(
     for (tx_index, tx) in batch.iter().enumerate() {
         for (targets, entry) in &tx.entries {
             for &account_id in targets {
-                deltas.push(account_id, tx.effective, tx_index, entry);
+                deltas.push(account_id, tx.effective, tx_index, entry)?;
             }
         }
     }
@@ -235,13 +235,19 @@ fn last_row_per_date(
         let mut by_date: HashMap<NaiveDate, &EffectiveBalanceSnapshot> = HashMap::new();
         for row in rows {
             let slot = by_date.entry(row.effective).or_insert(row);
-            if row.version > slot.version {
+            if row.snapshot.version() > slot.snapshot.version() {
                 *slot = row;
             }
         }
         out.extend(by_date.into_values().cloned());
     }
-    out.sort_by_key(|r| (r.account_id, r.currency.code().to_string(), r.effective));
+    out.sort_by_key(|r| {
+        (
+            r.snapshot.account_id(),
+            r.snapshot.currency().as_str().to_string(),
+            r.effective,
+        )
+    });
     out
 }
 
@@ -252,7 +258,13 @@ fn diff_rows(
 ) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let mut actual_sorted = actual.to_vec();
-    actual_sorted.sort_by_key(|r| (r.account_id, r.currency.code().to_string(), r.effective));
+    actual_sorted.sort_by_key(|r| {
+        (
+            r.snapshot.account_id(),
+            r.snapshot.currency().as_str().to_string(),
+            r.effective,
+        )
+    });
     if expected.len() != actual_sorted.len() {
         out.push((
             "row-set",
@@ -265,20 +277,31 @@ fn diff_rows(
         return out;
     }
     for (e, a) in expected.iter().zip(&actual_sorted) {
-        let at = format!("{} {} {}", e.account_id, e.currency, e.effective);
-        if (e.account_id, e.currency, e.effective) != (a.account_id, a.currency, a.effective) {
+        let at = format!(
+            "{} {} {}",
+            e.snapshot.account_id(),
+            e.snapshot.currency(),
+            e.effective
+        );
+        if (e.snapshot.account_id(), e.snapshot.currency(), e.effective)
+            != (a.snapshot.account_id(), a.snapshot.currency(), a.effective)
+        {
             out.push(("row-set", format!("{at}: key mismatch with {a:?}")));
             continue;
         }
+        // Value and exponent: Postgres keeps the finest scale of a sum, and
+        // so must the Rust fold.
         let amounts = |s: &EffectiveBalanceSnapshot| {
+            let totals = s.snapshot.totals();
             [
-                s.settled.dr_balance,
-                s.settled.cr_balance,
-                s.pending.dr_balance,
-                s.pending.cr_balance,
-                s.encumbrance.dr_balance,
-                s.encumbrance.cr_balance,
+                totals.dr(Layer::Settled).number(),
+                totals.cr(Layer::Settled).number(),
+                totals.dr(Layer::Pending).number(),
+                totals.cr(Layer::Pending).number(),
+                totals.dr(Layer::Encumbrance).number(),
+                totals.cr(Layer::Encumbrance).number(),
             ]
+            .map(|amount| (amount, amount.scale()))
         };
         if amounts(e) != amounts(a) {
             out.push((
@@ -286,8 +309,11 @@ fn diff_rows(
                 format!("{at}: {:?} != {:?}", amounts(e), amounts(a)),
             ));
         }
-        if e.version != a.version {
-            out.push(("version", format!("{at}: {} != {}", e.version, a.version)));
+        if e.snapshot.version() != a.snapshot.version() {
+            out.push((
+                "version",
+                format!("{at}: {} != {}", e.snapshot.version(), a.snapshot.version()),
+            ));
         }
         if e.all_time_version != a.all_time_version {
             out.push((
@@ -295,16 +321,32 @@ fn diff_rows(
                 format!("{at}: {} != {}", e.all_time_version, a.all_time_version),
             ));
         }
-        if e.entry_id != a.entry_id {
+        if e.snapshot.entry_id() != a.snapshot.entry_id() {
             out.push((
                 "entry_id",
-                format!("{at}: {} != {}", e.entry_id, a.entry_id),
+                format!(
+                    "{at}: {} != {}",
+                    e.snapshot.entry_id(),
+                    a.snapshot.entry_id()
+                ),
             ));
         }
         for (layer, el, al) in [
-            ("settled", &e.settled, &a.settled),
-            ("pending", &e.pending, &a.pending),
-            ("encumbrance", &e.encumbrance, &a.encumbrance),
+            (
+                "settled",
+                e.snapshot.stamp(Layer::Settled),
+                a.snapshot.stamp(Layer::Settled),
+            ),
+            (
+                "pending",
+                e.snapshot.stamp(Layer::Pending),
+                a.snapshot.stamp(Layer::Pending),
+            ),
+            (
+                "encumbrance",
+                e.snapshot.stamp(Layer::Encumbrance),
+                a.snapshot.stamp(Layer::Encumbrance),
+            ),
         ] {
             if el.entry_id != al.entry_id {
                 out.push((
@@ -317,14 +359,28 @@ fn diff_rows(
     out
 }
 
-async fn run_case(seed: u64, pool: &sqlx::PgPool) -> anyhow::Result<Vec<(&'static str, String)>> {
+async fn run_case(
+    seed: u64,
+    pool: &sqlx::PgPool,
+    exponents: &[u8],
+) -> anyhow::Result<Vec<(&'static str, String)>> {
     let mut rng = StdRng::seed_from_u64(seed);
     let journal_id = JournalId::new();
     let accounts: Vec<AccountId> = (0..3).map(|_| AccountId::new()).collect();
     let base_date = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
     let base_time = Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).unwrap();
-    let history = random_history(&mut rng, journal_id, &accounts, base_date, base_time);
+    let history = random_history(
+        &mut rng, journal_id, &accounts, base_date, base_time, exponents,
+    );
+    run_history(seed, pool, journal_id, &history).await
+}
 
+async fn run_history(
+    seed: u64,
+    pool: &sqlx::PgPool,
+    journal_id: JournalId,
+    history: &[Vec<OracleTxn>],
+) -> anyhow::Result<Vec<(&'static str, String)>> {
     let repo = EffectiveBalanceRepo::new(pool);
     let mut model: HashMap<Pair, Vec<EffectiveBalanceSnapshot>> = HashMap::new();
     let mut mismatches = Vec::new();
@@ -356,10 +412,81 @@ async fn sql_delta_rule_matches_old_fold() -> anyhow::Result<()> {
     let pool = pool().await?;
     let mut all = Vec::new();
     for seed in 0..300 {
-        all.extend(run_case(seed, &pool).await?);
+        all.extend(run_case(seed, &pool, &[0]).await?);
     }
+    assert_no_mismatches(&all);
+    Ok(())
+}
+
+/// The same with entries at exponents 0, 8 and 11 on the same pairs: the SQL
+/// sums and the Rust fold must agree on value and exponent.
+#[tokio::test]
+async fn sql_delta_rule_matches_old_fold_mixed_precision() -> anyhow::Result<()> {
+    let pool = pool().await?;
+    let mut all = Vec::new();
+    for seed in 0..300 {
+        all.extend(run_case(seed, &pool, &[0, 8, 11]).await?);
+    }
+    assert_no_mismatches(&all);
+    Ok(())
+}
+
+/// A backdated entry finer than every row after it raises the exponent of
+/// those rows, in Postgres and in the fold.
+#[tokio::test]
+async fn backdated_finer_entry_rewrites_later_rows() -> anyhow::Result<()> {
+    let pool = pool().await?;
+    let journal_id = JournalId::new();
+    let account_id = AccountId::new();
+    let day = |d| NaiveDate::from_ymd_opt(2024, 1, d).unwrap();
+    let time = |s| Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, s).unwrap();
+    let txn = |effective, created_at, units| OracleTxn {
+        effective,
+        created_at,
+        entries: vec![(
+            vec![account_id],
+            EntryValues {
+                id: EntryId::new(),
+                version: 1,
+                transaction_id: TransactionId::new(),
+                journal_id,
+                account_id,
+                entry_type: "ENTRY".to_string(),
+                sequence: 0,
+                layer: Layer::Settled,
+                units,
+                currency: Currency::USD,
+                direction: DebitOrCredit::Credit,
+                description: None,
+                metadata: None,
+            },
+        )],
+    };
+    let history = vec![
+        vec![txn(day(10), time(1), units(5, 0))],
+        vec![txn(day(12), time(2), units(7, 0))],
+        vec![txn(day(5), time(3), units(1, 11))],
+    ];
+    let mismatches = run_history(0, &pool, journal_id, &history).await?;
+    assert_no_mismatches(&mismatches);
+
+    let repo = EffectiveBalanceRepo::new(&pool);
+    let rows = stored_rows(&repo, journal_id).await?;
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(
+            row.snapshot.totals().cr(Layer::Settled).number().scale(),
+            11,
+            "{}",
+            row.effective
+        );
+    }
+    Ok(())
+}
+
+fn assert_no_mismatches(all: &[(&'static str, String)]) {
     let mut by_kind: HashMap<&str, usize> = HashMap::new();
-    for (what, _) in &all {
+    for (what, _) in all {
         *by_kind.entry(*what).or_default() += 1;
     }
     assert!(
@@ -371,5 +498,4 @@ async fn sql_delta_rule_matches_old_fold() -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    Ok(())
 }

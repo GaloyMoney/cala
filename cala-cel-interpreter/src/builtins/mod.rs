@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
+use cala_units::{Overflow, ScaleRejection, SignedDecimal};
 use cel::{
     extractors::{Arguments, This},
     objects::Value,
     ExecutionError,
 };
-use chrono::{FixedOffset, NaiveDate, TimeZone, Utc};
+use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
 use es_entity::clock::ClockHandle;
 
 use crate::value::{CelDecimal, CelUuid};
@@ -29,12 +30,8 @@ pub(crate) fn date(clock: ClockHandle, Arguments(args): Arguments) -> Result<Val
         }
     };
 
-    let dt = date.and_hms_opt(0, 0, 0).expect("midnight is valid");
-    Ok(Value::Timestamp(
-        FixedOffset::east_opt(0)
-            .expect("UTC offset is valid")
-            .from_utc_datetime(&dt),
-    ))
+    let dt = date.and_time(NaiveTime::MIN);
+    Ok(Value::Timestamp(Utc.from_utc_datetime(&dt).fixed_offset()))
 }
 
 pub(crate) fn uuid(Arguments(args): Arguments) -> Result<Value> {
@@ -74,11 +71,14 @@ pub(crate) fn decimal(Arguments(args): Arguments) -> Result<Value> {
     }
 }
 
+// The function errors carry a fixed message per rejection, never the
+// operands. The `cel` crate's function error takes a message, not a source.
+
 pub(crate) fn decimal_add(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_add(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Add", "overflow"))?;
+        .map_err(|Overflow| ExecutionError::function_error("decimal.Add", "overflow"))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -86,15 +86,20 @@ pub(crate) fn decimal_sub(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
     let res = left
         .checked_sub(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Sub", "overflow"))?;
+        .map_err(|Overflow| ExecutionError::function_error("decimal.Sub", "overflow"))?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
 pub(crate) fn decimal_mul(Arguments(args): Arguments) -> Result<Value> {
     let (left, right) = decimal_binary_args(&args)?;
-    let res = left
-        .checked_mul(right)
-        .ok_or_else(|| ExecutionError::function_error("decimal.Mul", "overflow"))?;
+    // Exact: the product of the normalized operands, at the sum of their scales.
+    let (left, right) = (left.normalize(), right.normalize());
+    let res = left.checked_mul(right).map_err(|e| match e {
+        ScaleRejection::ScaleOutOfRange(_) => {
+            ExecutionError::function_error("decimal.Mul", "more than 38 decimal places")
+        }
+        ScaleRejection::Overflow(_) => ExecutionError::function_error("decimal.Mul", "overflow"),
+    })?;
     Ok(Value::Opaque(Arc::new(CelDecimal(res))))
 }
 
@@ -109,7 +114,7 @@ pub(crate) fn decimal_cmp(Arguments(args): Arguments) -> Result<Value> {
     }))
 }
 
-fn decimal_binary_args(args: &[Value]) -> Result<(rust_decimal::Decimal, rust_decimal::Decimal)> {
+fn decimal_binary_args(args: &[Value]) -> Result<(SignedDecimal, SignedDecimal)> {
     match args {
         [left, right] => Ok((decimal_from_value(left)?, decimal_from_value(right)?)),
         values => Err(ExecutionError::invalid_argument_count(2, values.len())),
@@ -144,7 +149,7 @@ pub(crate) fn timestamp_format(This(this): This<Value>, format: Arc<String>) -> 
     }
 }
 
-fn decimal_from_value(value: &Value) -> Result<rust_decimal::Decimal> {
+fn decimal_from_value(value: &Value) -> Result<SignedDecimal> {
     match value {
         Value::Opaque(o) if o.runtime_type_name() == "cala.Decimal" => {
             let decimal = o.downcast_ref::<CelDecimal>().ok_or_else(|| {

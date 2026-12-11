@@ -28,12 +28,17 @@ const COMPILE_STACK_BYTES: usize = 32 * 1024 * 1024;
 /// frames leave far less headroom than the parser needs, so compiling on the
 /// caller's thread can overflow the stack. The spawn cost is paid once per
 /// unique expression thanks to the memoization above.
+///
+/// A compile thread that cannot be started is
+/// `CelParseRejection::CompilerUnavailable`. `cached` 4.x does not cache an
+/// `Err` (only `cache_err = true` would), so the failed spawn is not memoized
+/// and the next request for the same expression tries again.
 #[cached(max_size = 10000)]
 #[instrument(name = "cel.compile", skip(source), fields(expression = %source), err(level = tracing::Level::WARN))]
 fn compile_program(source: String) -> Result<Arc<Program>, CelParseRejection> {
     let started = std::time::Instant::now();
     let expression = source.clone();
-    let result = std::thread::Builder::new()
+    let handle = std::thread::Builder::new()
         .name("cel-compile".to_string())
         .stack_size(COMPILE_STACK_BYTES)
         .spawn(move || {
@@ -41,20 +46,19 @@ fn compile_program(source: String) -> Result<Arc<Program>, CelParseRejection> {
                 .map(Arc::new)
                 .map_err(|e| CelParseRejection::ParseError(e.to_string()))
         })
-        .expect("failed to spawn cel-compile thread")
-        .join()
-        .unwrap_or_else(|panic| {
-            // A library must not crash its caller: surface panics from
-            // the compile thread as parse errors.
-            let msg = panic
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| panic.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown panic".to_string());
-            Err(CelParseRejection::ParseError(format!(
-                "CEL parser panicked during compilation: {msg}"
-            )))
-        });
+        .map_err(|e| CelParseRejection::CompilerUnavailable(Arc::new(e)))?;
+    let result = handle.join().unwrap_or_else(|panic| {
+        // A library must not crash its caller: surface panics from
+        // the compile thread as parse errors.
+        let msg = panic
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic".to_string());
+        Err(CelParseRejection::ParseError(format!(
+            "CEL parser panicked during compilation: {msg}"
+        )))
+    });
     tracing::debug!(
         expression = %expression,
         elapsed = ?started.elapsed(),
@@ -292,6 +296,36 @@ mod tests {
         // args coerce like `decimal()` does (ints, strings)
         let expression = "decimal.Sub('3', 1)".parse::<CelExpression>()?;
         assert_eq!(expression.evaluate(&context)?, CelValue::Decimal(2.into()));
+
+        Ok(())
+    }
+
+    #[test]
+    fn decimal_arithmetic_rejections_name_the_cause() -> anyhow::Result<()> {
+        let context = CelContext::new();
+        let max = "340282366920938463463374607431768211455";
+
+        for function in ["Add", "Sub"] {
+            let other = if function == "Add" { "1" } else { "-1" };
+            let expression = format!("decimal.{function}(decimal('{max}'), decimal('{other}'))")
+                .parse::<CelExpression>()?;
+            let error = expression.evaluate(&context).unwrap_err().to_string();
+            assert!(error.contains("overflow"), "{function}: {error}");
+        }
+
+        let expression =
+            format!("decimal.Mul(decimal('{max}'), decimal('2'))").parse::<CelExpression>()?;
+        let error = expression.evaluate(&context).unwrap_err().to_string();
+        assert!(error.contains("overflow"), "{error}");
+
+        // The exponents sum above 38. rust_decimal rounded this product; it
+        // is now rejected, and not reported as an overflow.
+        let tiny = format!("0.{}1", "0".repeat(19));
+        let expression = format!("decimal.Mul(decimal('{tiny}'), decimal('{tiny}'))")
+            .parse::<CelExpression>()?;
+        let error = expression.evaluate(&context).unwrap_err().to_string();
+        assert!(error.contains("more than 38 decimal places"), "{error}");
+        assert!(!error.contains("overflow"), "{error}");
 
         Ok(())
     }

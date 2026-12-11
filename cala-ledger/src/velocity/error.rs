@@ -1,9 +1,9 @@
 use super::{control::VelocityControlConstraintViolation, limit::VelocityLimitConstraintViolation};
 use crate::param::ParamDefaultRejection;
 use crate::primitives::*;
+use cala_units::{Overflow, SignedDecimal};
 use cel_interpreter::*;
 use es_entity::errlanes;
-use rust_decimal::Decimal;
 
 #[derive(errlanes::Rejection, Debug)]
 #[rejection(code = "CALA_VELOCITY_LIMIT_EXCEEDED")]
@@ -14,8 +14,8 @@ pub struct LimitExceededError {
     pub limit_id: VelocityLimitId,
     pub layer: Layer,
     pub direction: DebitOrCredit,
-    pub limit: Decimal,
-    pub requested: Decimal,
+    pub limit: SignedDecimal,
+    pub requested: SignedDecimal,
 }
 
 /// Failures owned by velocity enforcement, independent of its posting caller.
@@ -27,6 +27,11 @@ pub enum EnforceVelocityRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     LimitExceeded(LimitExceededError),
+    /// A velocity balance total, or the available amount derived from it,
+    /// would not fit once the posting's entries are added.
+    #[rejection(code = "CALA_VELOCITY_AMOUNT_OUT_OF_RANGE", from)]
+    #[error("Velocity amount out of range")]
+    AmountOutOfRange(#[source] Overflow),
 }
 
 #[derive(Debug, errlanes::Rejection, errlanes::Lift)]
@@ -61,7 +66,7 @@ pub enum AttachVelocityControlRejection {
     /// Coercing a supplied parameter to its declared type.
     #[error("{0}")]
     #[rejection(code = "CALA_VELOCITY_PARAMETER_INVALID", from)]
-    Param(cala_types::param::ParamValueRejection),
+    Param(crate::param::ParamValueRejection),
     /// Evaluating and coercing the default for an omitted parameter.
     #[error("{0}")]
     #[rejection(code = "CALA_VELOCITY_PARAMETER_DEFAULT_FAILED")]

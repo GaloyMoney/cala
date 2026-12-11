@@ -6,6 +6,7 @@ mod entity;
 pub mod error;
 mod fold;
 mod repo;
+mod values;
 
 use es_entity::{
     clock::ClockHandle,
@@ -33,6 +34,7 @@ pub use entity::*;
 use error::*;
 pub(crate) use fold::{CalculationRollupStats, CalculationRollupTxn, RollupScope};
 use repo::*;
+pub use values::*;
 
 /// Service for working with `Calculation` entities and their series.
 #[derive(Clone)]
@@ -417,8 +419,8 @@ impl Calculations {
                 }
                 .into());
             }
-            tokio::time::sleep(delay.min(timeout - elapsed)).await;
-            delay = (delay * 2).min(Duration::from_millis(250));
+            tokio::time::sleep(delay.min(timeout.saturating_sub(elapsed))).await;
+            delay = delay.saturating_mul(2).min(Duration::from_millis(250));
         }
     }
 

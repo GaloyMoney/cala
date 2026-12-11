@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_accrual_term": { "prover": "alt-ergo", "time": 0.05 },
+      "vc_checked_mul": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

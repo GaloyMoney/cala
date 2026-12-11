@@ -12,17 +12,12 @@ libfuzzer-sys = "0.4"
 arbitrary = "1"
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false }
-rust_decimal = "1"
 serde_json = "1.0"
 uuid = { version = "1", features = ["v7"] }
 
 [dependencies.cel-interpreter]
 path = "../cala-cel-interpreter"
 package = "cala-cel-interpreter"
-
-[dependencies.cala-types]
-path = "../cala-ledger-core-types"
-package = "cala-ledger-core-types"
 
 # cala-ledger compiles without a database via the committed SQLx offline
 # cache, but requires SQLX_OFFLINE=true in the environment when building.

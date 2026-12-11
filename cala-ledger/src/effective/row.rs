@@ -1,9 +1,9 @@
+use cala_units::SignedDecimal;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fault, ResultExt};
-use rust_decimal::Decimal;
 
-use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
+use crate::{
+    balance::{BalanceSnapshot, BalanceTotals, EffectiveBalanceSnapshot, LayerStamps, Stamp},
     primitives::{AccountId, Currency, DebitOrCredit, EntryId, JournalId},
 };
 
@@ -33,19 +33,19 @@ pub(crate) struct EffectiveRow {
     account_id: AccountId,
     currency: String,
     effective: NaiveDate,
-    version: i32,
-    all_time_version: i32,
+    version: i64,
+    all_time_version: i64,
     latest_entry_id: EntryId,
-    settled_dr_balance: Decimal,
-    settled_cr_balance: Decimal,
+    settled_dr_balance: SignedDecimal,
+    settled_cr_balance: SignedDecimal,
     settled_entry_id: EntryId,
     settled_modified_at: DateTime<Utc>,
-    pending_dr_balance: Decimal,
-    pending_cr_balance: Decimal,
+    pending_dr_balance: SignedDecimal,
+    pending_cr_balance: SignedDecimal,
     pending_entry_id: EntryId,
     pending_modified_at: DateTime<Utc>,
-    encumbrance_dr_balance: Decimal,
-    encumbrance_cr_balance: Decimal,
+    encumbrance_dr_balance: SignedDecimal,
+    encumbrance_cr_balance: SignedDecimal,
     encumbrance_entry_id: EntryId,
     encumbrance_modified_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -53,73 +53,55 @@ pub(crate) struct EffectiveRow {
 }
 
 impl EffectiveRow {
-    /// Entries folded into the series since its first row.
-    pub(crate) fn all_time_version(&self) -> u32 {
-        self.all_time_version as u32
+    /// Entries folded into the series since its first row. A negative stored
+    /// value is a decode fault.
+    pub(crate) fn all_time_version(&self) -> Result<u64, Fault<lanes!(Fatal)>> {
+        Ok(u64::try_from(self.all_time_version)
+            .classify::<crate::error::CouldNotDecodeStoredInteger>()?)
     }
 
+    /// The row as an effective snapshot. A row whose totals fail `cala-core`'s
+    /// invariant is a fatal fault: the write path never stores one.
     pub(crate) fn into_snapshot(self) -> Result<EffectiveBalanceSnapshot, Fault<lanes!(Fatal)>> {
-        let currency: Currency = self
-            .currency
-            .parse()
-            .classify::<crate::error::CouldNotDecodeCurrency>()?;
+        let effective = self.effective;
+        let all_time_version = self.all_time_version()?;
         Ok(EffectiveBalanceSnapshot {
-            journal_id: self.journal_id,
-            account_id: self.account_id,
-            currency,
-            effective: self.effective,
-            version: self.version as u32,
-            all_time_version: self.all_time_version as u32,
-            created_at: self.created_at,
-            modified_at: self.updated_at,
-            entry_id: self.latest_entry_id,
-            settled: BalanceAmount {
-                dr_balance: self.settled_dr_balance,
-                cr_balance: self.settled_cr_balance,
-                entry_id: self.settled_entry_id,
-                modified_at: self.settled_modified_at,
-            },
-            pending: BalanceAmount {
-                dr_balance: self.pending_dr_balance,
-                cr_balance: self.pending_cr_balance,
-                entry_id: self.pending_entry_id,
-                modified_at: self.pending_modified_at,
-            },
-            encumbrance: BalanceAmount {
-                dr_balance: self.encumbrance_dr_balance,
-                cr_balance: self.encumbrance_cr_balance,
-                entry_id: self.encumbrance_entry_id,
-                modified_at: self.encumbrance_modified_at,
-            },
+            effective,
+            all_time_version,
+            snapshot: self.into_balance_snapshot()?,
         })
     }
 
     fn into_balance_snapshot(self) -> Result<BalanceSnapshot, Fault<lanes!(Fatal)>> {
-        let EffectiveBalanceSnapshot {
-            journal_id,
-            account_id,
+        let currency: Currency = self
+            .currency
+            .parse()
+            .classify::<crate::error::CouldNotDecodeCurrency>()?;
+        let totals = BalanceTotals::try_new(
             currency,
+            self.settled_dr_balance,
+            self.settled_cr_balance,
+            self.pending_dr_balance,
+            self.pending_cr_balance,
+            self.encumbrance_dr_balance,
+            self.encumbrance_cr_balance,
+        )
+        .classify::<crate::error::CouldNotDeriveStoredBalance>()?;
+        let version =
+            u64::try_from(self.version).classify::<crate::error::CouldNotDecodeStoredInteger>()?;
+        Ok(BalanceSnapshot::new(
+            self.journal_id,
+            self.account_id,
             version,
-            created_at,
-            modified_at,
-            entry_id,
-            settled,
-            pending,
-            encumbrance,
-            ..
-        } = self.into_snapshot()?;
-        Ok(BalanceSnapshot {
-            journal_id,
-            account_id,
-            currency,
-            version,
-            created_at,
-            modified_at,
-            entry_id,
-            settled,
-            pending,
-            encumbrance,
-        })
+            self.created_at,
+            Stamp::new(self.latest_entry_id, self.updated_at),
+            totals,
+            LayerStamps {
+                settled: Stamp::new(self.settled_entry_id, self.settled_modified_at),
+                pending: Stamp::new(self.pending_entry_id, self.pending_modified_at),
+                encumbrance: Stamp::new(self.encumbrance_entry_id, self.encumbrance_modified_at),
+            },
+        ))
     }
 }
 
@@ -133,7 +115,7 @@ pub(crate) struct AccountEffectiveRow {
 
 impl AccountEffectiveRow {
     /// Entries folded into the series since its first row.
-    pub(crate) fn all_time_version(&self) -> u32 {
+    pub(crate) fn all_time_version(&self) -> Result<u64, Fault<lanes!(Fatal)>> {
         self.row.all_time_version()
     }
 

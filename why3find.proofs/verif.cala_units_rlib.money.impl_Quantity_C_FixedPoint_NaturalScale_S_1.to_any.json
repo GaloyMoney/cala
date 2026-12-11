@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_code_C": { "prover": "alt-ergo", "time": 0.163 },
+      "vc_minor_marker_C": { "prover": "alt-ergo", "time": 0.15 },
+      "vc_minor_marker_CurrencyCode": { "prover": "alt-ergo", "time": 0.163 },
+      "vc_number_C": { "prover": "alt-ergo", "time": 0.187 },
+      "vc_pair_CurrencyCode": { "prover": "z3", "time": 0.006 },
+      "vc_rescale_unscaled_at_NaturalScale": { "prover": "z3", "time": 0.01 },
+      "vc_to_any_C": { "prover": "z3", "time": 0.051 },
+      "vc_unit_C": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

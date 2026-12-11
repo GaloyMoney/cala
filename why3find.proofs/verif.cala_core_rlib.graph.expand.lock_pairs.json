@@ -1,0 +1,79 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_dedup_tup2_N_K": { "prover": "z3", "time": 0.007 },
+      "vc_deref_Vec_N_Global": { "prover": "z3", "time": 0.006 },
+      "vc_deref_mut_Vec_tup2_N_K_Global": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some'0": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some'1": { "prover": "z3", "time": 0.007 },
+      "vc_elim_Some'2": { "prover": "z3", "time": 0.007 },
+      "vc_get_A": { "prover": "z3", "time": 0.009 },
+      "vc_get_A'0": { "prover": "z3", "time": 0.005 },
+      "vc_get_K": { "prover": "z3", "time": 0.006 },
+      "vc_get_N": { "prover": "z3", "time": 0.006 },
+      "vc_lock_pairs_N": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.03 },
+              { "prover": "z3", "time": 0.032 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.044 },
+              { "prover": "z3", "time": 0.045 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.031 },
+              { "prover": "z3", "time": 0.031 },
+              { "prover": "z3", "time": 0.033 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.03 },
+              { "prover": "z3", "time": 0.03 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.013 },
+              { "prover": "z3", "time": 0.049 },
+              { "prover": "z3", "time": 0.034 },
+              { "prover": "z3", "time": 0.035 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.033 },
+              { "prover": "z3", "time": 0.032 },
+              { "prover": "cvc5", "time": 0.093 },
+              { "prover": "z3", "time": 0.018 },
+              { "prover": "z3", "time": 0.032 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.036 },
+              { "prover": "z3", "time": 0.049 },
+              { "prover": "z3", "time": 0.009 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.012 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.032 },
+              { "prover": "z3", "time": 0.033 },
+              { "prover": "z3", "time": 0.015 },
+              { "prover": "z3", "time": 0.039 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.039 },
+              { "prover": "z3", "time": 0.053 },
+              { "prover": "z3", "time": 0.047 },
+              { "prover": "z3", "time": 0.06 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.011 },
+              { "prover": "z3", "time": 0.053 }
+            ]
+          }
+        ]
+      },
+      "vc_new_tup2_N_K": { "prover": "z3", "time": 0.008 },
+      "vc_push_tup2_N_K": { "prover": "z3", "time": 0.007 },
+      "vc_saturating_add": { "prover": "z3", "time": 0.009 },
+      "vc_sort_unstable_tup2_N_K": { "prover": "z3", "time": 0.008 }
+    }
+  }
+}

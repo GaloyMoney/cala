@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_stored_T": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_rescale_unscaled_at_Sc": { "prover": "z3", "time": 0.022 },
+      "vc_scale_T": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_stored_exponent": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unscaled_Sc": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

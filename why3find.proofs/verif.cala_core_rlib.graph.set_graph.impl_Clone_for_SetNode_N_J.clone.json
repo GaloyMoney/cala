@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_N": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_clone_Option_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_clone_SetMeta_J": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_clone_SetNode_N_J": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

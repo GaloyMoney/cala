@@ -13,8 +13,7 @@
 //! This is a toy example that brings all pieces together end-to-end.
 //! Not recommended for real use.
 //! ```rust
-//! use cala_ledger::{account::*, journal::*, tx_template::*, *};
-//! use rust_decimal::Decimal;
+//! use cala_ledger::{account::*, journal::*, money::SignedDecimal,tx_template::*, *};
 //! use uuid::uuid;
 //!
 //! async fn init_cala(journal_id: JournalId) -> anyhow::Result<CalaLedger, anyhow::Error> {
@@ -119,7 +118,7 @@
 //!     // Prepare the input parameters that the template requires
 //!     let mut params = Params::new();
 //!     params.insert("sender_account_id", sender_account_id);
-//!     params.insert("units", Decimal::ONE);
+//!     params.insert("units", SignedDecimal::from(1));
 //!     // Create the transaction via the template
 //!     cala.post_transaction(TransactionId::new(), "GENERAL_INCOME", params)
 //!         .await?;
@@ -129,8 +128,9 @@
 //!         .find(journal_id, sender_account_id, "BTC".parse()?)
 //!         .await?;
 //!
-//!     let expected_balance = Decimal::new(-1, 0); // Define the expected balance
-//!     assert_eq!(account_balance.settled(), expected_balance);
+//!     let expected_balance = SignedDecimal::from(-1); // Define the expected balance
+//!     // `balances()` gives the balances seen from the account's normal side.
+//!     assert_eq!(account_balance.balances().settled().number(), expected_balance);
 //!     Ok(())
 //! }
 //! ```
@@ -138,6 +138,22 @@
 #![recursion_limit = "256"]
 #![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
 #![cfg_attr(feature = "fail-on-warnings", deny(clippy::all))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::unimplemented,
+        clippy::todo,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+    )
+)]
 
 mod account_set_member;
 mod calculation_rollup;
@@ -146,6 +162,7 @@ mod dimension;
 mod ec_rollup;
 mod effective;
 mod eval_context;
+mod limit;
 mod param;
 
 pub mod account;
@@ -161,6 +178,8 @@ pub mod tx_template;
 pub mod velocity;
 
 pub mod error;
+/// The money types cala uses, re-exported so consumers use the same version.
+pub use cala_units as money;
 pub use error::CalaFault;
 pub use es_entity;
 pub use es_entity::errlanes;
@@ -176,9 +195,7 @@ pub use ec_rollup::EcRollupStatus;
 pub use ledger::error::EcCaughtUpTimeout;
 pub use ledger::*;
 
-pub mod primitives {
-    pub use cala_types::primitives::*;
-}
+pub mod primitives;
 pub use primitives::*;
 
 /// Internal fuzz harnesses. Exposed only under the `fuzz` feature so the
@@ -187,6 +204,8 @@ pub use primitives::*;
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
 pub mod fuzz {
+    pub use crate::account_set::graph_bench as account_set_graph;
+    pub use crate::balance::fuzz_account_balance as account_balance;
     pub use crate::balance::fuzz_recalculate as effective_balance;
     pub use crate::ec_rollup::fuzz_batch as ec_rollup_batch;
     pub use crate::velocity::fuzz_enforce as velocity_enforce;

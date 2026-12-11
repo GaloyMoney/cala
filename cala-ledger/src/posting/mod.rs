@@ -84,7 +84,10 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use es_entity::AtomicOperation;
 
-use cala_types::{balance::BalanceSnapshot, entry::EntryValues};
+use crate::balance::FoldFail;
+use crate::{balance::BalanceSnapshot, entry::EntryValues};
+
+use crate::effective::delta::DateDelta;
 
 use crate::{
     account_set::AccountSets,
@@ -196,13 +199,13 @@ impl Postings {
         }
         let codes = Self::dedup(batch.iter().map(|p| p.tx_template_code.clone()));
         let mut used = self.templates.resolve_in_op(db, &codes).await.lift()?;
-        let mut prepared = self.prepare_all(&batch, &used)?;
+        let mut prepared = self.prepare_all(&batch, &used).lift()?;
         let (mut keys, locked) = self.lock_prepared(db, &prepared, &codes).await.lift()?;
         // A stale template must be refreshed, then prepared again before reading.
         // Supplemental locks retain the original order and SQL footprint.
         if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
             used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
-            prepared = self.prepare_all(&batch, &used)?;
+            prepared = self.prepare_all(&batch, &used).lift()?;
             keys = Self::entry_balance_keys(&prepared);
             self.repo
                 .lock_balances_and_probe_templates_in_op(db, &keys, &[], db.maybe_now())
@@ -226,35 +229,44 @@ impl Postings {
     ) -> Result<Transaction, Fail<PostingRejection, lanes!(Transient, Fatal)>> {
         let codes = vec![input.tx_template_code.clone()];
         let mut used = self.templates.resolve_in_op(db, &codes).await.lift()?;
-        let mut prepared = vec![self.prepare_one(
-            &input,
-            &used,
-            PostingRef {
-                index: 0,
-                tx_id: input.tx_id,
-            },
-        )?];
-        let (mut keys, locked) = self.lock_prepared(db, &prepared, &codes).await.lift()?;
-        // A stale template must be refreshed, then prepared again before reading.
-        // Supplemental locks retain the original order and SQL footprint.
-        if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
-            used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
-            prepared = vec![self.prepare_one(
+        let mut prepared = self
+            .prepare_one(
                 &input,
                 &used,
                 PostingRef {
                     index: 0,
                     tx_id: input.tx_id,
                 },
-            )?];
-            keys = Self::entry_balance_keys(&prepared);
+            )
+            .lift()?;
+        let (mut keys, locked) = self
+            .lock_prepared(db, std::slice::from_ref(&prepared), &codes)
+            .await
+            .lift()?;
+        // A stale template must be refreshed, then prepared again before reading.
+        // Supplemental locks retain the original order and SQL footprint.
+        if let Err(stale) = TemplateCache::assert_up_to_date(&used, &locked.template_versions) {
+            used.extend(self.templates.refresh_in_op(db, &stale).await.lift()?);
+            prepared = self
+                .prepare_one(
+                    &input,
+                    &used,
+                    PostingRef {
+                        index: 0,
+                        tx_id: input.tx_id,
+                    },
+                )
+                .lift()?;
+            keys = Self::entry_balance_keys(std::slice::from_ref(&prepared));
             self.repo
                 .lock_balances_and_probe_templates_in_op(db, &keys, &[], db.maybe_now())
                 .await?;
         }
-        let read = self.read_prepared(db, &prepared, &keys).await?;
+        let read = self
+            .read_prepared(db, std::slice::from_ref(&prepared), &keys)
+            .await?;
         Self::validate_one(
-            &prepared[0],
+            &prepared,
             &read,
             PostingRef {
                 index: 0,
@@ -262,13 +274,17 @@ impl Postings {
             },
         )?;
         let transactions = self
-            .apply_prepared(db, prepared, read, locked.now)
+            .apply_prepared(db, vec![prepared], read, locked.now)
             .await
             .lift()?;
-        Ok(transactions
-            .into_iter()
-            .next()
-            .expect("one posting in, one transaction out"))
+        let Some(transaction) = transactions.into_iter().next() else {
+            return Err(
+                es_entity::errlanes::Fatal::new(es_entity::errlanes::FatalKind::Invariant)
+                    .with_context("one posting in, one transaction out")
+                    .into(),
+            );
+        };
+        Ok(transaction)
     }
 
     // Supplemental locks after re-preparation use the same key class as the
@@ -321,6 +337,9 @@ impl Postings {
             .await
     }
 
+    // `LimitExceededError` carries two signed floating values; errlanes delegation
+    // cannot box it, so the rejection stays above clippy's size threshold.
+    #[allow(clippy::result_large_err)]
     async fn apply_prepared(
         &self,
         db: &mut impl AtomicOperation,
@@ -345,22 +364,28 @@ impl Postings {
         let mut rows = PostingRows::default();
 
         for (new_tx, new_entries) in transactions.into_iter().zip(entries_per_posting) {
-            let transaction = rows.push_transaction(new_tx, now);
+            let transaction = rows.push_transaction(new_tx, now)?;
             let mut values = Vec::with_capacity(new_entries.len());
             for new_entry in new_entries {
-                let entry = rows.push_entry(new_entry, now);
+                let entry = rows.push_entry(new_entry, now)?;
                 values.push(entry.into_values());
             }
             entry_values.push(values);
             hydrated.push(transaction);
         }
 
-        let snapshots = self.fold_balances(&hydrated, &entry_values, &read, &mappings, now);
+        // Both folds run before the first write: a total that does not fit
+        // rejects the batch.
+        let snapshots =
+            Self::fold_balances(&hydrated, &entry_values, &read, &mappings, now).lift()?;
+        let effective_deltas = self
+            .effective_deltas(&hydrated, &entry_values, &read, &mappings)
+            .lift()?;
 
         // Velocity for the whole batch: one lock, one read, one write — or
         // nothing at all, when no limit's window matches (the common case for
         // a deployment with controls attached to only some accounts).
-        let for_enforcement: Vec<(&cala_types::transaction::TransactionValues, &[EntryValues])> =
+        let for_enforcement: Vec<(&crate::transaction::TransactionValues, &[EntryValues])> =
             hydrated
                 .iter()
                 .zip(entry_values.iter())
@@ -377,8 +402,12 @@ impl Postings {
             .await
             .classify::<error::PostWrite>()?;
 
-        self.update_effective_balances(db, &hydrated, &entry_values, &read, &mappings, now)
-            .await?;
+        for (journal_id, deltas) in effective_deltas {
+            self.balances
+                .effective()
+                .update_cumulative_balances_in_op(db, journal_id, &deltas, now)
+                .await?;
+        }
 
         // ---- publish ----------------------------------------------------
         // Per posting: the transaction event, then its entry events — the
@@ -408,22 +437,30 @@ impl Postings {
         input: &PostingInput,
         templates: &HashMap<String, ResolvedTemplate>,
         posting: PostingRef,
-    ) -> Result<PreparedTransaction, PreparePostingRejection> {
-        let template = templates
-            .get(&input.tx_template_code)
-            .expect("template resolved above");
-        posting.record_failure(self.tx_templates.prepare_transaction(
-            posting,
-            &template.values,
-            input.params.clone(),
-        ))
+    ) -> Result<PreparedTransaction, Fail<PreparePostingRejection, lanes!(Fatal)>> {
+        // The caller resolved every code of the batch first, rejecting an
+        // unknown one, so a missing template here is an invariant failure.
+        let Some(template) = templates.get(&input.tx_template_code) else {
+            return Err(
+                es_entity::errlanes::Fatal::new(es_entity::errlanes::FatalKind::Invariant)
+                    .with_context("posting template was not resolved")
+                    .into(),
+            );
+        };
+        Ok(
+            posting.record_failure(self.tx_templates.prepare_transaction(
+                posting,
+                &template.values,
+                input.params.clone(),
+            ))?,
+        )
     }
 
     fn prepare_all(
         &self,
         batch: &[PostingInput],
         templates: &HashMap<String, ResolvedTemplate>,
-    ) -> Result<Vec<PreparedTransaction>, BatchPreparePostingRejection> {
+    ) -> Result<Vec<PreparedTransaction>, Fail<BatchPreparePostingRejection, lanes!(Fatal)>> {
         let mut prepared = Vec::with_capacity(batch.len());
         let mut seen_ids = HashSet::new();
         let mut seen_external = HashSet::new();
@@ -432,13 +469,14 @@ impl Postings {
                 index,
                 tx_id: input.tx_id,
             };
-            let transaction = self.prepare_one(input, templates, posting)?;
+            let transaction = self.prepare_one(input, templates, posting).lift()?;
             if !seen_ids.insert(transaction.tx_id) {
                 return Err(
                     BatchPreparePostingRejection::DuplicateTransactionIdInBatch {
                         posting: posting.record(),
                         tx_id: transaction.tx_id,
-                    },
+                    }
+                    .into(),
                 );
             }
             if let Some(external_id) = transaction.external_id.as_ref() {
@@ -446,7 +484,8 @@ impl Postings {
                     return Err(BatchPreparePostingRejection::DuplicateExternalIdInBatch {
                         posting: posting.record(),
                         external_id: external_id.clone(),
-                    });
+                    }
+                    .into());
                 }
             }
             prepared.push(transaction);
@@ -494,6 +533,16 @@ impl Postings {
                     account_id,
                 });
             }
+            let currency = entry.currency();
+            let ceiling = meta.scale_ceilings.ceiling(currency);
+            if !entry.units().fits_scale(ceiling) {
+                return Err(ValidatePostingRejection::EntryFinerThanCeiling {
+                    posting: attribution.record(),
+                    account_id,
+                    currency,
+                    ceiling,
+                });
+            }
         }
         Ok(())
     }
@@ -504,13 +553,13 @@ impl Postings {
         prepared: &[PreparedTransaction],
         read: &PostingState,
     ) -> Result<(), ValidatePostingRejection> {
-        for (index, prepared) in prepared.iter().enumerate() {
+        for (index, (input, prepared)) in batch.iter().zip(prepared).enumerate() {
             Self::validate_one(
                 prepared,
                 read,
                 PostingRef {
                     index,
-                    tx_id: batch[index].tx_id,
+                    tx_id: input.tx_id,
                 },
             )?;
         }
@@ -555,13 +604,15 @@ impl Postings {
         let mut ancestor_keys = BalanceKeys::default();
         let mut ancestor_ids: Vec<AccountId> = Vec::new();
         for journal_id in journals {
-            let entry_pairs: (Vec<AccountId>, Vec<&str>) = prepared
+            let distinct_pairs: HashSet<(AccountId, Currency)> = prepared
                 .iter()
                 .filter(|p| p.journal_id == journal_id)
                 .flat_map(|p| p.entries.iter())
-                .map(|e| (e.account_id(), e.currency().code()))
-                .collect::<HashSet<_>>()
-                .into_iter()
+                .map(|e| (e.account_id(), e.currency()))
+                .collect();
+            let entry_pairs: (Vec<AccountId>, Vec<&str>) = distinct_pairs
+                .iter()
+                .map(|(account_id, currency)| (*account_id, currency.as_str()))
                 .unzip();
             if entry_pairs.0.is_empty() {
                 continue;
@@ -634,13 +685,12 @@ impl Postings {
     /// flow out of the inline write, and it is the same filter the
     /// pre-consolidation balance read applied.
     fn fold_balances(
-        &self,
         transactions: &[Transaction],
         entry_values: &[Vec<EntryValues>],
         read: &PostingState,
         mappings: &AncestorMappings,
         now: DateTime<Utc>,
-    ) -> Vec<BalanceSnapshot> {
+    ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
         let mut journals: Vec<JournalId> =
             Self::dedup(transactions.iter().map(|tx| tx.values().journal_id));
         journals.sort_unstable();
@@ -692,38 +742,38 @@ impl Postings {
 
             all.extend(crate::balance::Snapshots::from_entries(
                 now, current, &entries, mappings,
-            ));
+            )?);
         }
-        all
+        Ok(all)
     }
 
     // ------------------------------------------------------------------
     // velocity + effective balances
     // ------------------------------------------------------------------
 
-    /// Maintain cumulative-effective balances for the batch, one pass per
+    /// The cumulative-effective deltas for the batch, one set per
     /// `(journal, effective date)` group.
     ///
     /// Each group's entries are folded in memory into one delta per
-    /// `(account, currency)` at the group's date, and applied by a set-based
-    /// statement pair that adds the delta to the date's row (creating it from
-    /// its predecessor if needed) and to every later row of the pair — see
-    /// `EffectiveBalanceRepo::apply_deltas_in_op`. No stored balance row is
-    /// loaded into the application, however far back the posting is dated.
+    /// `(account, currency)` at the group's date. The caller applies each set
+    /// with a set-based statement pair that adds the delta to the date's row
+    /// (creating it from its predecessor if needed) and to every later row of
+    /// the pair — see `EffectiveBalanceRepo::apply_deltas_in_op`. No stored
+    /// balance row is loaded into the application, however far back the
+    /// posting is dated.
     ///
-    /// Groups run in ascending date order so a batch spanning dates behaves like
-    /// the same postings submitted oldest-first. In the overwhelmingly common
-    /// case — every posting on today's date, one journal — this is a single
-    /// pass for the whole batch.
-    async fn update_effective_balances(
+    /// Groups are returned in ascending date order so a batch spanning dates
+    /// behaves like the same postings submitted oldest-first. In the
+    /// overwhelmingly common case — every posting on today's date, one
+    /// journal — this is a single group for the whole batch.
+    fn effective_deltas(
         &self,
-        db: &mut impl AtomicOperation,
         transactions: &[Transaction],
         entry_values: &[Vec<EntryValues>],
         read: &PostingState,
         mappings: &AncestorMappings,
-        now: DateTime<Utc>,
-    ) -> Result<(), CalaFault> {
+    ) -> Result<Vec<(JournalId, Vec<DateDelta>)>, FoldFail> {
+        let mut ret = Vec::new();
         let mut groups: Vec<((JournalId, chrono::NaiveDate), Vec<EntryValues>)> = Vec::new();
         for (transaction, entries) in transactions.iter().zip(entry_values) {
             let journal_id = transaction.values().journal_id;
@@ -766,20 +816,13 @@ impl Postings {
             if involved.is_empty() {
                 continue;
             }
-            self.balances
+            let deltas = self
+                .balances
                 .effective()
-                .update_cumulative_balances_in_op(
-                    db,
-                    journal_id,
-                    entries,
-                    effective,
-                    now,
-                    mappings.clone(),
-                    involved,
-                )
-                .await?;
+                .cumulative_deltas(&entries, effective, mappings, &involved)?;
+            ret.push((journal_id, deltas));
         }
-        Ok(())
+        Ok(ret)
     }
 
     // ------------------------------------------------------------------

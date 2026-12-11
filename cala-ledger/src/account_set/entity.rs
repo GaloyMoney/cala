@@ -1,10 +1,9 @@
 use es_entity::*;
 use serde::{Deserialize, Serialize};
 
-pub use cala_types::{
-    account_set::*, primitives::AccountSetId, velocity::VelocityContextAccountValues,
-};
+pub use crate::{primitives::AccountSetId, velocity::VelocityContextAccountValues};
 
+use super::values::*;
 use crate::primitives::*;
 
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
@@ -93,12 +92,26 @@ impl AccountSet {
         self.values
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_first_persisted_at()
             .expect("Entity not persisted")
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::expect_used,
+            reason = "es-entity persisted-event accessor: es-entity 0.24 offers no infallible read; signature kept (default)"
+        )
+    )]
     pub fn modified_at(&self) -> chrono::DateTime<chrono::Utc> {
         self.events
             .entity_last_modified_at()
@@ -122,8 +135,13 @@ pub struct AccountSetUpdate {
     pub metadata: Option<serde_json::Value>,
 }
 
-impl From<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
-    fn from((values, fields): (AccountSetValues, Vec<String>)) -> Self {
+/// Builds the update that set `fields` (the names an
+/// `AccountSetEvent::Updated` carries) to their values in `values`. The field
+/// names come from the caller, so an unknown one is a rejection.
+impl TryFrom<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
+    type Error = super::error::UnknownAccountSetUpdateField;
+
+    fn try_from((values, fields): (AccountSetValues, Vec<String>)) -> Result<Self, Self::Error> {
         let mut update = AccountSetUpdate::default();
 
         for field in fields {
@@ -152,10 +170,10 @@ impl From<(AccountSetValues, Vec<String>)> for AccountSetUpdate {
                         update.metadata = Some(metadata);
                     }
                 }
-                _ => unreachable!("Unknown field: {}", field),
+                _ => return Err(super::error::UnknownAccountSetUpdateField),
             }
         }
-        update
+        Ok(update)
     }
 }
 

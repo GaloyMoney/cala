@@ -8,6 +8,13 @@ use es_entity::errlanes;
 #[lift(es_entity::ConstraintConflict<Option<String>>, field = attempted)]
 pub struct JournalCodeAlreadyExists(pub Option<Option<String>>);
 
+/// A field name, in the list given to build a `JournalUpdate`, that is not a
+/// field of a journal. Carries no value.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(code = "CALA_JOURNAL_UNKNOWN_UPDATE_FIELD")]
+#[error("Unknown journal update field")]
+pub struct UnknownJournalUpdateField;
+
 #[derive(Debug, errlanes::Rejection, errlanes::Lift)]
 #[lift(JournalConstraintViolation)]
 pub enum CreateJournalRejection {

@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_den_S": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_from_sign_magnitude_I": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_is_negative_S": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_num_S": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_whole_rational_S": { "prover": "alt-ergo", "time": 0.014 }
+    }
+  }
+}

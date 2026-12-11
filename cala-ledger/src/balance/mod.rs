@@ -42,16 +42,15 @@ mod effective;
 pub mod error;
 mod repo;
 mod snapshot;
+mod values;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 
-pub use cala_types::{
-    balance::{BalanceAmount, BalanceSnapshot, EffectiveBalanceSnapshot},
-    journal::JournalValues,
-};
-use cala_types::{entry::EntryValues, primitives::*};
+pub use crate::journal::JournalValues;
+use crate::{entry::EntryValues, primitives::*};
+pub use values::*;
 
 use crate::{journal::Journals, primitives::JournalId};
 
@@ -346,7 +345,7 @@ impl Balances {
             return Ok(());
         }
         let (account_ids, currencies): (Vec<AccountId>, Vec<&str>) =
-            involved.into_iter().map(|(a, c)| (a, c.code())).unzip();
+            involved.iter().map(|(a, c)| (*a, c.as_str())).unzip();
 
         let mut current_balances = self
             .repo
@@ -362,12 +361,13 @@ impl Balances {
                 tx.entries.iter().copied(),
                 &ec_mappings,
                 &ec_leaves,
-            );
+            )
+            .narrow_rejected()?;
             for snapshot in new_balances.iter() {
                 // Per pair the highest version lands last, so last-write-wins
                 // leaves the map at each pair's latest snapshot.
                 current_balances.insert(
-                    (snapshot.account_id, snapshot.currency),
+                    (snapshot.account_id(), snapshot.currency()),
                     Some(snapshot.clone()),
                 );
             }

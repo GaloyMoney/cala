@@ -1,0 +1,18 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_checked_mul": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Some'0": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_from_percent": { "prover": "alt-ergo", "time": 0.064 },
+      "vc_from_u128": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_is_none_u128": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_number_Percent": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_pow10": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_stored_exponent_AnyScale": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_stored_units_AnyScale": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

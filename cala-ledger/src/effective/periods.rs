@@ -1,5 +1,5 @@
 use chrono::{Datelike, Months, NaiveDate};
-use es_entity::errlanes;
+use es_entity::errlanes::{self, lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use crate::balance::{AccountBalance, BalanceRange};
 
@@ -89,7 +89,7 @@ impl EffectivePeriods {
     }
 
     /// `count` consecutive periods starting at `gte`.
-    pub fn try_from_count(
+    pub fn try_from_unscaled(
         granularity: PeriodGranularity,
         gte: NaiveDate,
         count: usize,
@@ -146,21 +146,16 @@ pub struct PeriodBalance {
 #[derive(Debug, Clone)]
 pub struct EffectiveBalanceSeries {
     pub periods: Vec<PeriodBalance>,
+    /// `last.close - first.open`, computed once by [`project_series`].
+    total: Option<AccountBalance>,
 }
 
 impl EffectiveBalanceSeries {
     /// Twisp `accumulate: false` top-level balance: activity over the whole run,
     /// i.e. `last.close - first.open`. Also what callers use for an "overall" column.
+    /// `None` when the series has no periods.
     pub fn total_activity(&self) -> Option<AccountBalance> {
-        let first = self.periods.first()?;
-        let last = self.periods.last()?;
-        let mut total = last.range.close.clone().derive_diff(&first.range.open);
-        total.details.version = self
-            .periods
-            .iter()
-            .map(|period| period.range.period.details.version)
-            .sum();
-        Some(total)
+        self.total.clone()
     }
 
     /// Cumulative balance at the start of the first period.
@@ -175,23 +170,40 @@ impl EffectiveBalanceSeries {
 }
 
 /// Projects cumulative balances read at `periods.dates()` onto the periods:
-/// each period is `cumulative.range(start, end)`.
+/// each period is `cumulative.range(start, end)`, and the total activity is
+/// computed once. Fails, as a fatal fault, when a period's activity or the
+/// total does not fit: both are differences of stored balances.
 pub(crate) fn project_series(
     periods: &EffectivePeriods,
     cumulative: &CumulativeBalances,
-) -> EffectiveBalanceSeries {
-    EffectiveBalanceSeries {
-        periods: periods
-            .bounds()
-            .map(|(start, end)| PeriodBalance {
-                start,
-                end,
-                range: cumulative
-                    .range(start, end)
-                    .expect("period bounds come from the periods' dates"),
-            })
-            .collect(),
-    }
+) -> Result<EffectiveBalanceSeries, Fault<lanes!(Fatal)>> {
+    let periods = periods
+        .bounds()
+        .map(|(start, end)| {
+            let range = cumulative.range(start, end)?.ok_or_else(|| {
+                Fatal::new(FatalKind::Invariant)
+                    .with_context("period bounds come from the periods' dates")
+            })?;
+            Ok(PeriodBalance { start, end, range })
+        })
+        .collect::<Result<Vec<_>, Fault<lanes!(Fatal)>>>()?;
+    let total = match (periods.first(), periods.last()) {
+        (Some(first), Some(last)) => {
+            let totals = last
+                .range
+                .close
+                .totals()
+                .try_diff(&first.range.open.totals())
+                .classify::<crate::error::CouldNotDiffStoredBalances>()?;
+            let version = periods
+                .iter()
+                .map(|period| period.range.period.snapshot.version())
+                .sum();
+            Some(last.range.close.clone().derived(totals, version))
+        }
+        _ => None,
+    };
+    Ok(EffectiveBalanceSeries { periods, total })
 }
 
 #[cfg(test)]
@@ -199,12 +211,12 @@ mod tests {
     use super::super::cumulative::{fold_cumulative, Checkpoint, Checkpoints};
     use super::*;
     use crate::balance::UNASSIGNED_ENTRY_ID;
-    use cala_types::{
-        balance::{BalanceAmount, BalanceSnapshot},
+    use crate::{
+        balance::{BalanceSnapshot, BalanceTotals, LayerStamps, Stamp},
         primitives::{AccountId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
     };
+    use cala_units::SignedDecimal;
     use chrono::Utc;
-    use rust_decimal::Decimal;
     use std::collections::HashMap;
 
     /// The checkpoints fetched at `periods.dates()`, folded and projected
@@ -215,7 +227,7 @@ mod tests {
         checkpoints: &Checkpoints,
     ) -> Option<EffectiveBalanceSeries> {
         fold_cumulative(id, periods.dates(), checkpoints)
-            .map(|cumulative| project_series(periods, &cumulative))
+            .map(|cumulative| project_series(periods, &cumulative).unwrap())
     }
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -256,7 +268,8 @@ mod tests {
         );
 
         let days =
-            EffectivePeriods::try_from_count(PeriodGranularity::Day, date(2024, 2, 28), 3).unwrap();
+            EffectivePeriods::try_from_unscaled(PeriodGranularity::Day, date(2024, 2, 28), 3)
+                .unwrap();
         assert_eq!(
             days.dates().dates(),
             &[
@@ -288,8 +301,8 @@ mod tests {
         assert!(EffectivePeriods::try_new(Day, jan_1, jan_1 + chrono::Days::new(401)).is_err());
         assert!(EffectivePeriods::try_new(Day, jan_1, jan_1 + chrono::Days::new(400)).is_ok());
         assert!(EffectivePeriods::try_new(Day, NaiveDate::MIN, jan_1).is_err());
-        assert!(EffectivePeriods::try_from_count(Month, jan_1, 0).is_err());
-        assert!(EffectivePeriods::try_from_count(Day, jan_1, 401).is_err());
+        assert!(EffectivePeriods::try_from_unscaled(Month, jan_1, 0).is_err());
+        assert!(EffectivePeriods::try_from_unscaled(Day, jan_1, 401).is_err());
     }
 
     fn balance_id() -> BalanceId {
@@ -300,29 +313,35 @@ mod tests {
         )
     }
 
-    fn checkpoint(id: BalanceId, cumulative: i64, version: u32) -> Checkpoint {
+    fn checkpoint(id: BalanceId, cumulative: i64, version: u64) -> Checkpoint {
         let entry_id = EntryId::new();
-        let amount = |cr: i64| BalanceAmount {
-            dr_balance: Decimal::ZERO,
-            cr_balance: Decimal::from(cr),
-            entry_id,
-            modified_at: Utc::now(),
-        };
+        let stamp = || Stamp::new(entry_id, Utc::now());
+        let totals = BalanceTotals::try_new(
+            id.2,
+            SignedDecimal::ZERO,
+            SignedDecimal::from(cumulative),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+            SignedDecimal::ZERO,
+            SignedDecimal::from(0),
+        )
+        .unwrap();
         (
             AccountBalance::new(
                 DebitOrCredit::Credit,
-                BalanceSnapshot {
-                    journal_id: id.0,
-                    account_id: id.1,
-                    currency: id.2,
+                BalanceSnapshot::new(
+                    id.0,
+                    id.1,
                     version,
-                    created_at: Utc::now(),
-                    modified_at: Utc::now(),
-                    entry_id,
-                    settled: amount(cumulative),
-                    pending: amount(0),
-                    encumbrance: amount(0),
-                },
+                    Utc::now(),
+                    stamp(),
+                    totals,
+                    LayerStamps {
+                        settled: stamp(),
+                        pending: stamp(),
+                        encumbrance: stamp(),
+                    },
+                ),
             ),
             version,
         )
@@ -350,14 +369,14 @@ mod tests {
                 (
                     p.start,
                     p.end,
-                    p.range.open.settled(),
-                    p.range.period.settled(),
-                    p.range.period.details.version,
-                    p.range.close.settled(),
+                    p.range.open.balances().settled().number(),
+                    p.range.period.balances().settled().number(),
+                    p.range.period.snapshot.version(),
+                    p.range.close.balances().settled().number(),
                 )
             })
             .collect();
-        let d = Decimal::from;
+        let d = SignedDecimal::from;
         assert_eq!(
             rows,
             vec![
@@ -380,11 +399,17 @@ mod tests {
                 ),
             ],
         );
-        assert_eq!(series.opening().unwrap().settled(), d(0));
-        assert_eq!(series.closing().unwrap().settled(), d(200));
+        assert_eq!(
+            series.opening().unwrap().balances().settled().number(),
+            d(0)
+        );
+        assert_eq!(
+            series.closing().unwrap().balances().settled().number(),
+            d(200)
+        );
         let total = series.total_activity().unwrap();
-        assert_eq!(total.settled(), d(200));
-        assert_eq!(total.details.version, 4);
+        assert_eq!(total.balances().settled().number(), d(200));
+        assert_eq!(total.snapshot.version(), 4);
     }
 
     #[test]
@@ -400,24 +425,45 @@ mod tests {
 
         let first = &series.periods[0].range;
         for balance in [&first.open, &first.period, &first.close] {
-            assert_eq!(balance.settled(), Decimal::ZERO);
-            assert_eq!(balance.details.version, 0);
-            assert_eq!(balance.details.entry_id, EntryId::from(UNASSIGNED_ENTRY_ID));
-            assert_eq!(balance.details.modified_at.timestamp(), 0);
-            assert_eq!(balance.balance_type, DebitOrCredit::Credit);
+            assert_eq!(balance.balances().settled().number(), SignedDecimal::ZERO);
+            assert_eq!(balance.snapshot.version(), 0);
+            assert_eq!(
+                balance.snapshot.entry_id(),
+                EntryId::from(UNASSIGNED_ENTRY_ID)
+            );
+            assert_eq!(balance.snapshot.modified_at().timestamp(), 0);
+            assert_eq!(balance.normal_side, DebitOrCredit::Credit);
         }
 
         let second = &series.periods[1].range;
-        assert_eq!(second.open.settled(), Decimal::ZERO);
-        assert_eq!(second.period.settled(), Decimal::from(70));
-        assert_eq!(second.period.details.version, 3);
-        assert_eq!(second.close.settled(), Decimal::from(70));
+        assert_eq!(
+            second.open.balances().settled().number(),
+            SignedDecimal::ZERO
+        );
+        assert_eq!(
+            second.period.balances().settled().number(),
+            SignedDecimal::from(70)
+        );
+        assert_eq!(second.period.snapshot.version(), 3);
+        assert_eq!(
+            second.close.balances().settled().number(),
+            SignedDecimal::from(70)
+        );
 
         for trailing in &series.periods[2..] {
-            assert_eq!(trailing.range.open.settled(), Decimal::from(70));
-            assert_eq!(trailing.range.period.settled(), Decimal::ZERO);
-            assert_eq!(trailing.range.period.details.version, 0);
-            assert_eq!(trailing.range.close.settled(), Decimal::from(70));
+            assert_eq!(
+                trailing.range.open.balances().settled().number(),
+                SignedDecimal::from(70)
+            );
+            assert_eq!(
+                trailing.range.period.balances().settled().number(),
+                SignedDecimal::ZERO
+            );
+            assert_eq!(trailing.range.period.snapshot.version(), 0);
+            assert_eq!(
+                trailing.range.close.balances().settled().number(),
+                SignedDecimal::from(70)
+            );
         }
     }
 

@@ -6,7 +6,6 @@ license = "Apache-2.0"
 
 [dependencies]
 cala-ledger = { workspace = true }
-cala-types = { workspace = true }
 
 anyhow = { workspace = true }
 sqlx = { workspace = true }
@@ -16,11 +15,20 @@ criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-rust_decimal = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
+[dev-dependencies]
+# Benches only: the ledger's `fuzz` feature exposes `cala_ledger::fuzz`, the
+# internal harness `graph_benchmarks` drives. A dev-dependency keeps the
+# feature out of every non-bench build of this crate.
+cala-ledger = { workspace = true, features = ["fuzz"] }
+
 [[bench]]
 name = "ledger_benchmarks"
+harness = false
+
+[[bench]]
+name = "graph_benchmarks"
 harness = false

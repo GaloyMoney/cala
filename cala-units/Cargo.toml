@@ -1,0 +1,32 @@
+[package]
+name = "cala-units"
+repository = "https://github.com/GaloyMoney/cala"
+description = "Money and currency types for cala, with arithmetic proved correct by Creusot"
+version = "0.37.2-dev"
+edition = "2024"
+license = "Apache-2.0"
+
+[features]
+default = []
+serde = ["dep:serde"]
+sqlx = ["dep:sqlx"]
+json-schema = ["dep:schemars"]
+strum = ["dep:strum"]
+
+[dependencies]
+errlanes = { workspace = true }
+strum = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+schemars = { workspace = true, optional = true }
+
+# Contracts for the Creusot verifier. Only `cargo creusot` sets `cfg(creusot)`,
+# so a normal build never compiles this LGPL crate (see VERIFICATION.md).
+[target.'cfg(creusot)'.dependencies]
+creusot-std = "0.15.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

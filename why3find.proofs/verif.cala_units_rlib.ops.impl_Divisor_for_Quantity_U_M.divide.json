@@ -1,0 +1,20 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_div_core_S": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_divide_Quantity_U_M": { "prover": "cvc5", "time": 0.174 },
+      "vc_elim_DivisionByZero": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_number_U": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_number_U'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_same_unit_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_to_rational_M": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_to_rational_N": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unit_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_unit_U'0": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

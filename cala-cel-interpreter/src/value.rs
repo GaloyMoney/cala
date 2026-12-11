@@ -1,6 +1,7 @@
+use cala_core::{DebitOrCredit, Layer};
+use cala_units::{CurrencyCode, Decimal, SignedDecimal};
 use cel::objects::{Key, Map, Opaque, Value};
-use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
-use rust_decimal::Decimal;
+use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use std::{collections::HashMap, sync::Arc};
@@ -12,8 +13,10 @@ pub struct CelResult<'a> {
     pub val: CelValue,
 }
 
+/// A CEL `decimal`. Equality is by value (`decimal('1.0') == decimal('1')`),
+/// as `SignedDecimal`'s is.
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub(crate) struct CelDecimal(pub Decimal);
+pub(crate) struct CelDecimal(pub SignedDecimal);
 
 impl Opaque for CelDecimal {
     fn runtime_type_name(&self) -> &str {
@@ -44,7 +47,7 @@ pub enum CelValue {
     Null,
 
     // Abstract
-    Decimal(Decimal),
+    Decimal(SignedDecimal),
     Date(NaiveDate),
     Timestamp(DateTime<Utc>),
     Uuid(Uuid),
@@ -127,12 +130,8 @@ impl CelValue {
             CelValue::Null => Value::Null,
             CelValue::Decimal(d) => Value::Opaque(Arc::new(CelDecimal(d))),
             CelValue::Date(d) => {
-                let dt = d.and_hms_opt(0, 0, 0).expect("midnight is valid");
-                Value::Timestamp(
-                    FixedOffset::east_opt(0)
-                        .expect("UTC offset is valid")
-                        .from_utc_datetime(&dt),
-                )
+                let dt = d.and_time(NaiveTime::MIN);
+                Value::Timestamp(Utc.from_utc_datetime(&dt).fixed_offset())
             }
             CelValue::Timestamp(ts) => Value::Timestamp(ts.fixed_offset()),
             CelValue::Uuid(id) => Value::Opaque(Arc::new(CelUuid(id))),
@@ -236,9 +235,21 @@ impl From<i64> for CelValue {
     }
 }
 
+impl From<SignedDecimal> for CelValue {
+    fn from(d: SignedDecimal) -> Self {
+        CelValue::Decimal(d)
+    }
+}
+
 impl From<Decimal> for CelValue {
     fn from(d: Decimal) -> Self {
-        CelValue::Decimal(d)
+        CelValue::Decimal(d.into())
+    }
+}
+
+impl From<CurrencyCode> for CelValue {
+    fn from(c: CurrencyCode) -> Self {
+        c.as_str().into()
     }
 }
 
@@ -283,10 +294,11 @@ impl From<serde_json::Value> for CelValue {
                     CelValue::UInt(u)
                 } else if let Some(i) = n.as_i64() {
                     CelValue::Int(i)
-                } else if let Some(f) = n.as_f64() {
-                    CelValue::Double(f)
                 } else {
-                    unimplemented!()
+                    // (default) `serde_json` as built today cannot produce a
+                    // number that is none of u64, i64 and f64; `Null` is then
+                    // refused by the type coercion that follows.
+                    n.as_f64().map(CelValue::Double).unwrap_or(CelValue::Null)
                 }
             }
             String(s) => CelValue::String(Arc::from(s)),
@@ -395,7 +407,7 @@ impl TryFrom<&CelValue> for Arc<String> {
     }
 }
 
-impl<'a> TryFrom<&'a CelValue> for &'a Decimal {
+impl<'a> TryFrom<&'a CelValue> for &'a SignedDecimal {
     type Error = CelTypeMismatch;
 
     fn try_from(v: &'a CelValue) -> Result<Self, Self::Error> {
@@ -487,7 +499,7 @@ impl TryFrom<CelResult<'_>> for String {
     }
 }
 
-impl TryFrom<CelResult<'_>> for Decimal {
+impl TryFrom<CelResult<'_>> for SignedDecimal {
     type Error = CoreTypeCoercion;
 
     fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
@@ -498,6 +510,78 @@ impl TryFrom<CelResult<'_>> for Decimal {
                 CelType::from(&val),
                 CelType::Decimal,
             )),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for DebitOrCredit {
+    type Error = ExternalTypeCoercion;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) if v.as_ref() == "DEBIT" => Ok(DebitOrCredit::Debit),
+            CelValue::String(v) if v.as_ref() == "CREDIT" => Ok(DebitOrCredit::Credit),
+            v => Err(ExternalTypeCoercion(
+                format!("{expr:?}"),
+                CelType::from(&v),
+                "DebitOrCredit",
+            )),
+        }
+    }
+}
+
+impl From<DebitOrCredit> for CelValue {
+    fn from(v: DebitOrCredit) -> Self {
+        match v {
+            DebitOrCredit::Debit => "DEBIT".into(),
+            DebitOrCredit::Credit => "CREDIT".into(),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for Layer {
+    type Error = ExternalTypeCoercion;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) if v.as_ref() == "SETTLED" => Ok(Layer::Settled),
+            CelValue::String(v) if v.as_ref() == "PENDING" => Ok(Layer::Pending),
+            CelValue::String(v) if v.as_ref() == "ENCUMBRANCE" => Ok(Layer::Encumbrance),
+            v => Err(ExternalTypeCoercion(
+                format!("{expr:?}"),
+                CelType::from(&v),
+                "Layer",
+            )),
+        }
+    }
+}
+
+impl From<Layer> for CelValue {
+    fn from(l: Layer) -> Self {
+        match l {
+            Layer::Settled => "SETTLED".into(),
+            Layer::Pending => "PENDING".into(),
+            Layer::Encumbrance => "ENCUMBRANCE".into(),
+        }
+    }
+}
+
+impl TryFrom<CelResult<'_>> for CurrencyCode {
+    type Error = CelConversionRejection;
+
+    fn try_from(CelResult { expr, val }: CelResult) -> Result<Self, Self::Error> {
+        match val {
+            CelValue::String(v) => v.as_ref().parse::<CurrencyCode>().map_err(|source| {
+                ExternalParseError {
+                    expression: format!("{expr:?}"),
+                    type_name: "currency",
+                    source: Box::new(source),
+                }
+                .into()
+            }),
+            v => {
+                Err(ExternalTypeCoercion(format!("{expr:?}"), CelType::from(&v), "Currency").into())
+            }
         }
     }
 }

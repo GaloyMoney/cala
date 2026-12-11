@@ -4,14 +4,10 @@
 //! batch, and read back through the flush op otherwise.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
-use obix::{
-    out::{EventDelivery, PersistentOutboxEvent},
-    EventSequence,
-};
+use obix::{out::EventDelivery, EventSequence};
 
-use cala_types::{entry::EntryValues, transaction::TransactionValues};
+use crate::{entry::EntryValues, transaction::TransactionValues};
 
 use crate::{
     calculation::{CalculationRollupStats, CalculationRollupTxn, Calculations, RollupScope},
@@ -21,10 +17,11 @@ use crate::{
     primitives::{EntryId, JournalId, TransactionId},
 };
 
-/// What the rollup folds from one outbox event.
+/// What the rollup folds from one outbox event: the values matched out of
+/// it when it was collected, so nothing downstream matches on the event.
 pub(super) enum Collected {
     Tx(PendingTx),
-    Entry(Arc<PersistentOutboxEvent<OutboxEventPayload>>),
+    Entry(EntryValues),
 }
 
 impl Collected {
@@ -33,71 +30,51 @@ impl Collected {
         match &event.payload {
             Some(OutboxEventPayload::TransactionCreated { transaction }) => {
                 Some(Self::Tx(PendingTx {
-                    id: transaction.id,
                     sequence: event.sequence,
-                    event: event.inner().clone(),
+                    transaction: transaction.clone(),
                 }))
             }
-            Some(OutboxEventPayload::EntryCreated { .. }) => {
-                Some(Self::Entry(event.inner().clone()))
-            }
+            Some(OutboxEventPayload::EntryCreated { entry }) => Some(Self::Entry(entry.clone())),
             _ => None,
         }
     }
 
     pub(super) fn journal_id(&self) -> JournalId {
         match self {
-            Self::Tx(tx) => tx.transaction().journal_id,
-            Self::Entry(event) => entry_of(event).journal_id,
+            Self::Tx(tx) => tx.transaction.journal_id,
+            Self::Entry(entry) => entry.journal_id,
         }
     }
 }
 
 /// A transaction pulled from a `TransactionCreated` event, with its outbox
-/// sequence. The values are read back through `event`, the shared event the
-/// outbox decoded once.
+/// sequence.
 pub(super) struct PendingTx {
-    id: TransactionId,
     sequence: EventSequence,
-    event: Arc<PersistentOutboxEvent<OutboxEventPayload>>,
+    transaction: TransactionValues,
 }
 
 impl PendingTx {
-    fn transaction(&self) -> &TransactionValues {
-        match &self.event.payload {
-            Some(OutboxEventPayload::TransactionCreated { transaction }) => transaction,
-            _ => unreachable!("PendingTx is only built from a TransactionCreated event"),
-        }
-    }
-
     fn entry_ids(&self) -> &[EntryId] {
-        &self.transaction().entry_ids
-    }
-}
-
-/// The entry carried by a collected `EntryCreated` event.
-fn entry_of(event: &PersistentOutboxEvent<OutboxEventPayload>) -> &EntryValues {
-    match &event.payload {
-        Some(OutboxEventPayload::EntryCreated { entry }) => entry,
-        _ => unreachable!("CalculationRollupBatch::entries only ever holds EntryCreated events"),
+        &self.transaction.entry_ids
     }
 }
 
 #[derive(Default)]
 pub(crate) struct CalculationRollupBatch {
     txns: Vec<PendingTx>,
-    entries: HashMap<TransactionId, Vec<Arc<PersistentOutboxEvent<OutboxEventPayload>>>>,
+    entries: HashMap<TransactionId, Vec<EntryValues>>,
 }
 
 impl CalculationRollupBatch {
     pub(super) fn push(&mut self, collected: Collected) {
         match collected {
             Collected::Tx(tx) => self.txns.push(tx),
-            Collected::Entry(event) => self
+            Collected::Entry(entry) => self
                 .entries
-                .entry(entry_of(&event).transaction_id)
+                .entry(entry.transaction_id)
                 .or_default()
-                .push(event),
+                .push(entry),
         }
     }
 
@@ -132,8 +109,8 @@ impl CalculationRollupBatch {
             .flat_map(|tx| {
                 let collected: HashSet<EntryId> = self
                     .entries
-                    .get(&tx.id)
-                    .map(|events| events.iter().map(|e| entry_of(e).id).collect())
+                    .get(&tx.transaction.id)
+                    .map(|entries| entries.iter().map(|e| e.id).collect())
                     .unwrap_or_default();
                 tx.entry_ids()
                     .iter()
@@ -155,8 +132,8 @@ impl CalculationRollupBatch {
                 let entry_ids = tx.entry_ids();
                 let mut entry_values: Vec<&EntryValues> = self
                     .entries
-                    .get(&tx.id)
-                    .map(|events| events.iter().map(|e| entry_of(e)).collect())
+                    .get(&tx.transaction.id)
+                    .map(|entries| entries.iter().collect())
                     .unwrap_or_default();
                 if entry_values.len() != entry_ids.len() {
                     entry_values.extend(
@@ -170,7 +147,7 @@ impl CalculationRollupBatch {
 
                 CalculationRollupTxn {
                     sequence: u64::from(tx.sequence),
-                    transaction: tx.transaction(),
+                    transaction: &tx.transaction,
                     entries: entry_values,
                 }
             })

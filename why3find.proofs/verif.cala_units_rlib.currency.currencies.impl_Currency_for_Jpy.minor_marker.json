@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_minor_marker_Jpy": { "prover": "alt-ergo", "time": 0.18 } }
+  }
+}

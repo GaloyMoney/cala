@@ -1,7 +1,9 @@
 #![no_main]
 
-use cala_ledger::balance::{AccountBalanceByCurrencyCursor, AccountBalanceCursor};
-use cala_types::primitives::{Currency, DebitOrCredit};
+use cala_ledger::{
+    balance::{AccountBalanceByCurrencyCursor, AccountBalanceCursor},
+    primitives::{Currency, DebitOrCredit},
+};
 use libfuzzer_sys::fuzz_target;
 
 // Cheap target for the hand-rolled / derived string parsers and the

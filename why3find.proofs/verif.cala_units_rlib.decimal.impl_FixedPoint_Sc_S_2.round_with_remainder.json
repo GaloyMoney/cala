@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_marker_T": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_rescale_parts_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_round_with_remainder_Sc": { "prover": "alt-ergo", "time": 0.028 }
+    }
+  }
+}

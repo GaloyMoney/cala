@@ -1,9 +1,8 @@
 mod helpers;
 
 use chrono::NaiveDate;
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -27,13 +26,22 @@ fn date(y: i32, m: u32, d: u32) -> NaiveDate {
 }
 
 fn months(gte: NaiveDate, count: usize) -> EffectivePeriods {
-    EffectivePeriods::try_from_count(PeriodGranularity::Month, gte, count).unwrap()
+    EffectivePeriods::try_from_unscaled(PeriodGranularity::Month, gte, count).unwrap()
 }
 
 fn assert_balance_amounts_eq(actual: &AccountBalance, expected: &AccountBalance) {
-    assert_eq!(actual.settled(), expected.settled());
-    assert_eq!(actual.pending(), expected.pending());
-    assert_eq!(actual.encumbrance(), expected.encumbrance());
+    assert_eq!(
+        actual.balances().settled().number(),
+        expected.balances().settled().number()
+    );
+    assert_eq!(
+        actual.balances().pending().number(),
+        expected.balances().pending().number()
+    );
+    assert_eq!(
+        actual.balances().encumbrance().number(),
+        expected.balances().encumbrance().number()
+    );
 }
 
 fn assert_balance_amounts_sum(
@@ -41,11 +49,32 @@ fn assert_balance_amounts_sum(
     first: &AccountBalance,
     second: &AccountBalance,
 ) {
-    assert_eq!(actual.settled(), first.settled() + second.settled());
-    assert_eq!(actual.pending(), first.pending() + second.pending());
     assert_eq!(
-        actual.encumbrance(),
-        first.encumbrance() + second.encumbrance()
+        actual.balances().settled().number(),
+        first
+            .balances()
+            .settled()
+            .number()
+            .checked_add(second.balances().settled().number())
+            .unwrap()
+    );
+    assert_eq!(
+        actual.balances().pending().number(),
+        first
+            .balances()
+            .pending()
+            .number()
+            .checked_add(second.balances().pending().number())
+            .unwrap()
+    );
+    assert_eq!(
+        actual.balances().encumbrance().number(),
+        first
+            .balances()
+            .encumbrance()
+            .number()
+            .checked_add(second.balances().encumbrance().number())
+            .unwrap()
     );
 }
 
@@ -60,18 +89,18 @@ fn assert_balance_range_amounts_sum(
 }
 
 fn assert_zero(balance: &AccountBalance) {
-    assert_eq!(balance.settled(), Decimal::ZERO);
-    assert_eq!(balance.pending(), Decimal::ZERO);
-    assert_eq!(balance.encumbrance(), Decimal::ZERO);
+    assert_eq!(balance.balances().settled().number(), dec("0"));
+    assert_eq!(balance.balances().pending().number(), dec("0"));
+    assert_eq!(balance.balances().encumbrance().number(), dec("0"));
 }
 
 fn assert_series_eq(actual: &EffectiveBalanceSeries, expected: &EffectiveBalanceSeries) {
     assert_eq!(actual.periods.len(), expected.periods.len());
     for (actual, expected) in actual.periods.iter().zip(&expected.periods) {
         assert_eq!((actual.start, actual.end), (expected.start, expected.end));
-        assert_eq!(actual.range.open.details, expected.range.open.details);
-        assert_eq!(actual.range.period.details, expected.range.period.details);
-        assert_eq!(actual.range.close.details, expected.range.close.details);
+        assert_eq!(actual.range.open.snapshot, expected.range.open.snapshot);
+        assert_eq!(actual.range.period.snapshot, expected.range.period.snapshot);
+        assert_eq!(actual.range.close.snapshot, expected.range.close.snapshot);
     }
 }
 
@@ -199,7 +228,8 @@ impl Fixture {
             assert_balance_amounts_eq(&period.range.open, &range.open);
             assert_balance_amounts_eq(&period.range.period, &range.period);
             assert_eq!(
-                period.range.period.details.version, range.period.details.version,
+                period.range.period.snapshot.version(),
+                range.period.snapshot.version(),
                 "{start}..{end}",
             );
             if let Some(previous) = previous_close {
@@ -230,13 +260,16 @@ async fn monthly_series_matches_range_and_cumulative_oracles() -> anyhow::Result
     let versions: Vec<_> = recipient
         .periods
         .iter()
-        .map(|p| p.range.period.details.version)
+        .map(|p| p.range.period.snapshot.version())
         .collect();
     assert_eq!(versions, vec![2, 1, 1]);
     let total = recipient.total_activity().unwrap();
-    assert_eq!(total.settled(), dec!(5160));
-    assert_eq!(total.details.version, 4);
-    assert_eq!(recipient.closing().unwrap().settled(), dec!(5160));
+    assert_eq!(total.balances().settled().number(), dec("5160"));
+    assert_eq!(total.snapshot.version(), 4);
+    assert_eq!(
+        recipient.closing().unwrap().balances().settled().number(),
+        dec("5160")
+    );
     assert_zero(recipient.opening().unwrap());
     Ok(())
 }
@@ -249,7 +282,7 @@ async fn daily_series_has_zero_days_and_exact_entry_counts() -> anyhow::Result<(
     f.post(f.sender, f.recipient, date(2024, 2, 20)).await?;
 
     let periods =
-        EffectivePeriods::try_from_count(PeriodGranularity::Day, date(2024, 2, 1), 29).unwrap();
+        EffectivePeriods::try_from_unscaled(PeriodGranularity::Day, date(2024, 2, 1), 29).unwrap();
     let series = f.series(f.recipient, Currency::BTC, &periods).await?;
     assert_eq!(series.periods.len(), 29);
     for (index, day) in series.periods.iter().enumerate() {
@@ -257,18 +290,26 @@ async fn daily_series_has_zero_days_and_exact_entry_counts() -> anyhow::Result<(
         assert_eq!(day.start, date(2024, 2, feb));
         assert_eq!(day.end, day.start);
         let (activity, entries, close) = match feb {
-            1..=4 => (dec!(0), 0, dec!(0)),
-            5 => (dec!(1290), 1, dec!(1290)),
-            6..=19 => (dec!(0), 0, dec!(1290)),
-            20 => (dec!(2580), 2, dec!(3870)),
-            _ => (dec!(0), 0, dec!(3870)),
+            1..=4 => (dec("0"), 0, dec("0")),
+            5 => (dec("1290"), 1, dec("1290")),
+            6..=19 => (dec("0"), 0, dec("1290")),
+            20 => (dec("2580"), 2, dec("3870")),
+            _ => (dec("0"), 0, dec("3870")),
         };
-        assert_eq!(day.range.period.settled(), activity, "Feb {feb}");
-        assert_eq!(day.range.period.details.version, entries, "Feb {feb}");
-        assert_eq!(day.range.close.settled(), close, "Feb {feb}");
+        assert_eq!(
+            day.range.period.balances().settled().number(),
+            activity,
+            "Feb {feb}"
+        );
+        assert_eq!(day.range.period.snapshot.version(), entries, "Feb {feb}");
+        assert_eq!(
+            day.range.close.balances().settled().number(),
+            close,
+            "Feb {feb}"
+        );
     }
     f.assert_oracles(f.recipient, Currency::BTC, &{
-        EffectivePeriods::try_from_count(PeriodGranularity::Day, date(2024, 2, 5), 25).unwrap()
+        EffectivePeriods::try_from_unscaled(PeriodGranularity::Day, date(2024, 2, 5), 25).unwrap()
     })
     .await?;
     Ok(())
@@ -293,9 +334,9 @@ async fn series_over_run_with_rows_only_before_gte() -> anyhow::Result<()> {
         assert_balance_amounts_eq(&period.range.open, &january);
         assert_balance_amounts_eq(&period.range.close, &january);
         assert_zero(&period.range.period);
-        assert_eq!(period.range.period.details.version, 0);
+        assert_eq!(period.range.period.snapshot.version(), 0);
     }
-    assert_eq!(january.settled(), dec!(2580));
+    assert_eq!(january.balances().settled().number(), dec("2580"));
     Ok(())
 }
 
@@ -410,8 +451,11 @@ async fn in_op_sees_uncommitted_entries() -> anyhow::Result<()> {
         .await?;
     let series = &in_op[&id];
     assert_eq!(series.periods.len(), 1);
-    assert_eq!(series.periods[0].range.close.settled(), dec!(2580));
-    assert_eq!(series.periods[0].range.period.details.version, 2);
+    assert_eq!(
+        series.periods[0].range.close.balances().settled().number(),
+        dec("2580")
+    );
+    assert_eq!(series.periods[0].range.period.snapshot.version(), 2);
 
     let outside = f
         .cala
@@ -470,7 +514,11 @@ async fn ec_set_series_after_rollup() -> anyhow::Result<()> {
         ec_set.id(),
         Currency::BTC,
         last_day,
-        first.settled() + second.settled(),
+        first
+            .balances()
+            .settled()
+            .number()
+            .checked_add(second.balances().settled().number())?,
     )
     .await?;
 
@@ -483,7 +531,10 @@ async fn ec_set_series_after_rollup() -> anyhow::Result<()> {
     for ((set, first), second) in set.periods.iter().zip(&first.periods).zip(&second.periods) {
         assert_balance_range_amounts_sum(&set.range, &first.range, &second.range);
     }
-    assert_eq!(set.closing().unwrap().settled(), dec!(5160));
+    assert_eq!(
+        set.closing().unwrap().balances().settled().number(),
+        dec("5160")
+    );
     Ok(())
 }
 

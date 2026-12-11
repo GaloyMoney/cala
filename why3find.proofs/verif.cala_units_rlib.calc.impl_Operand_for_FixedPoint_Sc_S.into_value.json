@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_into_value_FixedPoint_Sc_S": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      }
+    }
+  }
+}

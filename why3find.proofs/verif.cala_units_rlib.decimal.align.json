@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_abs_diff'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_align": { "prover": "z3", "time": 0.082 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_widen": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

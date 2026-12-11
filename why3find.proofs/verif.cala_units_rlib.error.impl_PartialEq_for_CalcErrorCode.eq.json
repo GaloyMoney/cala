@@ -1,0 +1,22 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_AboveWhole": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_DivisionByZero": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Inexact": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Negative": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_UnitMismatch": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_AboveWholeCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_CalcErrorCode": { "prover": "alt-ergo", "time": 0.074 },
+      "vc_eq_DivisionByZeroCode": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_InexactCode": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_eq_NegativeCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_OverflowCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_ScaleOutOfRangeCode": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_eq_UnitMismatchCode": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

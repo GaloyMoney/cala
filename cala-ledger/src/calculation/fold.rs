@@ -1,8 +1,8 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use es_entity::errlanes::Rejection;
+use es_entity::errlanes::{Rejection, ResultExt};
 use std::collections::{HashMap, HashSet};
 
-use cala_types::{
+use crate::{
     calculation::{BackfillStatus, CalculationScope, CalculationValues, Window},
     entry::EntryValues,
     transaction::TransactionValues,
@@ -218,18 +218,24 @@ impl Calculations {
                         if !covered {
                             continue;
                         }
-                        let ctx = ctx.get_or_insert_with(|| eval.context_for_entry(target, entry));
+                        // `account_values` was read for every target.
+                        let ctx = match &mut ctx {
+                            Some(ctx) => ctx,
+                            slot @ None => slot.insert(eval.context_for_entry(target, entry)?),
+                        };
                         match evaluate(calculation, ctx, transaction) {
-                            Ok(Some((window, effective))) => deltas.push_keyed(
-                                (calculation.id, window),
-                                target,
-                                effective,
-                                tx_index,
-                                entry,
-                            ),
+                            Ok(Some((window, effective))) => deltas
+                                .push_keyed(
+                                    (calculation.id, window),
+                                    target,
+                                    effective,
+                                    tx_index,
+                                    entry,
+                                )
+                                .narrow_rejected()?,
                             Ok(None) => {}
                             Err(error) => {
-                                stats.evaluation_errors += 1;
+                                stats.evaluation_errors = stats.evaluation_errors.saturating_add(1);
                                 tracing::error!(
                                     calculation_id = %calculation.id,
                                     entry_id = %entry.id,
@@ -248,8 +254,12 @@ impl Calculations {
             return Ok(());
         }
         let deltas = deltas.into_deltas();
-        stats.deltas += deltas.len();
-        let modified_at = modified_at.expect("a non-empty group has a created_at");
+        stats.deltas = stats.deltas.saturating_add(deltas.len());
+        // `None` means the group had no transactions, so there are no deltas:
+        // the same early return as `deltas.is_empty()` above.
+        let Some(modified_at) = modified_at else {
+            return Ok(());
+        };
         self.effective
             .apply_deltas_in_op(op, journal_id, &deltas, modified_at)
             .await

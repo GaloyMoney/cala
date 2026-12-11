@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_saturating_sub_F": { "prover": "cvc5", "time": 0.437 },
+      "vc_sub_core": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

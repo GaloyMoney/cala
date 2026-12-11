@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_abs_diff'0": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Some'0": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_far_power": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_fits_digits_Sc": { "prover": "z3", "time": 0.017 },
+      "vc_narrow": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_scale_Sc": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_unsigned_abs": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

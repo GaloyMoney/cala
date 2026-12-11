@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_start_covered_N": { "prover": "z3", "time": 0.02 } }
+  }
+}

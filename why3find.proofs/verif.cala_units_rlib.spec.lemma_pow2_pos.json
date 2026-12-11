@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_lemma_pow2_pos": { "prover": "alt-ergo", "time": 0.006 } }
+  }
+}

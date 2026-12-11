@@ -1,0 +1,27 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_exponent": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_from_stored_AnyScale": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_normalize_Sc": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.043 },
+              { "prover": "alt-ergo", "time": 0.197 },
+              { "prover": "alt-ergo", "time": 0.093 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.014 },
+              { "prover": "alt-ergo", "time": 0.031 }
+            ]
+          }
+        ]
+      },
+      "vc_strip_zeros": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

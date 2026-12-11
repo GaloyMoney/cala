@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_same_unit_BasisPoints": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

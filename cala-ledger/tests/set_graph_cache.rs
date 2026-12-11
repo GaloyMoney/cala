@@ -29,8 +29,8 @@ mod helpers;
 
 use std::time::Duration;
 
+use helpers::dec;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal_macros::dec;
 
 use cala_ledger::{
     account::*, account_set::NewAccountSet, primitives::BalanceRollup, tx_template::Params, *,
@@ -84,7 +84,7 @@ fn posting_params(
     journal_id: JournalId,
     sender: AccountId,
     recipient: AccountId,
-    amount: rust_decimal::Decimal,
+    amount: money::SignedDecimal,
 ) -> Params {
     let mut params = Params::new();
     params.insert("journal_id", journal_id.to_string());
@@ -182,7 +182,7 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, chain.member, dec!(7)),
+        posting_params(journal.id(), chain.counter, chain.member, dec("7")),
     )
     .await?;
     for set_id in [chain.s1, chain.s3] {
@@ -190,8 +190,10 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
             cala.balances()
                 .find(journal.id(), set_id, usd)
                 .await?
-                .settled(),
-            dec!(7),
+                .balances()
+                .settled()
+                .number(),
+            dec("7"),
             "cold-path posting must fan into every synchronous ancestor"
         );
     }
@@ -201,7 +203,7 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, chain.member, dec!(7)),
+        posting_params(journal.id(), chain.counter, chain.member, dec("7")),
     )
     .await?;
     for set_id in [chain.s1, chain.s3] {
@@ -209,8 +211,10 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
             cala.balances()
                 .find(journal.id(), set_id, usd)
                 .await?
-                .settled(),
-            dec!(14),
+                .balances()
+                .settled()
+                .number(),
+            dec("14"),
             "warm-path posting must fan into the same synchronous ancestors"
         );
     }
@@ -234,7 +238,7 @@ async fn warm_resolution_matches_walk_fallback() -> anyhow::Result<()> {
     // The EC ancestor gets both postings via the streaming rollup —
     // which resolves through the same cache.
     jobs.start_poll().await?;
-    helpers::wait_for_settled(&cala, journal.id(), chain.s2_ec, usd, dec!(14)).await?;
+    helpers::wait_for_settled(&cala, journal.id(), chain.s2_ec, usd, dec("14")).await?;
 
     Ok(())
 }
@@ -258,7 +262,7 @@ async fn same_op_create_attach_post_resolves_fresh_set() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, chain.member, dec!(1)),
+        posting_params(journal.id(), chain.counter, chain.member, dec("1")),
     )
     .await?;
     tokio::time::sleep(CACHE_WARM).await;
@@ -283,7 +287,7 @@ async fn same_op_create_attach_post_resolves_fresh_set() -> anyhow::Result<()> {
         &mut op,
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, fresh_account.id(), dec!(3)),
+        posting_params(journal.id(), chain.counter, fresh_account.id(), dec("3")),
     )
     .await?;
     op.commit().await?;
@@ -292,8 +296,10 @@ async fn same_op_create_attach_post_resolves_fresh_set() -> anyhow::Result<()> {
         cala.balances()
             .find(journal.id(), fresh_set.id(), usd)
             .await?
-            .settled(),
-        dec!(3),
+            .balances()
+            .settled()
+            .number(),
+        dec("3"),
         "a set created+attached+posted in one op must receive the posting inline"
     );
 
@@ -333,7 +339,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, chain.member, dec!(1)),
+        posting_params(journal.id(), chain.counter, chain.member, dec("1")),
     )
     .await?;
     tokio::time::sleep(CACHE_WARM).await;
@@ -348,7 +354,7 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
         &mut op,
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, b.id(), dec!(5)),
+        posting_params(journal.id(), chain.counter, b.id(), dec("5")),
     )
     .await?;
     op.commit().await?;
@@ -357,15 +363,19 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
         cala.balances()
             .find(journal.id(), t.id(), usd)
             .await?
-            .settled(),
-        dec!(5)
+            .balances()
+            .settled()
+            .number(),
+        dec("5")
     );
     assert_eq!(
         cala.balances()
             .find(journal.id(), chain.s1, usd)
             .await?
-            .settled(),
-        dec!(6),
+            .balances()
+            .settled()
+            .number(),
+        dec("6"),
         "the same-op posting must fan through the edge added in the same op"
     );
 
@@ -374,15 +384,17 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, b.id(), dec!(5)),
+        posting_params(journal.id(), chain.counter, b.id(), dec("5")),
     )
     .await?;
     assert_eq!(
         cala.balances()
             .find(journal.id(), chain.s1, usd)
             .await?
-            .settled(),
-        dec!(11)
+            .balances()
+            .settled()
+            .number(),
+        dec("11")
     );
 
     // Posting 3: refresh installed -> memory path, same fan-out.
@@ -390,22 +402,26 @@ async fn same_op_add_member_set_then_stale_then_warm() -> anyhow::Result<()> {
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, b.id(), dec!(5)),
+        posting_params(journal.id(), chain.counter, b.id(), dec("5")),
     )
     .await?;
     assert_eq!(
         cala.balances()
             .find(journal.id(), chain.s1, usd)
             .await?
-            .settled(),
-        dec!(16)
+            .balances()
+            .settled()
+            .number(),
+        dec("16")
     );
     assert_eq!(
         cala.balances()
             .find(journal.id(), chain.s3, usd)
             .await?
-            .settled(),
-        dec!(16),
+            .balances()
+            .settled()
+            .number(),
+        dec("16"),
         "the whole chain above the grafted subtree must see every posting"
     );
 
@@ -442,7 +458,7 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, chain.member, dec!(1)),
+        posting_params(journal.id(), chain.counter, chain.member, dec("1")),
     )
     .await?;
     tokio::time::sleep(CACHE_WARM).await;
@@ -450,7 +466,9 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
         .balances()
         .find(journal.id(), chain.s1, usd)
         .await?
-        .settled();
+        .balances()
+        .settled()
+        .number();
 
     // Graft t under s1 and post to b — then ROLL BACK the whole op.
     let mut op = cala.begin_operation().await?;
@@ -461,7 +479,7 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
         &mut op,
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, b.id(), dec!(9)),
+        posting_params(journal.id(), chain.counter, b.id(), dec("9")),
     )
     .await?;
     drop(op); // rollback
@@ -474,21 +492,25 @@ async fn rolled_back_structure_change_does_not_poison_cache() -> anyhow::Result<
     cala.post_transaction(
         TransactionId::new(),
         &tx_code,
-        posting_params(journal.id(), chain.counter, b.id(), dec!(9)),
+        posting_params(journal.id(), chain.counter, b.id(), dec("9")),
     )
     .await?;
     assert_eq!(
         cala.balances()
             .find(journal.id(), t.id(), usd)
             .await?
-            .settled(),
-        dec!(9)
+            .balances()
+            .settled()
+            .number(),
+        dec("9")
     );
     assert_eq!(
         cala.balances()
             .find(journal.id(), chain.s1, usd)
             .await?
-            .settled(),
+            .balances()
+            .settled()
+            .number(),
         s1_before,
         "the rolled-back edge must not influence any later resolution"
     );
@@ -529,7 +551,7 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
         .post_transaction(
             TransactionId::new(),
             &tx_code,
-            posting_params(journal.id(), chain.counter, chain.member, dec!(2)),
+            posting_params(journal.id(), chain.counter, chain.member, dec("2")),
         )
         .await?;
     tokio::time::sleep(CACHE_WARM).await;
@@ -543,7 +565,7 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
         .post_transaction(
             TransactionId::new(),
             &tx_code,
-            posting_params(journal.id(), chain.counter, b.id(), dec!(2)),
+            posting_params(journal.id(), chain.counter, b.id(), dec("2")),
         )
         .await?;
     assert_eq!(
@@ -551,8 +573,10 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
             .balances()
             .find(journal.id(), chain.s1, usd)
             .await?
-            .settled(),
-        dec!(4),
+            .balances()
+            .settled()
+            .number(),
+        dec("4"),
         "a structure change committed by another instance must be visible immediately"
     );
     assert_eq!(
@@ -560,8 +584,10 @@ async fn cross_instance_structure_change_is_observed() -> anyhow::Result<()> {
             .balances()
             .find(journal.id(), t.id(), usd)
             .await?
-            .settled(),
-        dec!(2)
+            .balances()
+            .settled()
+            .number(),
+        dec("2")
     );
 
     Ok(())
@@ -578,7 +604,7 @@ async fn per_balance_exclusive_held(
     target: impl Into<AccountId>,
     currency: Currency,
 ) -> anyhow::Result<bool> {
-    let key = format!("{}{}{}", journal_id, target.into(), currency.code());
+    let key = format!("{}{}{}", journal_id, target.into(), currency.as_str());
     let held = sqlx::query_scalar::<_, bool>(
         r#"
         SELECT EXISTS (
@@ -623,7 +649,7 @@ async fn ancestor_lock_parity_between_fallback_and_memory_paths() -> anyhow::Res
             &mut op,
             TransactionId::new(),
             &tx_code,
-            posting_params(journal.id(), chain.counter, chain.member, dec!(1)),
+            posting_params(journal.id(), chain.counter, chain.member, dec("1")),
         )
         .await?;
 

@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use cala_types::{
+use crate::{
     balance::EffectiveBalanceSnapshot,
     primitives::{AccountId, Currency},
 };
@@ -16,7 +16,7 @@ pub struct AccountBalanceByCurrencyCursor {
 impl From<&AccountBalance> for AccountBalanceByCurrencyCursor {
     fn from(balance: &AccountBalance) -> Self {
         Self {
-            currency: balance.details.currency,
+            currency: balance.snapshot.currency(),
         }
     }
 }
@@ -24,7 +24,7 @@ impl From<&AccountBalance> for AccountBalanceByCurrencyCursor {
 impl From<&BalanceRange> for AccountBalanceByCurrencyCursor {
     fn from(range: &BalanceRange) -> Self {
         Self {
-            currency: range.close.details.currency,
+            currency: range.close.snapshot.currency(),
         }
     }
 }
@@ -38,8 +38,8 @@ pub struct AccountBalanceCursor {
 impl From<&AccountBalance> for AccountBalanceCursor {
     fn from(balance: &AccountBalance) -> Self {
         Self {
-            account_id: balance.details.account_id,
-            currency: balance.details.currency,
+            account_id: balance.snapshot.account_id(),
+            currency: balance.snapshot.currency(),
         }
     }
 }
@@ -47,8 +47,8 @@ impl From<&AccountBalance> for AccountBalanceCursor {
 impl From<&BalanceRange> for AccountBalanceCursor {
     fn from(range: &BalanceRange) -> Self {
         Self {
-            account_id: range.close.details.account_id,
-            currency: range.close.details.currency,
+            account_id: range.close.snapshot.account_id(),
+            currency: range.close.snapshot.currency(),
         }
     }
 }
@@ -66,11 +66,11 @@ pub struct EffectiveBalancesModifiedCursor {
 }
 
 impl From<&EffectiveBalanceSnapshot> for EffectiveBalancesModifiedCursor {
-    fn from(snapshot: &EffectiveBalanceSnapshot) -> Self {
+    fn from(effective: &EffectiveBalanceSnapshot) -> Self {
         Self {
-            account_id: snapshot.account_id,
-            currency: snapshot.currency,
-            effective: snapshot.effective,
+            account_id: effective.snapshot.account_id(),
+            currency: effective.snapshot.currency(),
+            effective: effective.effective,
         }
     }
 }

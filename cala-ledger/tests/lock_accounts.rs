@@ -1,7 +1,7 @@
 mod helpers;
 
+use helpers::dec_int;
 use rand::distr::{Alphanumeric, SampleString};
-use rust_decimal::Decimal;
 
 use cala_ledger::{
     posting::{PostingRejection, ValidatePostingRejection},
@@ -37,7 +37,7 @@ async fn blocks_transactions() -> anyhow::Result<()> {
     let locked_account = cala.accounts().find(sender_account.id()).await?;
     assert_eq!(
         locked_account.values().status,
-        cala_types::primitives::Status::Locked
+        cala_ledger::primitives::Status::Locked
     );
 
     let tx_code = Alphanumeric.sample_string(&mut rand::rng(), 32);
@@ -48,7 +48,7 @@ async fn blocks_transactions() -> anyhow::Result<()> {
     params.insert("journal_id", journal.id());
     params.insert("sender", sender_account.id());
     params.insert("recipient", recipient_account.id());
-    params.insert("amount", Decimal::from(100));
+    params.insert("amount", dec_int(100));
 
     let res = cala
         .post_transaction(TransactionId::new(), &tx_code, params.clone())

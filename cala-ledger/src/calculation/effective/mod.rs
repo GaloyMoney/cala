@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
-use cala_types::{
+use crate::{
     calculation::{CalculationBalanceId, Window},
     primitives::{AccountId, CalculationId, Currency, JournalId},
 };
@@ -149,13 +149,15 @@ impl CalculationEffectiveBalances {
         until: Option<NaiveDate>,
     ) -> Result<HashMap<CalculationBalanceId, BalanceRange>, CalaFault> {
         let ranges = self.repo.find_range_all(op, ids, from, until).await?;
-        Ok(ranges
-            .into_iter()
-            .filter_map(|(id, (start, start_version, end, end_version))| {
-                BalanceRange::from_bounds(start, start_version, end, end_version)
-                    .map(|range| (id, range))
-            })
-            .collect())
+        let mut ret = HashMap::new();
+        for (id, (start, start_version, end, end_version)) in ranges {
+            if let Some(range) =
+                BalanceRange::try_from_bounds(start, start_version, end, end_version)?
+            {
+                ret.insert(id, range);
+            }
+        }
+        Ok(ret)
     }
 
     /// Every `(currency, dimension tuple)` series of one account or set
@@ -250,7 +252,7 @@ impl CalculationEffectiveBalances {
         HashMap<CalculationBalanceId, EffectiveBalanceSeries>,
         Fail<InvalidEffectivePeriods, lanes!(Transient, Fatal)>,
     > {
-        let probes = ids.len().saturating_mul(periods.len() + 1);
+        let probes = ids.len().saturating_mul(periods.len().saturating_add(1));
         if probes > MAX_EFFECTIVE_PERIODS_WORK {
             return Err(InvalidEffectivePeriods.into());
         }
@@ -263,12 +265,15 @@ impl CalculationEffectiveBalances {
         ids: &[CalculationBalanceId],
         periods: &EffectivePeriods,
     ) -> Result<HashMap<CalculationBalanceId, EffectiveBalanceSeries>, CalaFault> {
-        Ok(self
+        let mut ret = HashMap::new();
+        for (id, cumulative) in self
             .find_cumulative_at_unchecked(op, ids, periods.dates())
             .await?
-            .into_iter()
-            .map(|(id, cumulative)| (id, project_series(periods, &cumulative)))
-            .collect())
+        {
+            let series = project_series(periods, &cumulative)?;
+            ret.insert(id, series);
+        }
+        Ok(ret)
     }
 
     /// The cumulative balances of one calculation series at every date in

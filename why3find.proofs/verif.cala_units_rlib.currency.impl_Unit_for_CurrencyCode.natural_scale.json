@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_natural_scale_CurrencyCode": {
+        "prover": "alt-ergo",
+        "time": 0.162
+      },
+      "vc_of_code": { "prover": "alt-ergo", "time": 0.19 }
+    }
+  }
+}

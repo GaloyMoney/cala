@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_mul_core_S": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_mul_into_F": { "prover": "alt-ergo", "time": 0.048 },
+      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

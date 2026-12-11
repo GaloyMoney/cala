@@ -66,15 +66,16 @@
 //! batches, not batching itself.
 
 use crate::error::CalaFault;
-use es_entity::errlanes::ResultExt;
+use es_entity::errlanes::{lanes, Fatal, FatalKind, Fault, ResultExt};
 
 use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 
-use cala_types::{
-    balance::BalanceSnapshot, journal::JournalValues, velocity::VelocityContextAccountValues,
+use crate::{
+    account::ScaleCeilings, balance::BalanceSnapshot, journal::JournalValues,
+    velocity::VelocityContextAccountValues,
 };
 
 use crate::{
@@ -103,7 +104,7 @@ const INSERT_SNAPSHOT_BATCH_SIZE: usize = 5_000;
 pub(super) struct BalanceKeys {
     pub journal_ids: Vec<JournalId>,
     pub account_ids: Vec<AccountId>,
-    pub currencies: Vec<&'static str>,
+    pub currencies: Vec<String>,
 }
 
 impl BalanceKeys {
@@ -119,7 +120,7 @@ impl BalanceKeys {
     ) {
         self.journal_ids.push(journal_id);
         self.account_ids.push(account_id);
-        self.currencies.push(currency.code());
+        self.currencies.push(currency.as_str().to_owned());
     }
 
     /// Deduped and sorted into the canonical acquisition order. Sorting here
@@ -161,6 +162,9 @@ pub(super) struct AccountMeta {
     pub locked: bool,
     pub eventually_consistent: bool,
     pub is_account_set: bool,
+    /// The account's per-currency scale ceiling overrides, from its latest
+    /// event's config.
+    pub scale_ceilings: ScaleCeilings,
 }
 
 /// Everything the flow reads, in one statement.
@@ -185,7 +189,7 @@ pub(super) struct AncestorState {
 struct SeedRow(AccountId, AccountSetId);
 
 #[derive(Deserialize)]
-struct AccountRow(AccountId, String, bool, bool);
+struct AccountRow(AccountId, String, bool, bool, Option<ScaleCeilings>);
 
 #[derive(Deserialize)]
 struct ControlRow(
@@ -207,13 +211,27 @@ struct EventRows {
 }
 
 impl EventRows {
-    fn push_initial(&mut self, id: uuid::Uuid, types: Vec<String>, events: Vec<serde_json::Value>) {
+    /// Stages the single initial event of a new entity. Anything other than
+    /// exactly one type and one serialised event is an internal invariant
+    /// failure: the `New...` conversions emit one initial event.
+    fn push_initial(
+        &mut self,
+        id: uuid::Uuid,
+        types: Vec<String>,
+        events: Vec<serde_json::Value>,
+    ) -> Result<(), Fatal> {
+        let (Ok([event_type]), Ok([event])) = (
+            <[String; 1]>::try_from(types),
+            <[serde_json::Value; 1]>::try_from(events),
+        ) else {
+            return Err(Fatal::new(FatalKind::Invariant)
+                .with_context("a new posting entity has exactly one initial event"));
+        };
         self.ids.push(id);
         self.sequences.push(1);
-        self.event_types
-            .push(types.into_iter().next().expect("one initial event"));
-        self.events
-            .push(events.into_iter().next().expect("one initial event"));
+        self.event_types.push(event_type);
+        self.events.push(event);
+        Ok(())
     }
 }
 
@@ -255,13 +273,13 @@ impl PostingRows {
         &mut self,
         new_tx: NewTransaction,
         now: DateTime<Utc>,
-    ) -> Transaction {
+    ) -> Result<Transaction, Fault<lanes!(Fatal)>> {
         use es_entity::{EntityEventsBuilder, IntoEvents, TryFromEvents};
         let mut events = new_tx.into_events(EntityEventsBuilder::__from_caller());
         let types = events.new_event_types();
         let serialized = events.serialize_new_events();
         events.mark_new_events_persisted_at(now);
-        let transaction = Transaction::try_from_events(events).expect("transaction hydration");
+        let transaction = Transaction::try_from_events(events)?;
 
         let values = transaction.values();
         self.transactions.ids.push(values.id);
@@ -275,17 +293,21 @@ impl PostingRows {
             .push(values.correlation_id.clone());
         self.transactions.effectives.push(values.effective);
         self.tx_events
-            .push_initial(values.id.into(), types, serialized);
-        transaction
+            .push_initial(values.id.into(), types, serialized)?;
+        Ok(transaction)
     }
 
-    pub(super) fn push_entry(&mut self, new_entry: NewEntry, now: DateTime<Utc>) -> Entry {
+    pub(super) fn push_entry(
+        &mut self,
+        new_entry: NewEntry,
+        now: DateTime<Utc>,
+    ) -> Result<Entry, Fault<lanes!(Fatal)>> {
         use es_entity::{EntityEventsBuilder, IntoEvents, TryFromEvents};
         let mut events = new_entry.into_events(EntityEventsBuilder::__from_caller());
         let types = events.new_event_types();
         let serialized = events.serialize_new_events();
         events.mark_new_events_persisted_at(now);
-        let entry = Entry::try_from_events(events).expect("entry hydration");
+        let entry = Entry::try_from_events(events)?;
 
         let values = entry.values();
         self.entries.ids.push(values.id);
@@ -293,8 +315,8 @@ impl PostingRows {
         self.entries.account_ids.push(values.account_id);
         self.entries.transaction_ids.push(values.transaction_id);
         self.entry_events
-            .push_initial(values.id.into(), types, serialized);
-        entry
+            .push_initial(values.id.into(), types, serialized)?;
+        Ok(entry)
     }
 }
 
@@ -302,25 +324,30 @@ impl PostingRows {
 struct SnapshotColumns {
     journal_ids: Vec<JournalId>,
     account_ids: Vec<AccountId>,
-    currencies: Vec<&'static str>,
-    versions: Vec<i32>,
+    currencies: Vec<String>,
+    versions: Vec<i64>,
     entry_ids: Vec<EntryId>,
     values: Vec<serde_json::Value>,
 }
 
-impl From<&[BalanceSnapshot]> for SnapshotColumns {
-    fn from(snapshots: &[BalanceSnapshot]) -> Self {
+impl TryFrom<&[BalanceSnapshot]> for SnapshotColumns {
+    type Error = super::error::PostWrite;
+
+    fn try_from(snapshots: &[BalanceSnapshot]) -> Result<Self, Self::Error> {
         let mut out = Self::default();
         for balance in snapshots {
-            out.journal_ids.push(balance.journal_id);
-            out.account_ids.push(balance.account_id);
-            out.currencies.push(balance.currency.code());
-            out.versions.push(balance.version as i32);
-            out.entry_ids.push(balance.entry_id);
+            out.journal_ids.push(balance.journal_id());
+            out.account_ids.push(balance.account_id());
+            out.currencies.push(balance.currency().as_str().to_owned());
+            out.versions.push(
+                i64::try_from(balance.version())
+                    .classify::<crate::error::IntegerOutOfColumnRange>()?,
+            );
+            out.entry_ids.push(balance.entry_id());
             out.values
-                .push(serde_json::to_value(balance).expect("Failed to serialize balance snapshot"));
+                .push(serde_json::to_value(balance).classify::<crate::error::CouldNotSerialize>()?);
         }
-        out
+        Ok(out)
     }
 }
 
@@ -390,14 +417,18 @@ impl PostingRepo {
             EC_SET_LOCK_CLASS,
             &keys.journal_ids as &[JournalId],
             &keys.account_ids as &[AccountId],
-            &keys.currencies as &[&str],
+            &keys.currencies as &[String],
             codes,
             manual_now,
         )
         .fetch_all(op.as_executor())
         .await?;
 
-        let now = rows.first().expect("anchor row always present").now;
+        // The query selects from a one-row anchor, so a missing row means
+        // the statement did not run as written.
+        let Some(now) = rows.first().map(|row| row.now) else {
+            return Err(sqlx::Error::RowNotFound);
+        };
         let mut template_versions = HashMap::new();
         for row in rows {
             if let (Some(code), Some(id), Some(version)) = (row.code, row.template_id, row.version)
@@ -445,7 +476,14 @@ impl PostingRepo {
                 ) AS "seeds",
                 (
                     SELECT jsonb_agg(jsonb_build_array(
-                        a.id, a.status::text, a.eventually_consistent, a.is_account_set
+                        a.id, a.status::text, a.eventually_consistent, a.is_account_set,
+                        (
+                            SELECT e.event -> 'values' -> 'config' -> 'scale_ceilings'
+                            FROM cala_account_events e
+                            WHERE e.id = a.id
+                            ORDER BY e.sequence DESC
+                            LIMIT 1
+                        )
                     ))
                     FROM cala_accounts a
                     WHERE a.id = ANY($1::uuid[])
@@ -481,7 +519,7 @@ impl PostingRepo {
             journal_ids as &[JournalId],
             &keys.journal_ids as &[JournalId],
             &keys.account_ids as &[AccountId],
-            &keys.currencies as &[&str],
+            &keys.currencies as &[String],
         )
         .fetch_one(op.as_executor())
         .await?;
@@ -528,7 +566,8 @@ impl PostingRepo {
             SELECT
                 (
                     SELECT jsonb_agg(jsonb_build_array(
-                        a.id, a.status::text, a.eventually_consistent, a.is_account_set
+                        a.id, a.status::text, a.eventually_consistent, a.is_account_set,
+                        NULL::jsonb
                     ))
                     FROM cala_accounts a
                     WHERE a.id = ANY($1::uuid[])
@@ -554,7 +593,7 @@ impl PostingRepo {
             set_account_ids as &[AccountId],
             &keys.journal_ids as &[JournalId],
             &keys.account_ids as &[AccountId],
-            &keys.currencies as &[&str],
+            &keys.currencies as &[String],
         )
         .fetch_one(op.as_executor())
         .await?;
@@ -591,15 +630,17 @@ impl PostingRepo {
         ),
         err(level = "warn")
     )]
+    // `PostWrite` carries `ApplyPostingRejection`; see `Postings::apply_prepared`.
+    #[allow(clippy::result_large_err)]
     pub(super) async fn insert_postings_and_balances_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         now: DateTime<Utc>,
         rows: &PostingRows,
         snapshots: &[BalanceSnapshot],
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), super::error::PostWrite> {
         let (head, rest) = snapshots.split_at(snapshots.len().min(INSERT_SNAPSHOT_BATCH_SIZE));
-        let balances = SnapshotColumns::from(head);
+        let balances = SnapshotColumns::try_from(head)?;
 
         sqlx::query!(
             r#"
@@ -632,7 +673,7 @@ impl PostingRepo {
                 INSERT INTO cala_balance_history
                     (journal_id, account_id, currency, version, latest_entry_id, values)
                 SELECT * FROM UNNEST(
-                    $20::uuid[], $21::uuid[], $22::text[], $23::int4[], $24::uuid[], $25::jsonb[]
+                    $20::uuid[], $21::uuid[], $22::text[], $23::int8[], $24::uuid[], $25::jsonb[]
                 )
                 RETURNING *
             )
@@ -676,7 +717,7 @@ impl PostingRepo {
             &rows.entry_events.events,
             &balances.journal_ids as &[JournalId],
             &balances.account_ids as &[AccountId],
-            &balances.currencies as &[&str],
+            &balances.currencies as &[String],
             &balances.versions,
             &balances.entry_ids as &[EntryId],
             &balances.values,
@@ -730,19 +771,20 @@ impl PostingRepo {
     }
 
     /// Overflow flush for [`Self::insert_postings_and_balances_in_op`]'s snapshot sub-batching.
+    #[allow(clippy::result_large_err)] // see `insert_postings_and_balances_in_op`
     async fn insert_snapshots_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         snapshots: &[BalanceSnapshot],
-    ) -> Result<(), sqlx::Error> {
-        let balances = SnapshotColumns::from(snapshots);
+    ) -> Result<(), super::error::PostWrite> {
+        let balances = SnapshotColumns::try_from(snapshots)?;
         sqlx::query!(
             r#"
             WITH new_snapshots AS (
                 INSERT INTO cala_balance_history
                     (journal_id, account_id, currency, version, latest_entry_id, values)
                 SELECT * FROM UNNEST(
-                    $1::uuid[], $2::uuid[], $3::text[], $4::int4[], $5::uuid[], $6::jsonb[]
+                    $1::uuid[], $2::uuid[], $3::text[], $4::int8[], $5::uuid[], $6::jsonb[]
                 )
                 RETURNING *
             )
@@ -767,7 +809,7 @@ impl PostingRepo {
             "#,
             &balances.journal_ids as &[JournalId],
             &balances.account_ids as &[AccountId],
-            &balances.currencies as &[&str],
+            &balances.currencies as &[String],
             &balances.versions,
             &balances.entry_ids as &[EntryId],
             &balances.values,
@@ -791,13 +833,14 @@ impl PostingRepo {
     fn index_accounts(rows: Vec<AccountRow>) -> HashMap<AccountId, AccountMeta> {
         rows.into_iter()
             .map(
-                |AccountRow(id, status, eventually_consistent, is_account_set)| {
+                |AccountRow(id, status, eventually_consistent, is_account_set, scale_ceilings)| {
                     (
                         id,
                         AccountMeta {
                             locked: status == "locked",
                             eventually_consistent,
                             is_account_set,
+                            scale_ceilings: scale_ceilings.unwrap_or_default(),
                         },
                     )
                 },
@@ -810,7 +853,7 @@ impl PostingRepo {
     ) -> HashMap<(JournalId, AccountId, Currency), BalanceSnapshot> {
         snapshots
             .into_iter()
-            .map(|s| ((s.journal_id, s.account_id, s.currency), s))
+            .map(|s| ((s.journal_id(), s.account_id(), s.currency()), s))
             .collect()
     }
 
