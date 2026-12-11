@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_InterestAccrual_U_Sc": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      }
+    }
+  }
+}

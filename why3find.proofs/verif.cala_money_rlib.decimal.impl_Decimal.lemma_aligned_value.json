@@ -1,8 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_lemma_aligned_value": { "prover": "alt-ergo", "time": 0.028 }
-    }
-  }
-}

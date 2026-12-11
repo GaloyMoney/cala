@@ -4,7 +4,10 @@
     "Coma": {
       "vc_available_value_C": { "prover": "alt-ergo", "time": 0.006 },
       "vc_exceeds_C": { "prover": "alt-ergo", "time": 0.008 },
-      "vc_gt_SignedDecimal": { "prover": "alt-ergo", "time": 0.008 }
+      "vc_gt_FixedPoint_AnyScale_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      }
     }
   }
 }

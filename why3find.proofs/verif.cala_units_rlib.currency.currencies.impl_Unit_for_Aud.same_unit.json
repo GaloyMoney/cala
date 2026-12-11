@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_same_unit_Aud": { "prover": "alt-ergo", "time": 0.004 } }
+  }
+}

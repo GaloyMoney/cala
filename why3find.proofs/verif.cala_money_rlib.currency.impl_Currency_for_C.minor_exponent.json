@@ -1,8 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_minor_exponent_C": { "prover": "alt-ergo", "time": 0.004 }
-    }
-  }
-}

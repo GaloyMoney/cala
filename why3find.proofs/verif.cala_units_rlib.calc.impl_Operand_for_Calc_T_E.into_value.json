@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_into_value_Calc_T_E": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_lift_FixedPoint_AnyScale_S": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_rescale_to_E": { "prover": "z3", "time": 0.077 },
+      "vc_rescale_to_Sc": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

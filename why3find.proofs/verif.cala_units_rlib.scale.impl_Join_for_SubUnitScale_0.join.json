@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_join_SubUnitScale": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

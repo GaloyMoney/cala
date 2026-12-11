@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_mul_int_Sc": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_mul_into_u64": { "prover": "alt-ergo", "time": 0.037 },
+      "vc_sign_magnitude_u64": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_finer_any": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_join_AnyScale": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_scale_AnyScale": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_scale_UnitScale": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_lift_Quantity_U_FixedPoint_Out_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_signed_sub_E": { "prover": "alt-ergo", "time": 0.16 },
+      "vc_signed_sub_U": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

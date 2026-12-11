@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clamped": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_parts": { "prover": "cvc5", "time": 0.106 },
+      "vc_stored_exponent": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

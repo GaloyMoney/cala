@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.172 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.172 },
+      "vc_from_code_C": { "prover": "alt-ergo", "time": 0.172 },
+      "vc_number_CurrencyCode": { "prover": "alt-ergo", "time": 0.171 },
+      "vc_pair_C": { "prover": "alt-ergo", "time": 0.171 },
+      "vc_try_into_currency_Sc": { "prover": "alt-ergo", "time": 0.408 },
+      "vc_unit_CurrencyCode": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

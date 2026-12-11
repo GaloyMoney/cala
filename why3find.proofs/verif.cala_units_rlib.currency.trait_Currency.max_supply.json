@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_code_Self": { "prover": "alt-ergo", "time": 0.168 },
+      "vc_max_supply": { "prover": "z3", "time": 0.005 },
+      "vc_max_supply_Self": { "prover": "cvc5", "time": 0.095 }
+    }
+  }
+}

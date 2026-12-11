@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_code_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_field_code_AccrualRejection": {
+        "prover": "alt-ergo",
+        "time": 0.002
+      }
+    }
+  }
+}

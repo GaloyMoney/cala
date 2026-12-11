@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_mul_floating_Sc": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_mul_into_FixedPoint_Sc2_S": { "prover": "z3", "time": 0.008 }
+    }
+  }
+}

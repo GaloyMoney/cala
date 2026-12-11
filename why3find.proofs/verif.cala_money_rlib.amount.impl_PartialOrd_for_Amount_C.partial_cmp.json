@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_cmp_Amount_C": { "prover": "alt-ergo", "time": 0.201 },
-      "vc_partial_cmp_Amount_C": { "prover": "z3", "time": 0.009 }
-    }
-  }
-}

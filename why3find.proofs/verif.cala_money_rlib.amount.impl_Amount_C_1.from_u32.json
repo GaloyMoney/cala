@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_from_u32_C": { "prover": "alt-ergo", "time": 0.006 },
-      "vc_from_units_C": { "prover": "alt-ergo", "time": 0.005 }
-    }
-  }
-}

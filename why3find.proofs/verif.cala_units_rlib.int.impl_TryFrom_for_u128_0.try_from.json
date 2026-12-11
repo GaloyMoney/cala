@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_try_from_u128": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_whole_rational_S": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

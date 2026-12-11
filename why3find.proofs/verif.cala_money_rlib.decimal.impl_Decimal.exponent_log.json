@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_exponent_log": { "prover": "alt-ergo", "time": 0.006 } }
-  }
-}

@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_cmp_exact_S": { "prover": "alt-ergo", "time": 0.029 },
+      "vc_cmp_products": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

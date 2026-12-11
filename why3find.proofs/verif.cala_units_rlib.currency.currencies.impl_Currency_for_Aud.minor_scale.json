@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_minor_scale_Aud": { "prover": "alt-ergo", "time": 0.005 } }
+  }
+}

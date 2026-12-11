@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_add": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_round_rest": { "prover": "z3", "time": 0.065 },
+      "vc_sub_fitting": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

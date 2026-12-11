@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_cmp_SignedDecimal": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_cmp_SignedDecimalAmount_C": { "prover": "z3", "time": 0.012 }
-    }
-  }
-}

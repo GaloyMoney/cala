@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_cmp_Amount_C": { "prover": "z3", "time": 0.013 } }
-  }
-}

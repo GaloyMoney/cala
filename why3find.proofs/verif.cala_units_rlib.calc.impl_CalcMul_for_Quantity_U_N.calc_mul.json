@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_mul_Quantity_U_N": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_checked_mul_U": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

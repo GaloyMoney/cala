@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_minor_marker_CurrencyCode": { "prover": "z3", "time": 0.028 },
+      "vc_minor_scale": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_of_code": { "prover": "alt-ergo", "time": 0.19 }
+    }
+  }
+}

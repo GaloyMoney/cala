@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_gcd_reduced": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_den_Unsigned": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_AboveWhole": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_num_Unsigned": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_try_from_Share": { "prover": "alt-ergo", "time": 0.024 },
+      "vc_try_new": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

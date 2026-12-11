@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_unscaled_in_NaturalScale": { "prover": "z3", "time": 0.005 },
+      "vc_minor_marker_C": { "prover": "alt-ergo", "time": 0.146 },
+      "vc_of_minor_C": { "prover": "alt-ergo", "time": 0.18 },
+      "vc_pair_C": { "prover": "alt-ergo", "time": 0.147 }
+    }
+  }
+}

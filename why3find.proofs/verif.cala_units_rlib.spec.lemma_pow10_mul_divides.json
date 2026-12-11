@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_pow10_mul_divides": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

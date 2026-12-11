@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_number_U": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_pair_U": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_split_share_U": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_split_units": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_split_unscaled_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unit_U": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unscaled_Sc": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

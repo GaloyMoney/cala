@@ -35,7 +35,7 @@
       "vc_elim_Some'0": { "prover": "z3", "time": 0.007 },
       "vc_get_Leg": { "prover": "z3", "time": 0.007 },
       "vc_group_total": { "prover": "z3", "time": 0.004 },
-      "vc_is_zero": { "prover": "z3", "time": 0.004 },
+      "vc_is_zero_AnyScale": { "prover": "z3", "time": 0.006 },
       "vc_len_Leg": { "prover": "z3", "time": 0.007 }
     }
   }

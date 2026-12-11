@@ -30,7 +30,7 @@
                   {
                     "tactic": "split_vc",
                     "children": [
-                      { "prover": "cvc5", "time": 0.222 },
+                      { "prover": "alt-ergo", "time": 0.282 },
                       { "prover": "z3", "time": 0.014 },
                       { "prover": "alt-ergo", "time": 1.3 },
                       { "prover": "z3", "time": 0.029 }

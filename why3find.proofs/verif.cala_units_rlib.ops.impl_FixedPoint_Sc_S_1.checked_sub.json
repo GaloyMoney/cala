@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_checked_sub_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_sub_from_A": { "prover": "alt-ergo", "time": 0.004 }
+    }
+  }
+}

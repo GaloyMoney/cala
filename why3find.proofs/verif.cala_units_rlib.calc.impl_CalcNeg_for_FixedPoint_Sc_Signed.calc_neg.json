@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_neg_FixedPoint_Sc_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      },
+      "vc_neg_Sc": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

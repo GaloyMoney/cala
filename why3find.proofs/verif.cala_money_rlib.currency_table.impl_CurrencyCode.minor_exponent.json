@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_minor_exponent": { "prover": "z3", "time": 0.288 } }
-  }
-}

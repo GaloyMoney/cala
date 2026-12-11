@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_sub_from_FixedPoint_Sc2_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.032
+      },
+      "vc_sub_signed_decimal_Sc": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

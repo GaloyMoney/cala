@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_div_core_Unsigned": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_divide_u64": { "prover": "cvc5", "time": 0.176 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_number_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_pair_U": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_to_rational_N": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_to_rational_u64": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_unit_U": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

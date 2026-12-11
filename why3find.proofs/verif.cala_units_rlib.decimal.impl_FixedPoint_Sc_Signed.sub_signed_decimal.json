@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_add_decimal_Sc": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_neg_Sc2": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_sub_signed_decimal_Sc": { "prover": "alt-ergo", "time": 0.029 }
+    }
+  }
+}

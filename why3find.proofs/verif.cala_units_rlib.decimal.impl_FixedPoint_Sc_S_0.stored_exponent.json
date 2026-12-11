@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_stored_exponent_Sc": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

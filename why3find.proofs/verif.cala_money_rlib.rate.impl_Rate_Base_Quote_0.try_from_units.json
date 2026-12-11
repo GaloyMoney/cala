@@ -1,8 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_try_from_units_Base": { "prover": "alt-ergo", "time": 0.008 }
-    }
-  }
-}

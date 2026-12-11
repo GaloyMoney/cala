@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_code_C": { "prover": "z3", "time": 0.005 },
-      "vc_currency_C": { "prover": "cvc5", "time": 0.119 }
-    }
-  }
-}

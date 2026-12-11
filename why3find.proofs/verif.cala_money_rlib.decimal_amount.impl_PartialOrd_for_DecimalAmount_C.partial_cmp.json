@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_cmp_DecimalAmount_C": { "prover": "z3", "time": 0.005 },
-      "vc_partial_cmp_DecimalAmount_C": { "prover": "z3", "time": 0.021 }
-    }
-  }
-}

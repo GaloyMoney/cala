@@ -1,0 +1,33 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_from_parts_Signed": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_scale_T": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_try_into_rational_T": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.013 },
+              { "prover": "alt-ergo", "time": 0.013 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "cvc5", "time": 0.216 },
+              { "prover": "alt-ergo", "time": 0.052 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.015 },
+              { "prover": "alt-ergo", "time": 0.013 },
+              { "prover": "alt-ergo", "time": 0.036 },
+              { "prover": "alt-ergo", "time": 0.011 }
+            ]
+          }
+        ]
+      },
+      "vc_unsigned_abs": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_widen": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

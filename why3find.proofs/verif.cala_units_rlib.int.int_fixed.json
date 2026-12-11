@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_raw": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_from_stored_AnyScale": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_int_fixed_S": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_sign_magnitude_I": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_amount_exponent_C": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_unit_exponent_C": { "prover": "alt-ergo", "time": 0.004 }
-    }
-  }
-}

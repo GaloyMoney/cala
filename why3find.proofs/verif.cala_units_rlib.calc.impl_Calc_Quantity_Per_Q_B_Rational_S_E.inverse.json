@@ -1,0 +1,15 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_inverse_E": { "prover": "alt-ergo", "time": 0.021 },
+      "vc_inverse_Q": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_lift_Quantity_Per_B_Q_Rational_S": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      }
+    }
+  }
+}

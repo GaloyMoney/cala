@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_den_log_T": { "prover": "alt-ergo", "time": 0.006 } }
+  }
+}

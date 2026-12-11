@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_same_unit_D": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_same_unit_N": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_same_unit_Per_N_D": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

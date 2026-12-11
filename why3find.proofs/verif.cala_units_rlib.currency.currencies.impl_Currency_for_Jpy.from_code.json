@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_from_code_Jpy": { "prover": "alt-ergo", "time": 0.163 },
+      "vc_ne_CurrencyCode": { "prover": "alt-ergo", "time": 0.003 }
+    }
+  }
+}

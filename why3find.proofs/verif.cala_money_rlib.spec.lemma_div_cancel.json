@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_lemma_div_cancel": { "prover": "z3", "time": 0.007 } }
-  }
-}

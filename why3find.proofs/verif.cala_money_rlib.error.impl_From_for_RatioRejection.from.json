@@ -1,8 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_from_RatioRejection": { "prover": "alt-ergo", "time": 0.005 }
-    }
-  }
-}

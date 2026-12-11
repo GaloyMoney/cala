@@ -5,8 +5,14 @@
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
       "vc_fit_add": { "prover": "alt-ergo", "time": 0.003 },
       "vc_fit_sub": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_is_err_SignedDecimal": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_is_ok_SignedDecimal": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_is_err_FixedPoint_AnyScale_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
+      "vc_is_ok_FixedPoint_AnyScale_Signed": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
       "vc_totals_fit": {
         "tactic": "compute_specified",
         "children": [
