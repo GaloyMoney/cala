@@ -56,7 +56,7 @@ Trusted items, all without contracts:
 | `FixedPoint::ZERO`, `FixedPoint::ONE`, `FixedPoint::ONE_HUNDRED`, `AtScale::STATIC`, the compile-time checks `AtScale::VALID` and `NonNegativeScale::VALID` | Creusot cannot expose a constant built from private fields or a `const fn`. Each constant has a contract-carrying function that proofs use instead (`zero()`, `scale()`). |
 | `FixedPoint::parse_literal`, `FixedPoint::literal_or_zero` (the `const fn`s behind `dec!` and `sdec!`) and `literal::parse_literal` | String content has no specification. A unit test compares the literal parser with `text::parse_decimal` on valid and invalid inputs. |
 | `CurrencyCode`: `as_str`, `kind`, the table lookup behind `FromStr` and `TryFrom`, `Display`, `Debug` | They match on or return string literals. Tests cover every code in the table. `minor_scale` and equality of `CurrencyCode` are proved (equality against the `u8` discriminant). |
-| `Display` and `FromStr` for `FixedPoint`, `text::parse_floating` | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: Creusot checks it for panics and overflow. |
+| `Display` and `FromStr` for `FixedPoint`, `text::parse_floating` | Formatting and `str` handling have no Creusot specification. The byte parser they call (`text::parse_decimal`) is **not** trusted: it is proved (T1). |
 | `format.rs` and `format_table.rs` | Text and data only. Unit tests pin the expected reference strings. |
 
 Not part of the Creusot run (behind cargo features or `cfg(test)`):
@@ -71,7 +71,7 @@ greatest common divisor; unit tests check equal values hash alike).
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1334 files for `cala-units` (1562 with `cala-core`'s 228).
+`why3find.proofs/`: 1342 files for `cala-units` (1570 with `cala-core`'s 228).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of
@@ -114,6 +114,7 @@ and `divisible_above` in `spec.rs`).
 | M5 | `allocate`: the parts add up exactly; each is its share rounded down or up | proved |
 | M6 | `NonZero` | proved |
 | M7 | Interest: `AnnualRate::from_percent` and `factor`, `simple_interest` (exact), `InterestAccrual::new`, `accrue`, `total` (exact) | proved |
+| T1 | `text::parse_decimal`, the byte parser behind `FromStr` and the Postgres text form, against `spells(s, units, exponent)` in `text.rs` (an optional `-`, then digits, or digits, `.` and `exponent` digits, worth `units`; `digits_value` reads digits most significant first). `Ok` gives the sign (`-` present), an exponent of at most 38 and the units the text spells. `InvalidDecimal` exactly when the text spells no value in range: every reading has units above `u128::MAX` or more than 38 places, or there is none. `push_digit`: `units * 10 + digit`, `None` exactly for a non-digit or an overflow | proved |
 | A1 | Each operation returns only the rejections its return type names, and each named rejection exactly when its condition holds | proved, except where a contract is marked one-directional (the `Overflow` of the decimal cores `mul_decimal` and `div_decimal`, `simple_interest`, `convert`, `InterestAccrual::total`, the integer accessors, the generic `round::<T>` / `rescale::<T>` error sides on quantities, the error sides of `Rational::signed_sub` / `saturating_sub` and of the signed `Rational` subtrahend) |
 
 ### Notes on the proofs

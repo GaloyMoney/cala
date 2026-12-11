@@ -1,0 +1,26 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_lemma_spells_ge": {
+        "tactic": "split_vc",
+        "children": [
+          { "prover": "alt-ergo", "time": 0.005 },
+          { "prover": "alt-ergo", "time": 0.014 },
+          { "prover": "alt-ergo", "time": 0.005 },
+          { "prover": "z3", "time": 0.363 },
+          { "prover": "alt-ergo", "time": 0.007 },
+          { "prover": "alt-ergo", "time": 0.023 },
+          { "prover": "alt-ergo", "time": 0.007 },
+          { "prover": "alt-ergo", "time": 0.007 },
+          { "prover": "alt-ergo", "time": 0.005 },
+          { "prover": "alt-ergo", "time": 0.007 },
+          {
+            "tactic": "compute_specified",
+            "children": [ { "prover": "z3", "time": 6.8 } ]
+          }
+        ]
+      }
+    }
+  }
+}
