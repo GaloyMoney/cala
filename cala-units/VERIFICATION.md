@@ -71,7 +71,7 @@ greatest common divisor; unit tests check equal values hash alike).
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1334 files for `cala-units` (1562 with `cala-core`'s 228).
+`why3find.proofs/`: 1336 files for `cala-units` (1564 with `cala-core`'s 228).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of
@@ -81,7 +81,7 @@ and `divisible_above` in `spec.rs`).
 | Id | Property | Status |
 |---|---|---|
 | R1 | `raw`: `pow10`, `checked_add`, `checked_sub`, `widen`, `narrow`, `mul_wide`, `div_wide`, `mul_div`, `cmp_scaled`, `cmp_products`, `strip_zeros` | proved |
-| R5 | `raw::gcd` computes `gcd_log` (Euclid in logic); `raw::lowest_terms` divides both by it and the result is in lowest terms (`gcd_log == 1`), keeps the value, and is unchanged for a fraction already in lowest terms. The number theory (`gcd` divides both, is homogeneous, is symmetric) is proved in `spec.rs` with no trusted step | proved |
+| R5 | `raw::gcd` computes `gcd_log` (Euclid in logic); `raw::lowest_terms` divides both by it and the result is in lowest terms (`gcd_log == 1`), keeps the value, and is unchanged for a fraction already in lowest terms. The number theory (`gcd` divides both, is homogeneous, is symmetric, and every common divisor divides it, `lemma_gcd_greatest`) is proved in `spec.rs` with no trusted step. A value has exactly one fraction in lowest terms (`lemma_lowest_terms_unique`: two lowest-terms fractions with equal cross products have the same numerator and denominator), proved from homogeneity alone | proved |
 | R2 | `raw::round_rest`: rounding `(q·d + r)/d` returns the rounded quotient and a remainder with `q·d + r == n·d ± rest` | proved |
 | R3 | `raw::cross_up`, `raw::cross_down`: `wide(high, low)·10^k / d` and `wide / (d·10^k)` rounded, on 256-bit intermediates, with the remainder; `None` **exactly** when the rounded quotient does not fit (or `d·10^k` does not, for `cross_down`) | proved |
 | R4 | `raw::narrow_round`: `units / 10^k` rounded for `k` up to 76 | proved |

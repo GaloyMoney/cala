@@ -569,6 +569,49 @@ pub fn lemma_gcd_reduced(n: Int, m: Int, g: Int) {
     }
 }
 
+/// A value has one fraction in lowest terms: two fractions in lowest terms
+/// with equal cross products, `a / b` and `c / d`, are the same fraction.
+/// `gcd(d * a, d * b) == d` and `gcd(b * c, b * d) == b` are the greatest
+/// common divisor of one pair.
+#[logic]
+#[requires(a >= 0 && c >= 0 && b >= 1 && d >= 1)]
+#[requires(gcd_log(a, b) == 1 && gcd_log(c, d) == 1)]
+#[requires(a * d == c * b)]
+#[ensures(a == c && b == d)]
+pub fn lemma_lowest_terms_unique(a: Int, b: Int, c: Int, d: Int) {
+    pearlite! {
+        lemma_gcd_mul(a, b, d);
+        lemma_gcd_mul(c, d, b);
+        proof_assert!(d * a == b * c && d * b == b * d);
+        proof_assert!(gcd_log(d * a, d * b) == gcd_log(b * c, b * d));
+        proof_assert!(d * 1 == b * 1);
+        proof_assert!(a * d == c * d);
+        lemma_scale_cmp(a, c, d)
+    }
+}
+
+/// The greatest common divisor is the greatest: a common divisor `c >= 1` of
+/// `a` and `b` divides it.
+#[logic]
+#[requires(a >= 0 && b >= 0 && c >= 1 && a % c == 0 && b % c == 0)]
+#[ensures(gcd_log(a, b) % c == 0)]
+pub fn lemma_gcd_greatest(a: Int, b: Int, c: Int) {
+    pearlite! {
+        lemma_div_exact(a, c);
+        lemma_div_exact(b, c);
+        proof_assert!(a / c >= 0 && b / c >= 0);
+        lemma_gcd_mul(a / c, b / c, c);
+        proof_assert!(c * (a / c) == a && c * (b / c) == b);
+        proof_assert!(gcd_log(a, b) == c * gcd_log(a / c, b / c));
+        if a / c == 0 && b / c == 0 {
+            proof_assert!(a == 0 && b == 0 && gcd_log(a, b) == 0)
+        } else {
+            lemma_gcd_divides(a / c, b / c);
+            lemma_div_unique(gcd_log(a, b), c, gcd_log(a / c, b / c), 0)
+        }
+    }
+}
+
 /// The greatest common divisor is symmetric.
 #[logic]
 #[requires(a >= 0 && b >= 0)]
