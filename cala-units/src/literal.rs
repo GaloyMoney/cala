@@ -73,32 +73,34 @@ pub(crate) const fn parse_literal(text: &str) -> Option<(bool, u128, u8)> {
     Some((negative, units, exponent))
 }
 
-/// A [`Decimal`](crate::Decimal) from a literal, checked when the program is
-/// built. The exponent is the number of digits written after the point.
+/// An unsigned [`Decimal`](crate::Decimal) from a literal, checked when the
+/// program is built. The scale is the number of digits written after the
+/// point.
 ///
 /// ```
-/// use cala_money::{dec, Decimal};
+/// use cala_units::{dec, Decimal};
 /// let rate: Decimal = dec!(3.65);
-/// assert_eq!((rate.units(), rate.exponent()), (365, 2));
-/// assert_eq!(dec!(1_000).units(), 1000);
+/// assert_eq!((rate.unscaled(), rate.scale()), (365, 2));
+/// assert_eq!(dec!(1_000).unscaled(), 1000);
 /// const FEE: Decimal = dec!(0.50);
-/// assert_eq!((FEE.units(), FEE.exponent()), (50, 2));
+/// assert_eq!((FEE.unscaled(), FEE.scale()), (50, 2));
 /// ```
 ///
 /// A literal that is not a non-negative decimal does not build:
 ///
 /// ```compile_fail
-/// let _ = cala_money::dec!(-1.5);
+/// let _ = cala_units::dec!(-1.5);
 /// ```
 ///
 /// ```compile_fail
-/// let _ = cala_money::dec!(1e5);
+/// let _ = cala_units::dec!(1e5);
 /// ```
 #[macro_export]
 macro_rules! dec {
     ($($literal:tt)+) => {
         const {
-            let parsed = $crate::Decimal::parse_literal(stringify!($($literal)+));
+            let parsed =
+                $crate::Decimal::parse_literal(stringify!($($literal)+));
             assert!(parsed.is_some(), "not a non-negative decimal literal");
             $crate::Decimal::literal_or_zero(parsed)
         }
@@ -109,21 +111,22 @@ macro_rules! dec {
 /// program is built.
 ///
 /// ```
-/// use cala_money::{sdec, SignedDecimal};
+/// use cala_units::{sdec, SignedDecimal};
 /// let loss: SignedDecimal = sdec!(-12.5);
 /// assert!(loss.is_negative());
-/// assert_eq!((loss.units(), loss.exponent()), (125, 1));
+/// assert_eq!((loss.unscaled(), loss.scale()), (125, 1));
 /// assert!(!sdec!(-0).is_negative());
 /// ```
 ///
 /// ```compile_fail
-/// let _ = cala_money::sdec!(1.2.3);
+/// let _ = cala_units::sdec!(1.2.3);
 /// ```
 #[macro_export]
 macro_rules! sdec {
     ($($literal:tt)+) => {
         const {
-            let parsed = $crate::SignedDecimal::parse_literal(stringify!($($literal)+));
+            let parsed =
+                $crate::SignedDecimal::parse_literal(stringify!($($literal)+));
             assert!(parsed.is_some(), "not a decimal literal");
             $crate::SignedDecimal::literal_or_zero(parsed)
         }
@@ -133,6 +136,7 @@ macro_rules! sdec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::{Decimal, SignedDecimal};
 
     #[test]
@@ -180,14 +184,14 @@ mod tests {
     #[test]
     fn the_macros_build_constants() {
         const RATE: Decimal = crate::dec!(3.65);
-        assert_eq!((RATE.units(), RATE.exponent()), (365, 2));
-        assert_eq!(crate::dec!(1_000).units(), 1000);
-        assert_eq!(crate::dec!(0.50).exponent(), 2);
+        assert_eq!((RATE.unscaled(), RATE.scale()), (365, 2));
+        assert_eq!(crate::dec!(1_000).unscaled(), 1000);
+        assert_eq!(crate::dec!(0.50).scale(), 2);
         const LOSS: SignedDecimal = crate::sdec!(-12.5);
         assert!(LOSS.is_negative());
-        assert_eq!((LOSS.units(), LOSS.exponent()), (125, 1));
+        assert_eq!((LOSS.unscaled(), LOSS.scale()), (125, 1));
         assert!(!crate::sdec!(-0).is_negative());
-        assert_eq!(crate::sdec!(7).units(), 7);
+        assert_eq!(crate::sdec!(7).unscaled(), 7);
         assert_eq!(RATE, "3.65".parse::<Decimal>().unwrap());
     }
 }

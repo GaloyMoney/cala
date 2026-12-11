@@ -1,6 +1,6 @@
 //! The raw core: total functions on plain integers.
 //!
-//! This is the proved kernel of `cala-money`; the typed layers above it turn
+//! This is the proved kernel of `cala-units`; the typed layers above it turn
 //! its `None` into the right rejection. It follows strict rules so that the
 //! prover can read it:
 //!
@@ -86,10 +86,24 @@ const POWERS_OF_TEN: [u128; 39] = [
     100000000000000000000000000000000000000,
 ];
 
-/// How a division result is rounded, for a non-negative value.
+/// How a result is rounded to a multiple of the target step. The first three
+/// modes round the magnitude and keep the sign, so a value and its negation
+/// round to negations of each other; `Ceiling` and `Floor` are directed
+/// (toward positive and negative infinity), whatever the sign.
+///
+/// | Mode | 1.4 | 1.5 | 1.6 | -1.4 | -1.5 | -1.6 |
+/// |---|---|---|---|---|---|---|
+/// | `TowardZero` | 1 | 1 | 1 | -1 | -1 | -1 |
+/// | `AwayFromZero` | 2 | 2 | 2 | -2 | -2 | -2 |
+/// | `HalfAwayFromZero` | 1 | 2 | 2 | -1 | -2 | -2 |
+/// | `Ceiling` | 2 | 2 | 2 | -1 | -1 | -1 |
+/// | `Floor` | 1 | 1 | 1 | -2 | -2 | -2 |
+///
+/// On a value that is not negative `Ceiling` equals `AwayFromZero` and
+/// `Floor` equals `TowardZero`; below zero they swap.
 ///
 /// Text form (feature `strum`, and the serde and schema forms): `toward_zero`,
-/// `away_from_zero`, `half_away_from_zero`.
+/// `away_from_zero`, `half_away_from_zero`, `ceiling`, `floor`.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 #[cfg_attr(
@@ -103,12 +117,41 @@ const POWERS_OF_TEN: [u128; 39] = [
     strum(serialize_all = "snake_case")
 )]
 pub enum Rounding {
-    /// Round down (`floor`).
+    /// Toward zero (truncation): the magnitude is rounded down, so the result
+    /// is never further from zero than the original. `1.9` gives `1`, `-1.9`
+    /// gives `-1`. Not `Floor`, which gives `-2` for `-1.9`.
     TowardZero,
-    /// Round up (`ceil`) unless the division is exact.
+    /// Away from zero: the magnitude is rounded up unless the value is
+    /// already exact, so the result is never nearer zero than the original.
+    /// `1.1` gives `2`, `-1.1` gives `-2`. Not `Ceiling`, which gives `-1`
+    /// for `-1.1`.
     AwayFromZero,
-    /// Round to the nearest integer; exact halves round up.
+    /// To the nearest; an exact half goes away from zero. `1.5` gives `2`,
+    /// `-1.5` gives `-2`, `1.4` gives `1`.
     HalfAwayFromZero,
+    /// Toward positive infinity: the least value at the target scale not
+    /// below the original. `1.1` gives `2`, `-1.1` gives `-1`.
+    Ceiling,
+    /// Toward negative infinity: the greatest value at the target scale not
+    /// above the original. `1.9` gives `1`, `-1.9` gives `-2`.
+    Floor,
+}
+
+impl Rounding {
+    /// The rounding of the magnitude of a value of the given sign:
+    /// `Ceiling` and `Floor` swap direction below zero.
+    #[cfg_attr(creusot, ensures(result == signed_rounding(self, negative)))]
+    pub(crate) fn for_sign(self, negative: bool) -> Rounding {
+        if negative {
+            match self {
+                Rounding::Ceiling => Rounding::Floor,
+                Rounding::Floor => Rounding::Ceiling,
+                r => r,
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// `10^k`. `None` when `k > 38`.
@@ -146,49 +189,78 @@ pub(crate) fn checked_sub(a: u128, b: u128) -> Option<u128> {
     a.checked_sub(b)
 }
 
-/// The greatest common divisor of `a` and `b`, by Euclid. Zero only when
-/// both are zero.
-///
-/// The contract says only that the result is not zero when `b` is not. That
-/// it divides both, and is the greatest such number, is tested and not
-/// proved; [`div_exact`] lets a caller check the division instead of
-/// relying on it.
+/// The greatest common divisor of `a` and `b`, by Euclid: `gcd_log`. Zero
+/// only when both are zero.
+#[cfg_attr(creusot, ensures(result@ == gcd_log(a@, b@)))]
 #[cfg_attr(creusot, ensures(b@ != 0 ==> result@ != 0))]
 // `y != 0` inside the loop, so the remainder is defined; Creusot proves it.
 #[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn gcd(a: u128, b: u128) -> u128 {
     let mut x = a;
     let mut y = b;
-    #[cfg_attr(creusot, invariant(b@ != 0 ==> x@ != 0 || y@ != 0))]
+    #[cfg_attr(creusot, invariant(gcd_log(x@, y@) == gcd_log(a@, b@)))]
     #[cfg_attr(creusot, variant(y@))]
     while y != 0 {
         let rest = x % y;
+        proof_assert!(gcd_log(x@, y@) == gcd_log(y@, rest@));
         x = y;
         y = rest;
     }
+    proof_assert!(b@ != 0 ==> {
+        lemma_gcd_divides(a@, b@);
+        x@ != 0
+    });
     x
 }
 
-/// `a / d` when `d` divides `a`: `Some(q)` gives `q * d == a` and `d != 0`.
-#[cfg_attr(creusot, ensures(match result {
-    Some(q) => d@ != 0 && q@ * d@ == a@,
-    None => true,
-}))]
-pub(crate) fn div_exact(a: u128, d: u128) -> Option<u128> {
-    let q = match a.checked_div(d) {
-        Some(q) => q,
-        None => return None,
-    };
-    match q.checked_mul(d) {
-        Some(back) => {
-            if back == a {
-                Some(q)
-            } else {
-                None
-            }
-        }
-        None => None,
-    }
+/// `a / b` in lowest terms, for `b != 0`: both divided by `g = gcd(a, b)`.
+/// The pair is `(a / g, b / g)`, keeps the value, and is unchanged when the
+/// fraction is already in lowest terms.
+#[cfg_attr(creusot, requires(b@ != 0))]
+#[cfg_attr(creusot, ensures(
+    result.0@ == a@ / gcd_log(a@, b@) && result.1@ == b@ / gcd_log(a@, b@)
+        && result.0@ * gcd_log(a@, b@) == a@ && result.1@ * gcd_log(a@, b@) == b@
+        && gcd_log(a@, b@) >= 1
+        && result.1@ >= 1 && result.0@ <= a@ && result.1@ <= b@
+        && result.0@ * b@ == a@ * result.1@
+        && (result.0@ == 0) == (a@ == 0)
+        && gcd_log(result.0@, result.1@) == 1
+        && (gcd_log(a@, b@) == 1 ==> result.0@ == a@ && result.1@ == b@)
+))]
+// `g != 0` (it divides `b != 0`); Creusot proves the divisions defined.
+#[allow(clippy::arithmetic_side_effects)]
+pub(crate) fn lowest_terms(a: u128, b: u128) -> (u128, u128) {
+    let g = gcd(a, b);
+    proof_assert!({
+        lemma_gcd_divides(a@, b@);
+        g@ >= 1 && a@ % g@ == 0 && b@ % g@ == 0
+    });
+    let n = a / g;
+    let d = b / g;
+    proof_assert!({
+        lemma_div_exact(a@, g@);
+        lemma_div_exact(b@, g@);
+        n@ * g@ == a@ && d@ * g@ == b@
+    });
+    proof_assert!(gcd_log(n@ * g@, d@ * g@) == g@);
+    proof_assert!({
+        lemma_gcd_reduced(n@, d@, g@);
+        gcd_log(n@, d@) == 1
+    });
+    proof_assert!(d@ >= 1);
+    proof_assert!({
+        lemma_mul_grows(n@, g@);
+        lemma_mul_grows(d@, g@);
+        n@ <= a@ && d@ <= b@
+    });
+    proof_assert!({
+        lemma_mul_assoc(n@, d@, g@);
+        lemma_mul_swap(n@, d@, g@);
+        n@ * (d@ * g@) == (n@ * g@) * d@
+    });
+    proof_assert!(n@ * b@ == a@ * d@);
+    proof_assert!(g@ == 1 ==> n@ == a@ && d@ == b@);
+    (n, d)
 }
 
 /// `units * 10^k`. `None` when `k > 38` or the product overflows.
@@ -242,6 +314,9 @@ pub(crate) fn narrow(units: u128, k: u8) -> Option<(u128, u128)> {
         && w@ == units@ / pow10_spec(k@),
     None => k@ > 38 || units@ % pow10_spec(k@) != 0,
 }))]
+// Used by the round-trip law; no program path needs it since the crossings
+// moved to `round_rest`.
+#[cfg(any(creusot, test))]
 pub(crate) fn narrow_exact(units: u128, k: u8) -> Option<u128> {
     match narrow(units, k) {
         None => None,
@@ -556,11 +631,11 @@ pub(crate) fn div_wide(high: u128, low: u128, den: u128) -> Option<(u128, u128)>
 /// `HalfAwayFromZero` is `floor((2 * value * num + den) / (2 * den))`.
 #[cfg_attr(creusot, ensures(den@ == 0 ==> result == None))]
 #[cfg_attr(creusot, ensures(den@ != 0 ==> match rounding {
-    Rounding::TowardZero => match result {
+    Rounding::TowardZero | Rounding::Floor => match result {
         Some(q) => q@ == (value@ * num@) / den@,
         None => (value@ * num@) / den@ > u128::MAX@,
     },
-    Rounding::AwayFromZero => match result {
+    Rounding::AwayFromZero | Rounding::Ceiling => match result {
         Some(q) => q@ == ceil_div(value@ * num@, den@),
         None => ceil_div(value@ * num@, den@) > u128::MAX@,
     },
@@ -577,8 +652,8 @@ pub(crate) fn mul_div(value: u128, num: u128, den: u128, rounding: Rounding) -> 
     match div_wide(high, low, den) {
         None => None,
         Some((quotient, remainder)) => match rounding {
-            Rounding::TowardZero => Some(quotient),
-            Rounding::AwayFromZero => {
+            Rounding::TowardZero | Rounding::Floor => Some(quotient),
+            Rounding::AwayFromZero | Rounding::Ceiling => {
                 if remainder == 0 {
                     Some(quotient)
                 } else {
@@ -628,6 +703,9 @@ pub(crate) fn cmp_products(a: u128, b: u128, c: u128, d: u128) -> Ordering {
     Some(q) => q@ == round_div(value@ * pow10_spec(k@), den@, rounding),
     None => round_div(value@ * pow10_spec(k@), den@, rounding) > u128::MAX@,
 }))]
+// Kept proved and tested for the crossings that may use it; no program path
+// calls it since `cross_up` took over.
+#[cfg(any(creusot, test))]
 pub(crate) fn div_up(value: u128, k: u8, den: u128, rounding: Rounding) -> Option<u128> {
     if den == 0 {
         return None;
@@ -761,6 +839,8 @@ pub(crate) fn div_up(value: u128, k: u8, den: u128, rounding: Rounding) -> Optio
         && q@ == round_div(value@, den@ * pow10_spec(k@), rounding),
     None => den@ == 0 || k@ > 38,
 }))]
+// As `div_up`: no program path calls it since `cross_down` took over.
+#[cfg(any(creusot, test))]
 pub(crate) fn div_down(value: u128, den: u128, k: u8, rounding: Rounding) -> Option<u128> {
     if den == 0 || k > MAX_DIGITS {
         return None;
@@ -792,8 +872,8 @@ pub(crate) fn div_down(value: u128, den: u128, k: u8, rounding: Rounding) -> Opt
                 true
             });
             match rounding {
-                Rounding::TowardZero => Some(0),
-                Rounding::AwayFromZero => {
+                Rounding::TowardZero | Rounding::Floor => Some(0),
+                Rounding::AwayFromZero | Rounding::Ceiling => {
                     if value == 0 {
                         Some(0)
                     } else {
@@ -855,6 +935,8 @@ pub(crate) fn div_down(value: u128, den: u128, k: u8, rounding: Rounding) -> Opt
         && q@ == round_div(a@ * b@, pow10_spec(38) * pow10_spec(j@), rounding),
     None => true,
 }))]
+// As `div_up`: the old decimal multiply used it; the crossings do not.
+#[cfg(any(creusot, test))]
 pub(crate) fn mul_down_wide(a: u128, b: u128, j: u8, rounding: Rounding) -> Option<u128> {
     if j == 0 {
         return None;
@@ -903,8 +985,8 @@ pub(crate) fn mul_down_wide(a: u128, b: u128, j: u8, rounding: Rounding) -> Opti
         true
     });
     match rounding {
-        Rounding::TowardZero => Some(whole),
-        Rounding::AwayFromZero => {
+        Rounding::TowardZero | Rounding::Floor => Some(whole),
+        Rounding::AwayFromZero | Rounding::Ceiling => {
             proof_assert!((rest@ * first@ + r1@ == 0) == (rest@ == 0 && r1@ == 0));
             if rest == 0 && r1 == 0 {
                 Some(whole)
@@ -937,6 +1019,290 @@ pub(crate) fn mul_down_wide(a: u128, b: u128, j: u8, rounding: Rounding) -> Opti
             } else {
                 Some(whole)
             }
+        }
+    }
+}
+
+/// Rounds `(q * d + r) / d`, for `r < d`, and returns what is left:
+/// `(n, rest, below)` with `q * d + r == n * d + rest` when `below` is false
+/// and `n * d - rest` when it is true. `None` exactly when the rounded
+/// quotient does not fit.
+#[cfg_attr(creusot, requires(d@ > 0 && r@ < d@))]
+#[cfg_attr(creusot, ensures(match result {
+    Some((n, rest, below)) => n@ == round_div(q@ * d@ + r@, d@, rounding)
+        && rest@ < d@
+        && q@ * d@ + r@ == n@ * d@ + (if below { -rest@ } else { rest@ })
+        && (rest@ == 0 ==> !below)
+        && ((rest@ == 0) == (r@ == 0)),
+    None => round_div(q@ * d@ + r@, d@, rounding) > u128::MAX@,
+}))]
+pub(crate) fn round_rest(
+    q: u128,
+    r: u128,
+    d: u128,
+    rounding: Rounding,
+) -> Option<(u128, u128, bool)> {
+    proof_assert!({
+        lemma_div_unique(q@ * d@ + r@, d@, q@, r@);
+        lemma_round_half(q@ * d@ + r@, d@, q@, r@);
+        true
+    });
+    let up = match rounding {
+        Rounding::TowardZero | Rounding::Floor => false,
+        Rounding::AwayFromZero | Rounding::Ceiling => r != 0,
+        Rounding::HalfAwayFromZero => r >= sub_fitting(d, r),
+    };
+    if !up {
+        return Some((q, r, false));
+    }
+    proof_assert!(r@ > 0);
+    match checked_add(q, 1) {
+        Some(n) => Some((n, sub_fitting(d, r), true)),
+        None => None,
+    }
+}
+
+/// For `39 <= k <= 76`, `10^k` is more than twice any `u128`.
+#[cfg_attr(creusot, requires(39 <= k@ && k@ <= 76))]
+#[cfg_attr(creusot, ensures(2 * units@ < pow10_spec(k@)))]
+// `units` is read only by the contract.
+#[allow(unused_variables)]
+pub(crate) fn far_power(units: u128, k: u8) {
+    // Only the proof reads `first`: `pow10` states its value.
+    #[allow(unused_variables)]
+    let first = match pow10(MAX_DIGITS) {
+        Some(first) => first,
+        None => {
+            proof_assert!(false);
+            return;
+        }
+    };
+    proof_assert!({
+        lemma_pow10_add(38, k@ - 38);
+        lemma_pow10_pos(k@ - 39);
+        true
+    });
+    proof_assert!(pow10_spec(k@ - 38) == 10 * pow10_spec(k@ - 39));
+    proof_assert!(pow10_spec(k@ - 38) >= 10);
+    proof_assert!(pow10_spec(k@) == first@ * pow10_spec(k@ - 38));
+    proof_assert!({
+        lemma_mul_mono(10, pow10_spec(k@ - 38), first@);
+        true
+    });
+    proof_assert!(pow10_spec(k@) >= 10 * first@);
+    proof_assert!({
+        lemma_pow10_38();
+        true
+    });
+    proof_assert!(first@ == 100000000000000000000000000000000000000);
+    proof_assert!(2 * units@ < 10 * first@);
+}
+
+/// `units / 10^k` rounded as asked, for `k <= 76`, with what is left over:
+/// `(c, rest, below)` with `units == c * 10^k + rest`, or `- rest` when
+/// `below`. `None` exactly when `k > 76`, or when `k > 38`, the rounding is
+/// away from zero and `units` is not zero (the remainder `10^k - units` does
+/// not fit).
+#[cfg_attr(creusot, ensures(match result {
+    Some((c, rest, below)) => k@ <= 76
+        && c@ == round_div(units@, pow10_spec(k@), rounding)
+        && units@ == c@ * pow10_spec(k@) + (if below { -rest@ } else { rest@ })
+        && ((rest@ == 0) == (units@ % pow10_spec(k@) == 0))
+        && (rest@ == 0 ==> !below)
+        && !(k@ > 38 && rounds_up(rounding) && units@ != 0),
+    None => k@ > 76 || (k@ > 38 && rounds_up(rounding) && units@ != 0),
+}))]
+pub(crate) fn narrow_round(units: u128, k: u8, rounding: Rounding) -> Option<(u128, u128, bool)> {
+    match pow10(k) {
+        Some(p) => {
+            proof_assert!({
+                lemma_pow10_pos(k@);
+                true
+            });
+            let (q, r) = match narrow(units, k) {
+                Some(parts) => parts,
+                None => return None,
+            };
+            proof_assert!(units@ == q@ * p@ + r@);
+            proof_assert!(units@ <= p@ * units@);
+            proof_assert!({
+                lemma_round_div_upper(units@, p@, units@, rounding);
+                true
+            });
+            match round_rest(q, r, p, rounding) {
+                Some(parts) => Some(parts),
+                None => {
+                    proof_assert!(false);
+                    None
+                }
+            }
+        }
+        None => {
+            if k > 76 {
+                return None;
+            }
+            far_power(units, k);
+            proof_assert!({
+                lemma_pow10_pos(k@);
+                lemma_div_unique(units@, pow10_spec(k@), 0, units@);
+                lemma_div_unique(
+                    2 * units@ + pow10_spec(k@),
+                    2 * pow10_spec(k@),
+                    0,
+                    2 * units@ + pow10_spec(k@),
+                );
+                true
+            });
+            proof_assert!(units@ / pow10_spec(k@) == 0 && units@ % pow10_spec(k@) == units@);
+            proof_assert!(round_half(units@, pow10_spec(k@)) == 0);
+            match rounding {
+                Rounding::AwayFromZero | Rounding::Ceiling => {
+                    if units != 0 {
+                        return None;
+                    }
+                    proof_assert!(ceil_div(0, pow10_spec(k@)) == 0);
+                    Some((0, 0, false))
+                }
+                Rounding::TowardZero | Rounding::Floor => Some((0, units, false)),
+                Rounding::HalfAwayFromZero => Some((0, units, false)),
+            }
+        }
+    }
+}
+
+/// `(high * 2^128 + low) * 10^k / d`, rounded as asked, for `k <= 38`, with
+/// what is left over (as [`round_rest`]): the remainder is below `d`. `None`
+/// exactly when `d == 0`, `k > 38`, or the rounded quotient does not fit.
+///
+/// Computed in two steps, each with a 256-bit intermediate: the integer part
+/// of the 256-bit value over `d`, then the remainder times `10^k` over `d`.
+#[cfg_attr(creusot, ensures(match result {
+    Some((n, rest, below)) => d@ != 0 && k@ <= 38
+        && n@ == round_div(wide(high@, low@) * pow10_spec(k@), d@, rounding)
+        && rest@ < d@
+        && wide(high@, low@) * pow10_spec(k@) == n@ * d@ + (if below { -rest@ } else { rest@ })
+        && (rest@ == 0 ==> !below),
+    None => d@ == 0 || k@ > 38
+        || round_div(wide(high@, low@) * pow10_spec(k@), d@, rounding) > u128::MAX@,
+}))]
+pub(crate) fn cross_up(
+    high: u128,
+    low: u128,
+    d: u128,
+    k: u8,
+    rounding: Rounding,
+) -> Option<(u128, u128, bool)> {
+    if d == 0 {
+        return None;
+    }
+    let p = match pow10(k) {
+        Some(p) => p,
+        None => return None,
+    };
+    proof_assert!({
+        lemma_pow10_pos(k@);
+        lemma_pow2_values();
+        true
+    });
+    let (q1, r1) = match div_wide(high, low, d) {
+        Some(parts) => parts,
+        None => {
+            // The integer part alone is at least 2^128.
+            proof_assert!(d@ <= high@);
+            proof_assert!(wide(high@, low@) >= d@ * two128());
+            proof_assert!(two_step_lower(wide(high@, low@), p@, d@, two128(), rounding));
+            return None;
+        }
+    };
+    proof_assert!(wide(high@, low@) == q1@ * d@ + r1@ && r1@ < d@);
+    let (h2, l2) = mul_wide(r1, p);
+    proof_assert!(wide(h2@, l2@) == r1@ * p@);
+    proof_assert!(r1@ * p@ < d@ * two128());
+    proof_assert!(h2@ < d@);
+    let (q2, r2) = match div_wide(h2, l2, d) {
+        Some(parts) => parts,
+        None => {
+            proof_assert!(false);
+            return None;
+        }
+    };
+    proof_assert!(r1@ * p@ == q2@ * d@ + r2@ && r2@ < d@);
+    proof_assert!(
+        wide(high@, low@) * pow10_spec(k@) == (q1@ * p@) * d@ + (q2@ * d@ + r2@)
+    );
+    proof_assert!(
+        wide(high@, low@) * pow10_spec(k@) == (q1@ * p@ + q2@) * d@ + r2@
+    );
+    proof_assert!(q1@ * p@ + q2@ >= 0);
+    let head = match q1.checked_mul(p) {
+        Some(head) => head,
+        None => {
+            proof_assert!(wide(high@, low@) * pow10_spec(k@) >= d@ * (q1@ * p@));
+            proof_assert!({
+                lemma_round_div_lower(wide(high@, low@) * pow10_spec(k@), d@, q1@ * p@, rounding);
+                true
+            });
+            return None;
+        }
+    };
+    let q0 = match checked_add(head, q2) {
+        Some(q0) => q0,
+        None => {
+            proof_assert!(wide(high@, low@) * pow10_spec(k@) >= d@ * (head@ + q2@));
+            proof_assert!({
+                lemma_round_div_lower(wide(high@, low@) * pow10_spec(k@), d@, head@ + q2@, rounding);
+                true
+            });
+            return None;
+        }
+    };
+    proof_assert!(wide(high@, low@) * pow10_spec(k@) == q0@ * d@ + r2@);
+    round_rest(q0, r2, d, rounding)
+}
+
+/// `(high * 2^128 + low) / (d * 10^k)`, rounded as asked, for `k <= 38`,
+/// with what is left over (as [`round_rest`]): the remainder is below
+/// `d * 10^k`. `None` exactly when `d == 0`, `k > 38`, `d * 10^k` does not
+/// fit, or the rounded quotient does not fit.
+#[cfg_attr(creusot, ensures(match result {
+    Some((n, rest, below)) => d@ != 0 && k@ <= 38 && d@ * pow10_spec(k@) <= u128::MAX@
+        && n@ == round_div(wide(high@, low@), d@ * pow10_spec(k@), rounding)
+        && rest@ < d@ * pow10_spec(k@)
+        && wide(high@, low@) == n@ * (d@ * pow10_spec(k@)) + (if below { -rest@ } else { rest@ })
+        && (rest@ == 0 ==> !below),
+    None => d@ == 0 || k@ > 38 || d@ * pow10_spec(k@) > u128::MAX@
+        || round_div(wide(high@, low@), d@ * pow10_spec(k@), rounding) > u128::MAX@,
+}))]
+pub(crate) fn cross_down(
+    high: u128,
+    low: u128,
+    d: u128,
+    k: u8,
+    rounding: Rounding,
+) -> Option<(u128, u128, bool)> {
+    if d == 0 {
+        return None;
+    }
+    let dd = match widen(d, k) {
+        Some(dd) => dd,
+        None => return None,
+    };
+    proof_assert!({
+        lemma_pow10_pos(k@);
+        lemma_pow2_values();
+        true
+    });
+    proof_assert!(dd@ >= 1);
+    match div_wide(high, low, dd) {
+        Some((q0, r0)) => round_rest(q0, r0, dd, rounding),
+        None => {
+            proof_assert!(dd@ <= high@);
+            proof_assert!(wide(high@, low@) >= dd@ * two128());
+            proof_assert!({
+                lemma_round_div_lower(wide(high@, low@), dd@, two128(), rounding);
+                true
+            });
+            None
         }
     }
 }
@@ -1183,16 +1549,18 @@ mod tests {
     /// `n / d` rounded, for operands whose arithmetic fits in a `u128`.
     fn reference(n: u128, d: u128, rounding: Rounding) -> u128 {
         match rounding {
-            Rounding::TowardZero => n / d,
-            Rounding::AwayFromZero => n / d + u128::from(n % d != 0),
+            Rounding::TowardZero | Rounding::Floor => n / d,
+            Rounding::AwayFromZero | Rounding::Ceiling => n / d + u128::from(n % d != 0),
             Rounding::HalfAwayFromZero => (2 * n + d) / (2 * d),
         }
     }
 
-    const ROUNDINGS: [Rounding; 3] = [
+    const ROUNDINGS: [Rounding; 5] = [
         Rounding::TowardZero,
         Rounding::AwayFromZero,
         Rounding::HalfAwayFromZero,
+        Rounding::Ceiling,
+        Rounding::Floor,
     ];
 
     #[test]

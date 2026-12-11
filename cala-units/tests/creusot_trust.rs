@@ -1,4 +1,4 @@
-//! Guard for the Creusot contracts (`cala-money/VERIFICATION.md`): a contract is
+//! Guard for the Creusot contracts (`cala-units/VERIFICATION.md`): a contract is
 //! only worth something if Creusot proves it. `#[trusted]` makes Creusot
 //! assume a contract instead, so this test rejects any `ensures` or `requires`
 //! on a trusted item or inside a trusted module. Trusted code without a
@@ -119,7 +119,7 @@ fn no_trusted_item_carries_a_contract() {
     assert!(
         found.is_empty(),
         "a `#[trusted]` contract is assumed, not proved; prove it or remove it \
-         (cala-money/VERIFICATION.md):\n{}",
+         (cala-units/VERIFICATION.md):\n{}",
         found.join("\n")
     );
 }

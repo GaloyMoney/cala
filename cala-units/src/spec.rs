@@ -42,6 +42,34 @@ pub fn round_div(a: Int, d: Int, rounding: Rounding) -> Int {
         Rounding::TowardZero => a / d,
         Rounding::AwayFromZero => ceil_div(a, d),
         Rounding::HalfAwayFromZero => round_half(a, d),
+        Rounding::Ceiling => ceil_div(a, d),
+        Rounding::Floor => a / d,
+    }
+}
+
+/// Whether `rounding` rounds a non-negative magnitude up: `AwayFromZero` or
+/// `Ceiling`.
+#[logic(open)]
+pub fn rounds_up(rounding: Rounding) -> bool {
+    match rounding {
+        Rounding::AwayFromZero => true,
+        Rounding::Ceiling => true,
+        _ => false,
+    }
+}
+
+/// The rounding of the magnitude of a value of the given sign: `Ceiling` and
+/// `Floor` swap direction below zero; the other modes are by magnitude.
+#[logic(open)]
+pub fn signed_rounding(rounding: Rounding, negative: bool) -> Rounding {
+    if negative {
+        match rounding {
+            Rounding::Ceiling => Rounding::Floor,
+            Rounding::Floor => Rounding::Ceiling,
+            r => r,
+        }
+    } else {
+        rounding
     }
 }
 
@@ -49,6 +77,144 @@ pub fn round_div(a: Int, d: Int, rounding: Rounding) -> Int {
 #[logic(open)]
 pub fn max_int(a: Int, b: Int) -> Int {
     if a >= b { a } else { b }
+}
+
+/// The value of `u / 10^e` multiplied by `10^38`.
+#[logic(open)]
+pub fn v38(u: Int, e: Int) -> Int {
+    u * pow10_spec(38 - e)
+}
+
+/// The units `u` at exponent `e`, moved to the finer of `e` and `eo`.
+#[logic(open)]
+pub fn aligned(u: Int, e: Int, eo: Int) -> Int {
+    u * pow10_spec(max_int(e, eo) - e)
+}
+
+/// `2^128`.
+#[logic(open)]
+pub fn two128() -> Int {
+    340282366920938463463374607431768211456
+}
+
+/// The 256-bit value `high * 2^128 + low`.
+#[logic(open)]
+pub fn wide(high: Int, low: Int) -> Int {
+    high * two128() + low
+}
+
+/// Aligned units carry the value: `aligned * 10^(38 - max) == v38`.
+#[logic]
+#[requires(0 <= e && e <= 38 && 0 <= eo && eo <= 38)]
+#[ensures(aligned(u, e, eo) * pow10_spec(38 - max_int(e, eo)) == v38(u, e))]
+#[ensures(pow10_spec(38 - max_int(e, eo)) >= 1)]
+pub fn lemma_aligned_value(u: Int, e: Int, eo: Int) {
+    lemma_rescale_value(aligned(u, e, eo), max_int(e, eo), u, e);
+    lemma_pow10_pos(38 - max_int(e, eo))
+}
+
+/// A multiple of `10^k1` is a multiple of `10^k` for `0 <= k <= k1`.
+#[logic]
+#[requires(0 <= k && k <= k1 && a >= 0 && a % pow10_spec(k1) == 0)]
+#[ensures(a % pow10_spec(k) == 0)]
+pub fn lemma_pow10_divides(a: Int, k: Int, k1: Int) {
+    pearlite! {
+        lemma_pow10_pos(k1);
+        lemma_pow10_pos(k);
+        lemma_div_exact(a, pow10_spec(k1));
+        lemma_pow10_add(k1 - k, k);
+        proof_assert!(pow10_spec(k1) == pow10_spec(k1 - k) * pow10_spec(k));
+        proof_assert!(a / pow10_spec(k1) >= 0);
+        lemma_mul_assoc(a / pow10_spec(k1), pow10_spec(k1 - k), pow10_spec(k));
+        proof_assert!(a == ((a / pow10_spec(k1)) * pow10_spec(k1 - k)) * pow10_spec(k));
+        lemma_pow10_pos(k1 - k);
+        lemma_mul_div_pow10((a / pow10_spec(k1)) * pow10_spec(k1 - k), k)
+    }
+}
+
+/// `q * 10^k` is a multiple of `10^j` for `0 <= j <= k`.
+#[logic]
+#[requires(0 <= j && j <= k && q >= 0)]
+#[ensures((q * pow10_spec(k)) % pow10_spec(j) == 0)]
+#[ensures(q * pow10_spec(k) >= 0)]
+pub fn lemma_pow10_mul_divides(q: Int, k: Int, j: Int) {
+    lemma_pow10_pos(k);
+    lemma_mul_div_pow10(q, k);
+    lemma_pow10_divides(q * pow10_spec(k), j, k)
+}
+
+/// Splitting stored units at exponent `e` into a count `c` of `10^-t` (with
+/// `k = e - t`) and a signed rest `s` keeps the value: the count stored at
+/// `max(0, t)` plus the rest at `e`.
+#[logic]
+#[requires(0 <= e && e <= 38 && -38 <= t && t <= 38 && k == e - t && k >= 0)]
+#[requires(units == c * pow10_spec(k) + s)]
+#[ensures(result
+    && v38(units, e) == v38(c * pow10_spec(max_int(0, -t)), max_int(0, t)) + v38(s, e))]
+pub fn rescale_split(units: Int, e: Int, t: Int, k: Int, c: Int, s: Int) -> bool {
+    pearlite! {
+        lemma_pow10_add(k, 38 - e);
+        lemma_pow10_add(max_int(0, -t), 38 - max_int(0, t));
+        proof_assert!(k + (38 - e) == 38 - t);
+        proof_assert!(max_int(0, -t) + (38 - max_int(0, t)) == 38 - t);
+        proof_assert!(pow10_spec(k) * pow10_spec(38 - e) == pow10_spec(38 - t));
+        proof_assert!(
+            pow10_spec(max_int(0, -t)) * pow10_spec(38 - max_int(0, t)) == pow10_spec(38 - t)
+        );
+        lemma_mul_assoc(c, pow10_spec(k), pow10_spec(38 - e));
+        lemma_mul_assoc(c, pow10_spec(max_int(0, -t)), pow10_spec(38 - max_int(0, t)));
+        lemma_distrib(c * pow10_spec(k), s, pow10_spec(38 - e));
+        true
+    }
+}
+
+/// The rest of a split of a multiple of `10^j` at a multiple of `10^k`,
+/// `j <= k`, is a multiple of `10^j`.
+#[logic]
+#[requires(0 <= j && j <= k && c >= 0 && rest >= 0 && units >= 0)]
+#[requires(units % pow10_spec(j) == 0)]
+#[requires(units == c * pow10_spec(k) + (if below { -rest } else { rest }))]
+#[ensures(result && rest % pow10_spec(j) == 0)]
+pub fn rest_multiple(units: Int, c: Int, rest: Int, below: bool, k: Int, j: Int) -> bool {
+    pearlite! {
+        lemma_pow10_mul_divides(c, k, j);
+        if below {
+            proof_assert!(rest == c * pow10_spec(k) - units);
+            lemma_pow10_multiple_sum(c * pow10_spec(k), units, j);
+            true
+        } else {
+            proof_assert!(rest == units - c * pow10_spec(k));
+            lemma_pow10_multiple_sum(units, c * pow10_spec(k), j);
+            true
+        }
+    }
+}
+
+/// `10^38` as a literal.
+#[logic]
+#[ensures(pow10_spec(38) == 100000000000000000000000000000000000000)]
+pub fn lemma_pow10_38() {}
+
+/// The sum and the difference of two multiples of `10^k` are multiples.
+#[logic]
+#[requires(k >= 0 && a >= 0 && b >= 0 && a % pow10_spec(k) == 0 && b % pow10_spec(k) == 0)]
+#[ensures((a + b) % pow10_spec(k) == 0)]
+#[ensures(a >= b ==> (a - b) % pow10_spec(k) == 0)]
+pub fn lemma_pow10_multiple_sum(a: Int, b: Int, k: Int) {
+    pearlite! {
+        lemma_pow10_pos(k);
+        lemma_div_exact(a, pow10_spec(k));
+        lemma_div_exact(b, pow10_spec(k));
+        proof_assert!(a + b == (a / pow10_spec(k) + b / pow10_spec(k)) * pow10_spec(k));
+        proof_assert!(a / pow10_spec(k) >= 0 && b / pow10_spec(k) >= 0);
+        lemma_mul_div_pow10(a / pow10_spec(k) + b / pow10_spec(k), k);
+        proof_assert!(a >= b ==> a - b == (a / pow10_spec(k) - b / pow10_spec(k)) * pow10_spec(k));
+        proof_assert!(a >= b ==> a / pow10_spec(k) - b / pow10_spec(k) >= 0);
+        proof_assert!(a >= b ==> {
+            lemma_mul_div_pow10(a / pow10_spec(k) - b / pow10_spec(k), k);
+            true
+        })
+    }
 }
 
 // ------------------------------------------------------------ integer lemmas
@@ -117,7 +283,7 @@ pub(crate) fn lemma_div_unique(a: Int, d: Int, q: Int, r: Int) {
 #[logic]
 #[requires(d > 0 && a >= 0 && a % d == 0)]
 #[ensures(a == (a / d) * d)]
-pub(crate) fn lemma_div_exact(a: Int, d: Int) {
+pub fn lemma_div_exact(a: Int, d: Int) {
     pearlite! {
         proof_assert!(a == d * (a / d) + a % d)
     }
@@ -138,9 +304,26 @@ pub(crate) fn lemma_pow10_mul_mod10(u: Int, k: Int) {
 #[requires(k >= 0 && u >= 0)]
 #[ensures((u * pow10_spec(k)) % pow10_spec(k) == 0)]
 #[ensures((u * pow10_spec(k)) / pow10_spec(k) == u)]
-pub(crate) fn lemma_mul_div_pow10(u: Int, k: Int) {
+pub fn lemma_mul_div_pow10(u: Int, k: Int) {
     lemma_pow10_pos(k);
     lemma_div_unique(u * pow10_spec(k), pow10_spec(k), u, 0)
+}
+
+/// A multiple of `10^j` times a whole number is a multiple of `10^j`.
+#[logic]
+#[requires(a >= 0 && k >= 0)]
+#[ensures(j >= 0 && a % pow10_spec(j) == 0 ==> (a * k) % pow10_spec(j) == 0)]
+pub(crate) fn lemma_pow10_multiple_mul(a: Int, k: Int, j: Int) {
+    pearlite! {
+        if j >= 0 && a % pow10_spec(j) == 0 {
+            lemma_pow10_pos(j);
+            lemma_div_exact(a, pow10_spec(j));
+            proof_assert!(a * k == ((a / pow10_spec(j)) * pow10_spec(j)) * k);
+            proof_assert!(a * k == pow10_spec(j) * ((a / pow10_spec(j)) * k) + 0);
+            proof_assert!((a / pow10_spec(j)) * k >= 0);
+            lemma_div_unique(a * k, pow10_spec(j), (a / pow10_spec(j)) * k, 0)
+        }
+    }
 }
 
 /// Comparing `x * s` with `y * s` for `s > 0` compares `x` with `y`.
@@ -229,36 +412,6 @@ pub(crate) fn lemma_div_upper(a: Int, d: Int, m: Int) {
     }
 }
 
-/// A common factor cancels in a division, and scales the remainder.
-#[logic]
-#[requires(n >= 0 && d > 0 && s > 0)]
-#[ensures((n * s) / (d * s) == n / d)]
-#[ensures((n * s) % (d * s) == (n % d) * s)]
-pub(crate) fn lemma_div_cancel(n: Int, d: Int, s: Int) {
-    pearlite! {
-        proof_assert!(n == d * (n / d) + n % d && 0 <= n % d && n % d < d);
-        proof_assert!(n / d >= 0);
-        proof_assert!(n * s == (d * s) * (n / d) + (n % d) * s);
-        proof_assert!(0 <= (n % d) * s && (n % d) * s < d * s);
-        lemma_div_unique(n * s, d * s, n / d, (n % d) * s)
-    }
-}
-
-/// A common factor cancels in a rounded division.
-#[logic]
-#[requires(n >= 0 && d > 0 && s > 0)]
-#[ensures(round_div(n * s, d * s, rounding) == round_div(n, d, rounding))]
-pub(crate) fn lemma_round_div_cancel(n: Int, d: Int, s: Int, rounding: Rounding) {
-    pearlite! {
-        lemma_div_cancel(n, d, s);
-        lemma_div_cancel(2 * n + d, 2 * d, s);
-        proof_assert!(n == d * (n / d) + n % d && 0 <= n % d && n % d < d);
-        proof_assert!(((n % d) * s == 0) == (n % d == 0));
-        proof_assert!(2 * (n * s) + d * s == (2 * n + d) * s);
-        proof_assert!(2 * (d * s) == (2 * d) * s)
-    }
-}
-
 /// Whole multiples of the divisor come out of a rounded division:
 /// `round(h * d + t, d) == h + round(t, d)`.
 #[logic]
@@ -316,6 +469,200 @@ pub(crate) fn lemma_round_div_upper(n: Int, d: Int, m: Int, rounding: Rounding) 
         proof_assert!(n % d != 0 ==> n / d < m);
         proof_assert!(2 * n + d < (2 * d) * (m + 1));
         lemma_div_upper(2 * n + d, 2 * d, m)
+    }
+}
+
+// ------------------------------------------------- greatest common divisor
+
+/// The greatest common divisor of `a >= 0` and `b >= 0`, by Euclid:
+/// `gcd_log(a, 0) == a`. A fraction `n / d` is in lowest terms when
+/// `gcd_log(n, d) == 1`; zero in lowest terms is `0 / 1`.
+#[logic(open)]
+#[variant(b)]
+pub fn gcd_log(a: Int, b: Int) -> Int {
+    if b <= 0 || a < 0 {
+        a
+    } else {
+        gcd_log(b, a % b)
+    }
+}
+
+/// A combination `q * b + r` of two multiples of `g` is a multiple of `g`.
+#[logic]
+#[requires(g >= 1 && q >= 0 && b >= 0 && r >= 0 && b % g == 0 && r % g == 0)]
+#[ensures((q * b + r) % g == 0)]
+pub fn lemma_mod_comb(q: Int, b: Int, r: Int, g: Int) {
+    pearlite! {
+        lemma_div_exact(b, g);
+        lemma_div_exact(r, g);
+        proof_assert!(b / g >= 0 && r / g >= 0);
+        proof_assert!(q * b == q * ((b / g) * g));
+        proof_assert!(q * ((b / g) * g) == (q * (b / g)) * g);
+        proof_assert!(q * b + r == (q * (b / g)) * g + (r / g) * g);
+        proof_assert!(q * b + r == g * (q * (b / g) + r / g) + 0);
+        proof_assert!(q * (b / g) >= 0);
+        lemma_div_unique(q * b + r, g, q * (b / g) + r / g, 0)
+    }
+}
+
+/// The greatest common divisor of two numbers, not both zero, is at least
+/// one and divides both.
+#[logic]
+#[variant(b)]
+#[requires(a >= 0 && b >= 0 && (a > 0 || b > 0))]
+#[ensures(gcd_log(a, b) >= 1 && a % gcd_log(a, b) == 0 && b % gcd_log(a, b) == 0)]
+pub fn lemma_gcd_divides(a: Int, b: Int) {
+    pearlite! {
+        if b > 0 {
+            proof_assert!(a == b * (a / b) + a % b && 0 <= a % b && a % b < b && a / b >= 0);
+            lemma_gcd_divides(b, a % b);
+            proof_assert!(gcd_log(a, b) == gcd_log(b, a % b));
+            proof_assert!(a == (a / b) * b + a % b);
+            lemma_mod_comb(a / b, b, a % b, gcd_log(b, a % b))
+        } else {
+            proof_assert!(gcd_log(a, b) == a && a >= 1);
+            lemma_div_unique(a, a, 1, 0);
+            lemma_div_unique(0, a, 0, 0)
+        }
+    }
+}
+
+/// The greatest common divisor is homogeneous:
+/// `gcd(k * a, k * b) == k * gcd(a, b)` for `k >= 1`.
+#[logic]
+#[variant(b)]
+#[requires(a >= 0 && b >= 0 && k >= 1)]
+#[ensures(gcd_log(k * a, k * b) == k * gcd_log(a, b))]
+pub fn lemma_gcd_mul(a: Int, b: Int, k: Int) {
+    pearlite! {
+        if b > 0 {
+            proof_assert!(a == b * (a / b) + a % b && 0 <= a % b && a % b < b && a / b >= 0);
+            proof_assert!(k * a == k * (b * (a / b)) + k * (a % b));
+            proof_assert!(k * (b * (a / b)) == (k * b) * (a / b));
+            proof_assert!(k * a == (k * b) * (a / b) + k * (a % b));
+            lemma_scale_cmp(a % b, b, k);
+            proof_assert!((a % b) * k < b * k);
+            proof_assert!(0 <= k * (a % b) && k * (a % b) < k * b);
+            lemma_div_unique(k * a, k * b, a / b, k * (a % b));
+            proof_assert!(k * b > 0 && k * a >= 0);
+            proof_assert!(gcd_log(k * a, k * b) == gcd_log(k * b, k * (a % b)));
+            proof_assert!(gcd_log(a, b) == gcd_log(b, a % b));
+            lemma_gcd_mul(b, a % b, k)
+        } else {
+            proof_assert!(b == 0 && k * b == 0);
+            proof_assert!(gcd_log(k * a, k * b) == k * a)
+        }
+    }
+}
+
+/// Dividing both by their greatest common divisor leaves a fraction in lowest
+/// terms: `gcd(n * g, m * g) == g` for `g >= 1` gives `gcd(n, m) == 1`.
+#[logic]
+#[requires(n >= 0 && m >= 0 && g >= 1 && gcd_log(n * g, m * g) == g)]
+#[ensures(gcd_log(n, m) == 1)]
+pub fn lemma_gcd_reduced(n: Int, m: Int, g: Int) {
+    pearlite! {
+        lemma_gcd_mul(n, m, g);
+        proof_assert!(g * n == n * g && g * m == m * g);
+        proof_assert!(g * gcd_log(n, m) == g * 1);
+        lemma_scale_cmp(gcd_log(n, m), 1, g)
+    }
+}
+
+/// The greatest common divisor is symmetric.
+#[logic]
+#[requires(a >= 0 && b >= 0)]
+#[ensures(gcd_log(a, b) == gcd_log(b, a))]
+pub fn lemma_gcd_sym(a: Int, b: Int) {
+    pearlite! {
+        if a == b {
+        } else if a < b {
+            lemma_div_unique(a, b, 0, a);
+            proof_assert!(a % b == a);
+            if a == 0 {
+                proof_assert!(gcd_log(a, b) == gcd_log(b, 0))
+            } else {
+                proof_assert!(gcd_log(a, b) == gcd_log(b, a))
+            }
+        } else {
+            lemma_div_unique(b, a, 0, b);
+            proof_assert!(b % a == b);
+            if b == 0 {
+                proof_assert!(gcd_log(b, a) == gcd_log(a, 0))
+            } else {
+                proof_assert!(gcd_log(b, a) == gcd_log(a, b))
+            }
+        }
+    }
+}
+
+/// A whole number is in lowest terms over one.
+#[logic]
+#[requires(n >= 0)]
+#[ensures(gcd_log(n, 1) == 1)]
+pub fn lemma_gcd_one(n: Int) {
+    pearlite! {
+        lemma_div_unique(n, 1, n, 0);
+        proof_assert!(n % 1 == 0);
+        proof_assert!(gcd_log(n, 1) == gcd_log(1, 0))
+    }
+}
+
+/// Cancelling the factors `g1` and `g2` out of a product keeps its value:
+/// with `a = a1 * g1`, `d = d1 * g1`, `c = c1 * g2`, `b = b1 * g2`, a fraction
+/// `rn / rd` equal to `(a1 * c1) / (b1 * d1)` equals `(a * c) / (b * d)`.
+#[logic]
+#[requires(a == a1 * g1 && d == d1 * g1 && c == c1 * g2 && b == b1 * g2)]
+#[requires(rn * (b1 * d1) == (a1 * c1) * rd)]
+#[ensures(rn * (b * d) == (a * c) * rd)]
+#[allow(clippy::too_many_arguments)]
+pub fn lemma_cancel_mul(
+    a: Int,
+    b: Int,
+    c: Int,
+    d: Int,
+    a1: Int,
+    b1: Int,
+    c1: Int,
+    d1: Int,
+    g1: Int,
+    g2: Int,
+    rn: Int,
+    rd: Int,
+) {
+    pearlite! {
+        proof_assert!(b * d == (b1 * d1) * (g1 * g2));
+        proof_assert!(a * c == (a1 * c1) * (g1 * g2));
+        proof_assert!(rn * ((b1 * d1) * (g1 * g2)) == (rn * (b1 * d1)) * (g1 * g2));
+        proof_assert!(((a1 * c1) * rd) * (g1 * g2) == ((a1 * c1) * (g1 * g2)) * rd)
+    }
+}
+
+/// A sum over the least common multiple keeps its value: with `b = b1 * g`
+/// and `d = d1 * g`, a fraction `rn / rd` equal to `s / (b1 * d)`, where
+/// `s = x * d1 + y * b1`, equals `(x * d + y * b) / (b * d)`.
+#[logic]
+#[requires(b == b1 * g && d == d1 * g && s == x * d1 + y * b1)]
+#[requires(rn * (b1 * d) == s * rd)]
+#[ensures(rn * (b * d) == (x * d + y * b) * rd)]
+#[allow(clippy::too_many_arguments)]
+pub fn lemma_lcm_sum(
+    x: Int,
+    y: Int,
+    b: Int,
+    d: Int,
+    b1: Int,
+    d1: Int,
+    g: Int,
+    s: Int,
+    rn: Int,
+    rd: Int,
+) {
+    pearlite! {
+        proof_assert!(b * d == (b1 * d) * g);
+        proof_assert!(x * d + y * b == s * g);
+        proof_assert!(rn * ((b1 * d) * g) == (rn * (b1 * d)) * g);
+        proof_assert!((s * rd) * g == (s * g) * rd)
     }
 }
 
@@ -680,3 +1027,68 @@ pub(crate) fn lemma_shift_in(r: u128, b: u128) {}
 #[ensures((q & (u128::MAX >> 1i32)) << 1i32 == q * 2u128)]
 #[ensures(((q & (u128::MAX >> 1i32)) << 1i32) | 1u128 == q * 2u128 + 1u128)]
 pub(crate) fn lemma_shift_quot(q: u128) {}
+
+// ------------------------------------------------------------- fits a scale
+
+/// Units `u` at exponent `e = max(0, s) >= c`, fitting the scale `c`, are a
+/// multiple of `10^(e - c)`: when `s <= c` the digits below `10^-c` are
+/// already zero (either `e == c`, or `s < 0` and the invariant's multiple of
+/// `10^-s` covers `10^-c`). Stated as a fact by name.
+#[logic]
+#[requires(-38 <= c && c <= 38 && -38 <= s && s <= 38 && e == max_int(0, s) && u >= 0 && e >= c)]
+#[requires(s < 0 ==> u % pow10_spec(-s) == 0)]
+#[requires(s <= c || u % pow10_spec(e - c) == 0)]
+#[ensures(result && u % pow10_spec(e - c) == 0)]
+pub(crate) fn divisible_above(u: Int, e: Int, s: Int, c: Int) -> bool {
+    pearlite! {
+        if c < s {
+            true
+        } else if e == c {
+            proof_assert!(pow10_spec(0) == 1);
+            proof_assert!(u % 1 == 0);
+            true
+        } else {
+            proof_assert!(s < 0 && e == 0 && c < 0);
+            lemma_pow10_divides(u, -c, -s);
+            true
+        }
+    }
+}
+
+/// The stored units `u` at exponent `e = max(0, s)` of a value at scale `s`
+/// that fits the scale `c` make a value `u * 10^(38 - e)` that is a multiple
+/// of `10^(38 - c)`. Stated as a fact by name.
+#[logic]
+#[requires(-38 <= c && c <= 38 && -38 <= s && s <= 38 && e == max_int(0, s) && u >= 0)]
+#[requires(s < 0 ==> u % pow10_spec(-s) == 0)]
+#[requires(s <= c || u % pow10_spec(e - c) == 0)]
+#[ensures(result && (u * pow10_spec(38 - e)) % pow10_spec(38 - c) == 0)]
+pub(crate) fn representable(u: Int, e: Int, s: Int, c: Int) -> bool {
+    pearlite! {
+        lemma_pow10_pos(38 - c);
+        if e >= c {
+            divisible_above(u, e, s, c);
+            // `u = q * 10^(e - c)`, so `u * 10^(38-e) = q * 10^(38-c)`.
+            lemma_pow10_pos(e - c);
+            lemma_div_exact(u, pow10_spec(e - c));
+            lemma_pow10_add(e - c, 38 - e);
+            proof_assert!(pow10_spec(38 - c) == pow10_spec(e - c) * pow10_spec(38 - e));
+            proof_assert!(
+                u * pow10_spec(38 - e) == (u / pow10_spec(e - c)) * pow10_spec(38 - c)
+            );
+            proof_assert!(u / pow10_spec(e - c) >= 0);
+            lemma_mul_div_pow10(u / pow10_spec(e - c), 38 - c);
+            true
+        } else {
+            // `e < c`: `10^(38-e) = 10^(c-e) * 10^(38-c)`.
+            lemma_pow10_add(c - e, 38 - c);
+            lemma_pow10_pos(c - e);
+            proof_assert!(pow10_spec(38 - e) == pow10_spec(c - e) * pow10_spec(38 - c));
+            proof_assert!(
+                u * pow10_spec(38 - e) == (u * pow10_spec(c - e)) * pow10_spec(38 - c)
+            );
+            lemma_mul_div_pow10(u * pow10_spec(c - e), 38 - c);
+            true
+        }
+    }
+}

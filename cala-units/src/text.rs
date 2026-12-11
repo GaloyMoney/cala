@@ -1,16 +1,18 @@
-//! The text form of [`Decimal`] and [`SignedDecimal`]: a plain decimal with
-//! exactly `exponent` digits after the point, no point when `exponent == 0`,
-//! and a leading `-` for negatives. `Decimal { units: 150, exponent: 2 }` prints
-//! `1.50`, and the exponent survives a round trip.
+//! The text form of fixed-point numbers: a plain decimal with exactly `scale`
+//! digits after the point, no point when the scale is 0 or below, and a
+//! leading `-` for negatives. `1.50` at scale 2 prints `1.50`, and the scale
+//! of a [`Decimal`](crate::Decimal) survives a round trip. A negative scale prints the whole
+//! number with its trailing zeros: 7 thousands at scale -3 prints `7000`.
 //!
 //! Parsing accepts an optional `-`, at least one digit, and optionally a `.`
 //! followed by at least one digit. Nothing else: no `+`, no exponent notation,
-//! no whitespace, no underscores. `-0` parses to zero.
+//! no whitespace, no underscores. `-0` parses to zero. Parsed text has a scale
+//! from 0 to 38, the number of digits after the point.
 
 use core::fmt;
 use core::str::FromStr;
 
-use crate::{Decimal, ParseMoneyRejection, SignedDecimal, raw};
+use crate::{AnyScale, AtScale, FixedPoint, ParseRejection, Scale, Sign, Signed, Unsigned, raw};
 
 #[cfg(creusot)]
 use creusot_std::macros::trusted;
@@ -21,7 +23,7 @@ use creusot_std::macros::trusted;
 ///
 /// Not trusted: Creusot checks it for panics and overflow. It carries no
 /// contract, as string content cannot be specified.
-pub(crate) fn parse_decimal(input: &[u8]) -> Result<(bool, u128, u8), ParseMoneyRejection> {
+pub(crate) fn parse_decimal(input: &[u8]) -> Result<(bool, u128, u8), ParseRejection> {
     let mut i: usize = 0;
     let mut negative = false;
     if let Some(&b'-') = input.first() {
@@ -38,42 +40,42 @@ pub(crate) fn parse_decimal(input: &[u8]) -> Result<(bool, u128, u8), ParseMoney
         };
         match push_digit(units, byte) {
             Some(u) => units = u,
-            None => return Err(ParseMoneyRejection::InvalidDecimal),
+            None => return Err(ParseRejection::InvalidDecimal),
         }
         seen_digit = true;
         i = match i.checked_add(1) {
             Some(next) => next,
-            None => return Err(ParseMoneyRejection::InvalidDecimal),
+            None => return Err(ParseRejection::InvalidDecimal),
         };
     }
     if !seen_digit {
-        return Err(ParseMoneyRejection::InvalidDecimal);
+        return Err(ParseRejection::InvalidDecimal);
     }
     let mut exponent: u8 = 0;
     if i < input.len() {
         // `input[i]` is the point; at least one digit must follow.
         i = match i.checked_add(1) {
             Some(next) => next,
-            None => return Err(ParseMoneyRejection::InvalidDecimal),
+            None => return Err(ParseRejection::InvalidDecimal),
         };
         if i == input.len() {
-            return Err(ParseMoneyRejection::InvalidDecimal);
+            return Err(ParseRejection::InvalidDecimal);
         }
         while let Some(&byte) = input.get(i) {
             if exponent >= raw::MAX_DIGITS {
-                return Err(ParseMoneyRejection::InvalidDecimal);
+                return Err(ParseRejection::InvalidDecimal);
             }
             match push_digit(units, byte) {
                 Some(u) => units = u,
-                None => return Err(ParseMoneyRejection::InvalidDecimal),
+                None => return Err(ParseRejection::InvalidDecimal),
             }
             exponent = match exponent.checked_add(1) {
                 Some(next) => next,
-                None => return Err(ParseMoneyRejection::InvalidDecimal),
+                None => return Err(ParseRejection::InvalidDecimal),
             };
             i = match i.checked_add(1) {
                 Some(next) => next,
-                None => return Err(ParseMoneyRejection::InvalidDecimal),
+                None => return Err(ParseRejection::InvalidDecimal),
             };
         }
     }
@@ -106,51 +108,85 @@ fn write_unsigned(f: &mut fmt::Formatter<'_>, units: u128, exponent: u8) -> fmt:
     }
 }
 
-impl fmt::Display for Decimal {
-    #[cfg_attr(creusot, trusted)]
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_unsigned(f, self.units(), self.exponent())
-    }
-}
-
-impl fmt::Display for SignedDecimal {
+impl<Sc: Scale, S: Sign> fmt::Display for FixedPoint<Sc, S> {
     #[cfg_attr(creusot, trusted)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_negative() {
             f.write_str("-")?;
         }
-        write_unsigned(f, self.units(), self.exponent())
+        write_unsigned(f, self.stored_units(), self.stored_exponent())
     }
 }
 
-impl FromStr for Decimal {
-    type Err = ParseMoneyRejection;
+/// The parsed text as a floating value. A negative value, other than `-0`,
+/// is `InvalidDecimal` for an unsigned number.
+#[cfg_attr(creusot, trusted)]
+pub(crate) fn parse_floating<S: Sign>(s: &str) -> Result<FixedPoint<AnyScale, S>, ParseRejection> {
+    let (negative, units, exponent) = parse_decimal(s.as_bytes())?;
+    if negative && units != 0 && !S::SIGNED {
+        return Err(ParseRejection::InvalidDecimal);
+    }
+    Ok(FixedPoint::from_stored(
+        units,
+        exponent,
+        negative && S::SIGNED,
+        AnyScale::from_exponent(exponent),
+    ))
+}
+
+impl FromStr for FixedPoint<AnyScale, Unsigned> {
+    type Err = ParseRejection;
 
     /// A negative value, other than `-0`, is `InvalidDecimal`.
     #[cfg_attr(creusot, trusted)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (negative, units, exponent) = parse_decimal(s.as_bytes())?;
-        if negative && units != 0 {
-            return Err(ParseMoneyRejection::InvalidDecimal);
-        }
-        Decimal::try_new(units, exponent).map_err(|_| ParseMoneyRejection::InvalidDecimal)
+        parse_floating(s)
     }
 }
 
-impl FromStr for SignedDecimal {
-    type Err = ParseMoneyRejection;
+impl FromStr for FixedPoint<AnyScale, Signed> {
+    type Err = ParseRejection;
 
     #[cfg_attr(creusot, trusted)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (negative, units, exponent) = parse_decimal(s.as_bytes())?;
-        SignedDecimal::try_new(negative, units, exponent)
-            .map_err(|_| ParseMoneyRejection::InvalidDecimal)
+        parse_floating(s)
+    }
+}
+
+impl<const N: i8, S: Sign> FromStr for FixedPoint<AtScale<N>, S> {
+    type Err = ParseRejection;
+
+    /// The text at scale `N`, exactly: text with digits that `N` cannot hold,
+    /// or a value that does not fit, is `InvalidDecimal`.
+    #[cfg_attr(creusot, trusted)]
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let () = AtScale::<N>::VALID;
+        parse_floating::<S>(s)?
+            .rescale_in(AtScale::<N>)
+            .map_err(|_| ParseRejection::InvalidDecimal)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::{Decimal, SignedDecimal};
+
+    #[test]
+    fn negative_and_static_scales() {
+        let thousands = crate::DecimalAt::<-3>::try_from_unscaled(7).unwrap();
+        assert_eq!(thousands.to_string(), "7000");
+        let cents: crate::DecimalAt<2> = "1.5".parse().unwrap();
+        assert_eq!(
+            (cents.unscaled(), cents.to_string()),
+            (150, "1.50".to_string())
+        );
+        assert!("1.505".parse::<crate::DecimalAt<2>>().is_err());
+        let whole: crate::DecimalAt<-3> = "7000".parse().unwrap();
+        assert_eq!(whole.unscaled(), 7);
+        assert!("7001".parse::<crate::DecimalAt<-3>>().is_err());
+    }
 
     fn round_trip_signed(text: &str) {
         let value: SignedDecimal = text.parse().unwrap();
@@ -164,11 +200,15 @@ mod tests {
         assert_eq!(Decimal::try_new(0, 2).unwrap().to_string(), "0.00");
         assert_eq!(Decimal::try_new(7, 0).unwrap().to_string(), "7");
         assert_eq!(
-            SignedDecimal::try_new(true, 150, 2).unwrap().to_string(),
+            SignedDecimal::try_from_parts(true, 150, 2)
+                .unwrap()
+                .to_string(),
             "-1.50"
         );
         assert_eq!(
-            SignedDecimal::try_new(true, 0, 2).unwrap().to_string(),
+            SignedDecimal::try_from_parts(true, 0, 2)
+                .unwrap()
+                .to_string(),
             "0.00"
         );
     }
@@ -197,20 +237,20 @@ mod tests {
             round_trip_signed(text);
         }
         let decimal: Decimal = "1.500".parse().unwrap();
-        assert_eq!((decimal.units(), decimal.exponent()), (1500, 3));
+        assert_eq!((decimal.unscaled(), decimal.scale()), (1500, 3));
         assert_eq!(decimal.to_string(), "1.500");
     }
 
     #[test]
     fn leading_zeros_and_negative_zero() {
         let value: SignedDecimal = "007.50".parse().unwrap();
-        assert_eq!((value.units(), value.exponent()), (750, 2));
+        assert_eq!((value.unscaled(), value.scale()), (750, 2));
         assert_eq!(value.to_string(), "7.50");
         let zero: SignedDecimal = "-0".parse().unwrap();
         assert!(zero.is_zero());
         assert!(!zero.is_negative());
         let zero: Decimal = "-0.00".parse().unwrap();
-        assert_eq!((zero.units(), zero.exponent()), (0, 2));
+        assert_eq!((zero.unscaled(), zero.scale()), (0, 2));
     }
 
     #[test]
@@ -243,14 +283,14 @@ mod tests {
             assert!(
                 matches!(
                     text.parse::<SignedDecimal>(),
-                    Err(ParseMoneyRejection::InvalidDecimal)
+                    Err(ParseRejection::InvalidDecimal)
                 ),
                 "{text:?} should be rejected"
             );
         }
         assert!(matches!(
             "-1".parse::<Decimal>(),
-            Err(ParseMoneyRejection::InvalidDecimal)
+            Err(ParseRejection::InvalidDecimal)
         ));
         // The largest value at 38 places is accepted; one more digit is not.
         let max_places = format!("0.{}", "9".repeat(38));
