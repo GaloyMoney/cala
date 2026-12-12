@@ -1,3 +1,13 @@
+# [cala release v0.39.0](https://github.com/GaloyMoney/cala/releases/tag/0.39.0)
+
+
+
+### Features
+
+- Graphql feature with money object and unit scalars (#968)
+- Numeric units and quantity algebra (#967)
+- Creusot proof follow-ups (items 0–6) and numeric by OID (#966)
+
 # [cala release v0.38.0](https://github.com/GaloyMoney/cala/releases/tag/0.38.0)
 
 
