@@ -166,20 +166,13 @@ async fn a_runtime_amount_is_jsonb() -> anyhow::Result<()> {
     assert_eq!(back, signed);
 
     // Minor units of a runtime currency are stored as the decimal number,
-    // which casts to `numeric`, next to the unit and what is known of the
-    // currency.
+    // which casts to `numeric`, next to the unit.
     let minor = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 150);
     let cents: i64 = sqlx::query_scalar("SELECT (($1::jsonb ->> 'number')::numeric * 100)::bigint")
         .bind(minor)
         .fetch_one(&pool)
         .await?;
     assert_eq!(cents, 150);
-    let per_major: i64 =
-        sqlx::query_scalar("SELECT ($1::jsonb -> 'currency' ->> 'minor_units_per_major')::bigint")
-            .bind(minor)
-            .fetch_one(&pool)
-            .await?;
-    assert_eq!(per_major, 100);
     let back: Money<AnyCurrency> = sqlx::query_scalar("SELECT $1::jsonb")
         .bind(minor)
         .fetch_one(&pool)

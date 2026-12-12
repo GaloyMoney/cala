@@ -8,8 +8,8 @@
       "vc_number_V": { "prover": "alt-ergo", "time": 0.006 },
       "vc_per_one_U": { "prover": "alt-ergo", "time": 0.007 },
       "vc_per_one_V": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_try_into_unit_U": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_try_into_unit_V": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_try_with_unit_U": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_try_with_unit_V": { "prover": "alt-ergo", "time": 0.008 },
       "vc_unit_round_trip_U": {
         "tactic": "compute_specified",
         "children": [

@@ -138,16 +138,19 @@ mod tests {
         for field in ["number", "unit"] {
             assert!(props.get(field).is_some());
         }
+        // Money is its number and its unit: the currency facts are not in it.
         let minor = schemars::schema_for!(Money<AnyCurrency>);
         let props = minor.get("properties").unwrap();
-        for field in ["number", "unit", "currency"] {
+        for field in ["number", "unit"] {
             assert!(props.get(field).is_some());
         }
+        assert!(props.get("currency").is_none());
         let explicit = schemars::schema_for!(Money<AnyCurrency, crate::DecimalAt<2>>);
         let props = explicit.get("properties").unwrap();
-        for field in ["number", "unit", "currency"] {
+        for field in ["number", "unit"] {
             assert!(props.get(field).is_some());
         }
+        assert!(props.get("currency").is_none());
         let info = schemars::schema_for!(crate::CurrencyInfo);
         let props = info.get("properties").unwrap();
         for field in ["code", "minor_units_per_major", "is_iso"] {

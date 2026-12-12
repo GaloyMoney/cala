@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_instance_Usdc": { "prover": "alt-ergo", "time": 0.003 } }
-  }
-}

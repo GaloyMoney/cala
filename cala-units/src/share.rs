@@ -2,8 +2,8 @@
 //! quantity by one.
 
 use crate::{
-    AboveWhole, DivisionByZero, FixedPoint, Quantity, Rational, Rounding, Scale, ShareRejection,
-    Signed, Unit, Unsigned, raw,
+    AboveWhole, DivisionByZero, FixedPoint, NumericUnit, PureValue, Quantity, Rational, Rounding,
+    Scale, ShareRejection, ShareValueRejection, Signed, Unit, Unsigned, raw,
 };
 
 #[cfg(creusot)]
@@ -100,6 +100,83 @@ impl TryFrom<Rational<Signed>> for Share {
         }
     }
 }
+
+// A numeric quantity as a share, in one step: its value (`2.5 %` is `1/40`),
+// in `0..=1`. One impl per number type and sign, through the proved
+// `TryFrom<Rational>` above.
+
+macro_rules! share_from_unsigned_numeric {
+    ($number:ty, [$($generics:tt)*]) => {
+impl<V: NumericUnit, $($generics)*> TryFrom<Quantity<V, $number>> for Share {
+    type Error = ShareValueRejection;
+
+    /// The share with the value of `value` (its count over `PER_ONE`).
+    /// `AboveWhole` exactly when the value is above one, `Overflow` when the
+    /// value does not fit a `Rational`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(s) => exists<v: Rational<Unsigned>> value.pure_value_log(v)
+            && s.num_log() == v.num_log() && s.den_log() == v.den_log(),
+        Err(ShareValueRejection::AboveWhole(_)) => exists<v: Rational<Unsigned>>
+            value.pure_value_log(v) && v.num_log() > v.den_log(),
+        Err(ShareValueRejection::Overflow(_)) => value.value_overflows_log(),
+        Err(ShareValueRejection::Negative(_)) => false,
+    }))]
+    fn try_from(value: Quantity<V, $number>) -> Result<Self, ShareValueRejection> {
+        let v = match value.try_value() {
+            Ok(v) => v,
+            Err(e) => return Err(ShareValueRejection::Overflow(e)),
+        };
+        match Share::try_from(v) {
+            Ok(s) => Ok(s),
+            Err(e) => Err(ShareValueRejection::AboveWhole(e)),
+        }
+    }
+}
+    };
+}
+
+macro_rules! share_from_signed_numeric {
+    ($number:ty, [$($generics:tt)*]) => {
+impl<V: NumericUnit, $($generics)*> TryFrom<Quantity<V, $number>> for Share {
+    type Error = ShareValueRejection;
+
+    /// The share with the value of `value` (its count over `PER_ONE`).
+    /// `Negative` exactly when the value is below zero, `AboveWhole` exactly
+    /// when it is above one, `Overflow` when the value does not fit a
+    /// `Rational`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(s) => exists<v: Rational<Signed>> value.pure_value_log(v) && !v.negative_log()
+            && s.num_log() == v.num_log() && s.den_log() == v.den_log(),
+        Err(ShareValueRejection::Negative(_)) => exists<v: Rational<Signed>>
+            value.pure_value_log(v) && v.negative_log(),
+        Err(ShareValueRejection::AboveWhole(_)) => exists<v: Rational<Signed>>
+            value.pure_value_log(v) && !v.negative_log() && v.num_log() > v.den_log(),
+        Err(ShareValueRejection::Overflow(_)) => value.value_overflows_log(),
+    }))]
+    fn try_from(value: Quantity<V, $number>) -> Result<Self, ShareValueRejection> {
+        let v = match value.try_value() {
+            Ok(v) => v,
+            Err(e) => return Err(ShareValueRejection::Overflow(e)),
+        };
+        match Share::try_from(v) {
+            Ok(s) => Ok(s),
+            Err(ShareRejection::Negative(e)) => Err(ShareValueRejection::Negative(e)),
+            Err(ShareRejection::AboveWhole(e)) => Err(ShareValueRejection::AboveWhole(e)),
+            // Not taken: `TryFrom<Rational<Signed>>` returns neither.
+            Err(ShareRejection::DivisionByZero(_)) => {
+                proof_assert!(false);
+                Err(ShareValueRejection::Overflow(crate::Overflow))
+            }
+        }
+    }
+}
+    };
+}
+
+share_from_unsigned_numeric!(Rational<Unsigned>, []);
+share_from_unsigned_numeric!(FixedPoint<Sc, Unsigned>, [Sc: Scale]);
+share_from_signed_numeric!(Rational<Signed>, []);
+share_from_signed_numeric!(FixedPoint<Sc, Signed>, [Sc: Scale]);
 
 impl From<Share> for Rational<Unsigned> {
     #[cfg_attr(creusot, ensures(result.num_log() * share.den_log() == share.num_log() * result.den_log()))]

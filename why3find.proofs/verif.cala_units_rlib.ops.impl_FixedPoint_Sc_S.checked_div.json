@@ -4,8 +4,10 @@
     "Coma": {
       "vc_checked_div_Sc": { "prover": "cvc5", "time": 0.022 },
       "vc_div_core_S": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
       "vc_from_Rational_S": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_try_value_F": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

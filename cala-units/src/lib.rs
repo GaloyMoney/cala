@@ -34,10 +34,14 @@
 //!   `10^-scale` (`from_unscaled`, `try_from_unscaled`); `unit()` is always the
 //!   unit of a quantity.
 //! - A quantity is written `number.of(unit)`. There is no unit for "no
-//!   unit": dividing two quantities of one unit gives a pure `Rational`, and
-//!   the dimensionless units ([`Percent`], [`BasisPoints`]) convert with
-//!   `try_into_unit`, `try_into_ratio` and `try_from_ratio`. A ratio known
-//!   to lie in `0..=1` is a [`Share`] (`Share::try_from(ratio)`).
+//!   unit": dividing two quantities of one unit gives a pure `Rational`. A
+//!   numeric unit ([`NumericUnit`]: [`Percent`], [`BasisPoints`], or one
+//!   declared with [`define_unit!`]) is a fixed count per one: its quantity
+//!   is a pure number, which a plain number takes as an operand, and which
+//!   divides any unit without cancelling it. It converts with
+//!   `try_with_unit::<V>` (from a ratio or another numeric unit) and
+//!   `try_into_ratio`. A ratio known to lie in `0..=1` is a [`Share`]
+//!   (`Share::try_from(ratio)`).
 //! - A conversion that can fail (overflow included) is `try_`: `try_into_*`,
 //!   `try_from_*`, or std `TryFrom` (`u64::try_from(decimal)`). `to_*` never
 //!   fails (`to_rational`, `to_decimal`, `to_any`, `to_signed`). A
@@ -152,7 +156,9 @@ pub use int::Integer;
 pub use interest::*;
 pub use money::*;
 pub use non_zero::*;
-pub use ops::{Addend, Divisor, Multiplier, Number, Subtrahend};
+#[doc(hidden)]
+pub use ops::DividedBy;
+pub use ops::{Addend, Divisor, Multiplier, Number, PureValue, Subtrahend};
 pub use quantity::*;
 pub use rational::{Rational, Remainder};
 #[cfg(creusot)]

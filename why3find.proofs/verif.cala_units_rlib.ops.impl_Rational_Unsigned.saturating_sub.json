@@ -3,7 +3,9 @@
   "proofs": {
     "Coma": {
       "vc_elim_Err": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_elim_Err'0": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Ok'0": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.007 },
       "vc_from_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.007 },
       "vc_saturating_sub_F": {
@@ -12,24 +14,28 @@
           {
             "tactic": "split_vc",
             "children": [
+              { "prover": "alt-ergo", "time": 0.007 },
               { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "cvc5", "time": 0.222 },
               { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "cvc5", "time": 0.276 },
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.014 },
+              { "prover": "alt-ergo", "time": 0.008 },
               { "prover": "alt-ergo", "time": 0.012 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.011 },
               { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.01 },
-              { "prover": "alt-ergo", "time": 0.009 }
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.006 }
             ]
           }
         ]
       },
       "vc_sub_core": { "prover": "alt-ergo", "time": 0.007 },
-      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.007 }
+      "vc_try_value_F": { "prover": "alt-ergo", "time": 0.004 }
     }
   }
 }

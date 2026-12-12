@@ -7,11 +7,13 @@
 //! - add, subtract and compare need the same unit; a runtime mismatch is
 //!   [`UnitMismatch`];
 //! - multiplying by a pure number keeps the unit;
-//! - dividing two quantities of the same unit gives a pure [`Rational`]
-//!   (`checked_div`); of any two units, a [`Per`](crate::Per) quantity
-//!   (`rate_per`);
-//! - a quantity turns into a pure number only by name (`number`,
-//!   `try_into_ratio`).
+//! - dividing by a quantity of a numeric unit ([`NumericUnit`](crate::NumericUnit))
+//!   keeps the dividend's unit (`50 % / 50 %` is `100 %`); dividing two
+//!   quantities of one other unit gives a pure [`Rational`] (`checked_div`);
+//!   of any two units, a [`Per`](crate::Per) quantity (`rate_per`);
+//! - a quantity turns into a pure number only by name (`number`, or
+//!   `try_into_ratio` for a numeric unit), and a plain number takes a
+//!   numeric quantity's value as an operand.
 
 use core::cmp::Ordering;
 

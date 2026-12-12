@@ -515,18 +515,18 @@ fn percent_and_basis_points_convert_exactly() {
     assert_eq!(eighty.number(), exact(80, 1));
     let ratio: Rational = eighty.try_into_ratio().unwrap();
     assert_eq!(ratio, exact(4, 5));
-    let percent = Quantity::<Percent, _>::try_from_ratio(ratio).unwrap();
+    let percent = ratio.try_with_unit::<Percent>().unwrap();
     assert_eq!(percent.number(), exact(80, 1));
-    let bp = Quantity::<BasisPoints, _>::try_from_ratio(ratio).unwrap();
+    let bp = ratio.try_with_unit::<BasisPoints>().unwrap();
     assert_eq!(bp.number(), exact(8000, 1));
-    // Between two dimensionless units in one step, both ways.
-    let direct: Quantity<BasisPoints, Rational> = eighty.try_into_unit::<BasisPoints>().unwrap();
+    // Between two numeric units in one step, both ways.
+    let direct: Quantity<BasisPoints, Rational> = eighty.try_with_unit::<BasisPoints>().unwrap();
     assert_eq!(direct, bp);
-    assert_eq!(bp.try_into_unit::<Percent>().unwrap(), eighty);
+    assert_eq!(bp.try_with_unit::<Percent>().unwrap(), eighty);
     assert_eq!(
         exact(25, 1)
             .of(BasisPoints)
-            .try_into_unit::<Percent>()
+            .try_with_unit::<Percent>()
             .unwrap()
             .number(),
         exact(1, 4)
@@ -536,8 +536,8 @@ fn percent_and_basis_points_convert_exactly() {
     assert_eq!((share.num(), share.den()), (4, 5));
     // Only an overflow fails.
     let huge = exact(u128::MAX, 1);
-    assert!(Quantity::<Percent, _>::try_from_ratio(huge).is_err());
-    assert!(huge.of(Percent).try_into_unit::<BasisPoints>().is_err());
+    assert!(huge.try_with_unit::<Percent>().is_err());
+    assert!(huge.of(Percent).try_with_unit::<BasisPoints>().is_err());
     assert!(exact(1, u128::MAX).of(Percent).try_into_ratio().is_err());
 }
 

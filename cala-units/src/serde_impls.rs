@@ -1,22 +1,23 @@
-//! | a quantity of a [`Dimensionless`] unit | `{"number": "12.5", "unit": "percent"}`: the unit is its name |serde for numbers, quantities and money (feature `serde`).
+//! serde for numbers, quantities and money (feature `serde`).
 //!
 //! | Type | JSON form |
 //! |---|---|
 //! | a number: `Decimal`, `DecimalAt<N, S>` | its decimal text, `"1.50"`; a fixed scale writes exactly its places |
 //! | `CurrencyCode` (= `AnyCurrency`) | a string, wherever it appears: as a value, a `unit`, `quote` / `base` of a rate, a map key |
 //! | `CurrencyInfo` (a standalone currency) | `{"code": "<code>", "minor_units_per_major": <count>, "is_iso": <bool>}`; on read all three are required and must agree with the currency table |
-//! | a quantity of a [`Dimensionless`] unit | as its number: the unit has no name |
-//! | money: `Quantity<C, N>` for a currency `C`, static or runtime | `{"number": "1.50", "unit": "USD", "currency": {"code": "USD", "minor_units_per_major": 100, "is_iso": true}}` |
+//! | a quantity of a [`NamedUnit`] | `{"number": "12.5", "unit": "percent"}`: the unit is its name |
+//! | money: `Quantity<C, N>` for a currency `C`, static or runtime | `{"number": "1.50", "unit": "USD"}` |
 //! | a rate: `Quantity<Per<Q, B>, N>`, static or runtime | `{"number": "65000.00", "unit": {"quote": "USD", "base": "BTC"}}` |
 //!
-//! Each layer adds to the one below: a quantity is its number under `number`
-//! and its unit under `unit`, and money adds what is known of the currency
-//! under `currency`. The same key is the same thing everywhere.
+//! A quantity is its number under `number` and its unit under `unit`; the
+//! same key is the same thing everywhere. Money does not carry facts about its
+//! currency (the scale): the table has them for a code, and `CurrencyInfo` is
+//! the form for a field that holds a currency on its own.
 //!
 //! On read, a number at a fixed scale takes a string only, with no more
 //! places than its scale holds: fewer are widened, a digit past it is rejected. A floating
-//! `Decimal` also reads a JSON integer; no number reads a float. `currency`
-//! is not needed to read money; when it is there it must be about `unit`. A
+//! `Decimal` also reads a JSON integer; no number reads a float. A quantity
+//! has exactly the keys `number` and `unit`: any other key is rejected. A
 //! currency fixed by its type rejects any other code.
 //!
 //! [`Rational`](crate::Rational) and [`Share`](crate::Share) have no stored form:
@@ -34,8 +35,8 @@ use serde::de::{
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
 use crate::{
-    AnyScale, AtScale, Currency, CurrencyCode, Dimensionless, FixedPoint, Per, Quantity, Scale,
-    Sign, SubUnitScale, Unit, UnitScale,
+    AnyScale, AtScale, Currency, CurrencyCode, FixedPoint, NamedUnit, Per, Quantity, Scale, Sign,
+    SubUnitScale, Unit, UnitScale,
 };
 
 /// Reads a decimal from a string or a JSON integer.
@@ -357,12 +358,12 @@ impl<const X: u8, S: Sign> NumberWire for FixedPoint<SubUnitScale<X>, S> {
 }
 
 /// How a unit is written next to a number, by how many currency codes name
-/// it: none for a [`Dimensionless`] unit, which is written as its own name
+/// it: none for a [`NamedUnit`], which is written as its own name
 /// (`"percent"`); one for a currency; two for [`Per`] of two currencies. A currency
 /// fixed by its type is written like one carried at run time. Implemented by
 /// every currency, by [`Per`] of two currencies, and by every
-/// [`Dimensionless`] unit, so a unit declared outside cala gets the serde
-/// form by implementing [`Dimensionless`].
+/// [`NamedUnit`], so a unit declared outside cala gets the serde
+/// form by implementing [`NamedUnit`].
 #[doc(hidden)]
 pub trait UnitWire: Unit {
     /// How many currency codes name the unit: 0, 1 or 2.
@@ -378,16 +379,16 @@ pub trait UnitWire: Unit {
     fn from_codes(codes: [Option<CurrencyCode>; 2]) -> Result<Self, &'static str>;
 }
 
-impl<U: Dimensionless> UnitWire for U {
+impl<U: NamedUnit> UnitWire for U {
     const CODES: usize = 0;
-    const NAME: &'static str = <U as Dimensionless>::NAME;
+    const NAME: &'static str = <U as NamedUnit>::NAME;
 
     fn codes(self) -> [Option<CurrencyCode>; 2] {
         [None, None]
     }
 
     fn from_codes(_: [Option<CurrencyCode>; 2]) -> Result<Self, &'static str> {
-        Ok(U::unit())
+        Ok(U::instance())
     }
 }
 
@@ -451,8 +452,6 @@ pub fn currency_of<C: Currency>(code: Option<CurrencyCode>) -> Result<C, &'stati
 const NUMBER_KEY: &str = "number";
 /// The key of the unit of a quantity: a currency code, or the two of a rate.
 const UNIT_KEY: &str = "unit";
-/// The key of the facts about the currency of money.
-const CURRENCY_KEY: &str = "currency";
 const QUOTE_KEY: &str = "quote";
 const BASE_KEY: &str = "base";
 
@@ -505,9 +504,11 @@ impl<'de> Deserialize<'de> for RateUnit {
     }
 }
 
-/// Reads `{"number": <number>, "unit": <unit>}` for a quantity whose unit
-/// has a name, with `"currency"` next to them for money. Unknown fields are
-/// ignored, as a derived struct ignores them.
+/// The keys of a quantity: no other key is read.
+const QUANTITY_KEYS: &[&str] = &[NUMBER_KEY, UNIT_KEY];
+
+/// Reads `{"number": <number>, "unit": <unit>}` for a quantity. Any other
+/// key is rejected.
 struct NamedVisitor<N> {
     codes: usize,
     name: &'static str,
@@ -524,7 +525,6 @@ impl<'de, N: NumberWire> Visitor<'de> for NamedVisitor<N> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut number: Option<N::Raw> = None;
         let mut codes: Option<[Option<CurrencyCode>; 2]> = None;
-        let mut currency: Option<crate::CurrencyInfo> = None;
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 NUMBER_KEY => number = Some(map.next_value()?),
@@ -540,21 +540,11 @@ impl<'de, N: NumberWire> Visitor<'de> for NamedVisitor<N> {
                     codes = Some([None, None]);
                 }
                 UNIT_KEY => codes = Some([Some(map.next_value()?), None]),
-                CURRENCY_KEY if self.codes == 1 => currency = Some(map.next_value()?),
-                _ => {
-                    map.next_value::<IgnoredAny>()?;
-                }
+                other => return Err(de::Error::unknown_field(other, QUANTITY_KEYS)),
             }
         }
         let number = number.ok_or_else(|| de::Error::missing_field(NUMBER_KEY))?;
         let codes = codes.ok_or_else(|| de::Error::missing_field(UNIT_KEY))?;
-        // The currency facts are an annotation: not needed to read the
-        // number, but when they are there they must be about the unit.
-        if let Some(info) = currency
-            && codes != [Some(CurrencyCode::from(info)), None]
-        {
-            return Err(de::Error::custom("`currency` with the code of `unit`"));
-        }
         Ok((number, codes))
     }
 }
@@ -575,10 +565,9 @@ impl<U: UnitWire, N: NumberWire> Serialize for Quantity<U, N> {
     fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
         match (U::CODES, self.unit().codes()) {
             (1, [Some(code), _]) => {
-                let mut s = serializer.serialize_struct("Quantity", 3)?;
+                let mut s = serializer.serialize_struct("Quantity", 2)?;
                 s.serialize_field(NUMBER_KEY, &Written(&self.number()))?;
                 s.serialize_field(UNIT_KEY, &code)?;
-                s.serialize_field(CURRENCY_KEY, &crate::CurrencyInfo::from(code))?;
                 s.end()
             }
             (2, [Some(quote), Some(base)]) => {
@@ -683,10 +672,6 @@ mod tests {
     };
     use serde_json::json;
 
-    fn usd_info() -> serde_json::Value {
-        json!({"code": "USD", "minor_units_per_major": 100, "is_iso": true})
-    }
-
     #[test]
     fn floating_is_a_string() {
         let v: SignedDecimal = "-1.50".parse().unwrap();
@@ -759,14 +744,11 @@ mod tests {
     }
 
     #[test]
-    fn money_is_a_number_a_unit_and_its_currency() {
+    fn money_is_a_number_and_a_unit() {
         // Minor units of a runtime currency.
         let f = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 150);
         let value = serde_json::to_value(f).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.50", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.50", "unit": "USD"}));
         let back: Money<AnyCurrency> = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(back, f);
         assert_eq!(back.scale(), 2);
@@ -790,10 +772,7 @@ mod tests {
             CurrencyCode::USD,
         );
         let value = serde_json::to_value(fine).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.500000", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.500000", "unit": "USD"}));
         assert_eq!(
             serde_json::from_value::<Money<AnyCurrency, DecimalAt<6>>>(value).unwrap(),
             fine
@@ -801,10 +780,7 @@ mod tests {
         let floating =
             Money::<AnyCurrency, Decimal>::new("1.5".parse().unwrap(), CurrencyCode::USD);
         let value = serde_json::to_value(floating).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.5", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.5", "unit": "USD"}));
         // One form: what one number type wrote, another reads when it can
         // hold the value exactly.
         assert_eq!(
@@ -828,10 +804,6 @@ mod tests {
         let value = serde_json::to_value(big).unwrap();
         assert_eq!(value.get("number"), Some(&json!("184467440737.09551616")));
         assert_eq!(
-            value.get("currency"),
-            Some(&json!({"code": "BTC", "minor_units_per_major": 100_000_000, "is_iso": false}))
-        );
-        assert_eq!(
             serde_json::from_value::<Money<AnyCurrency>>(value).unwrap(),
             big
         );
@@ -847,7 +819,7 @@ mod tests {
     #[test]
     fn money_is_read_strictly() {
         type Any = Money<AnyCurrency>;
-        // `currency` is an annotation: money reads without it.
+        // Money is its number and its unit.
         let bare: Any = serde_json::from_value(json!({"number": "1.50", "unit": "USD"})).unwrap();
         assert_eq!(bare, Any::of_minor(CurrencyCode::USD, 150));
         // Fewer places than the currency's are widened.
@@ -865,12 +837,9 @@ mod tests {
             json!({"number": "1.50"}),
             json!({"number": "1.50", "unit": "usd"}),
             json!({"unit": "USD"}),
-            // `currency` about another currency, or disagreeing with the table.
-            json!({"number": "1.50", "unit": "USD", "currency":
-                {"code": "EUR", "minor_units_per_major": 100, "is_iso": true}}),
-            json!({"number": "1.50", "unit": "USD", "currency":
-                {"code": "USD", "minor_units_per_major": 1000, "is_iso": true}}),
-            // The forms before this one.
+            // Any key but `number` and `unit`.
+            json!({"number": "1.50", "unit": "USD", "scale": 2}),
+            // Not a quantity object.
             json!({"currency": "USD", "minor_units": 150, "minor_units_per_major": 100}),
             json!({"currency": "USD", "count": 150}),
             json!({"currency": "USD", "value": "1.50"}),
@@ -951,8 +920,8 @@ mod tests {
         assert_eq!(
             value,
             json!({
-                "amount": {"number": "1.50", "unit": "USD", "currency": usd_info()},
-                "delta": {"number": "-0.05", "unit": "USD", "currency": usd_info()},
+                "amount": {"number": "1.50", "unit": "USD"},
+                "delta": {"number": "-0.05", "unit": "USD"},
             })
         );
         assert_eq!(

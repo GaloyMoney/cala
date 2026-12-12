@@ -1,12 +1,11 @@
 //! Amendment 1 of the v2 design, from outside the crate: exact values in
 //! lowest terms, directed rounding, the natural scale of a unit, and a unit
-//! declared here that gets the crossings, conversions and stored forms from
-//! two impls.
+//! declared here with `define_unit!` that gets the crossings, conversions and
+//! stored forms.
 
 use cala_units::{
-    AnyCurrency, AtScale, CurrencyCode, Decimal, DecimalAt, Dimensionless, FixedPoint, Money,
-    Quantity, Rational, RescaleRejection, Rounding, Signed, SignedDecimal, Unit, UnitScale,
-    Unsigned,
+    AnyCurrency, AtScale, CurrencyCode, Decimal, DecimalAt, FixedPoint, Money, Quantity, Rational,
+    RescaleRejection, Rounding, Signed, SignedDecimal, Unit, UnitScale, Unsigned,
     currencies::{Btc, Usd},
 };
 
@@ -209,52 +208,36 @@ fn rounding_to_the_natural_scale() {
 
 // ------------------------------------------------ a unit declared here
 
-/// A loan-to-value in percent, stored at twelve places.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct LtvPercent;
-
-impl Unit for LtvPercent {
-    type NaturalScale = AtScale<12>;
-
-    fn natural_scale(self) -> AtScale<12> {
-        AtScale
-    }
-
-    fn same_unit(self, _: Self) -> bool {
-        true
-    }
-}
-
-impl Dimensionless for LtvPercent {
-    const NAME: &'static str = "ltv_percent";
-
-    fn per_one() -> u128 {
-        100
-    }
-
-    fn unit() -> Self {
-        LtvPercent
-    }
+cala_units::define_unit! {
+    /// A loan-to-value in percent, stored at twelve places.
+    struct LtvPercent;
+    name = "ltv_percent";
+    per_one = 100;
+    scale = 12;
 }
 
 #[test]
 fn a_declared_unit_gets_the_natural_crossings_and_conversions() {
     let ratio = Rational::<Unsigned>::try_new(2, 3).unwrap();
-    let ltv = Quantity::<LtvPercent, _>::try_from_ratio(ratio).unwrap();
+    let ltv = ratio.try_with_unit::<LtvPercent>().unwrap();
     assert_eq!(ltv.number(), Rational::<Unsigned>::try_new(200, 3).unwrap());
     let stored: Quantity<LtvPercent> = ltv.round(Rounding::TowardZero).unwrap();
     assert_eq!(stored.number().to_string(), "66.666666666666");
     // Into a pure ratio and back returns the original.
     assert_eq!(ltv.try_into_ratio().unwrap(), ratio);
-    let back = Quantity::<LtvPercent, _>::try_from_ratio(ltv.try_into_ratio().unwrap()).unwrap();
+    let back = ltv
+        .try_into_ratio()
+        .unwrap()
+        .try_with_unit::<LtvPercent>()
+        .unwrap();
     assert_eq!(back, ltv);
-    // Into another dimensionless unit, in one step, and back.
-    let bp = ltv.try_into_unit::<cala_units::BasisPoints>().unwrap();
+    // Into another numeric unit, in one step, and back.
+    let bp = ltv.try_with_unit::<cala_units::BasisPoints>().unwrap();
     assert_eq!(
         bp.number(),
         Rational::<Unsigned>::try_new(20_000, 3).unwrap()
     );
-    assert_eq!(bp.try_into_unit::<LtvPercent>().unwrap(), ltv);
+    assert_eq!(bp.try_with_unit::<LtvPercent>().unwrap(), ltv);
     let fixed: DecimalAt<12> = stored.number();
     let _: FixedPoint<AtScale<12>> = fixed;
 }

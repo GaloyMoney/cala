@@ -3,6 +3,7 @@
   "proofs": {
     "Coma": {
       "vc_debug_tuple_field1_finish": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Inexact": { "prover": "alt-ergo", "time": 0.004 },
       "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.005 },
       "vc_fmt_AnnualRateRejection": { "prover": "alt-ergo", "time": 0.008 }

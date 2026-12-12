@@ -176,14 +176,50 @@ let implied: Rate<Usd, Btc> = cents.rate_per(one_btc)?;
 
 `inverse` fails only for a zero rate.
 
-Dimensionless units convert into each other and to and from a pure ratio, and
+## Numeric units
+
+A numeric unit is a fixed count per one: `Percent` is 100 per one,
+`BasisPoints` 10 000. Its quantity is a pure number written in that unit, so
+it mixes with plain numbers; every other unit (a currency, a `Per` rate, a
+count like days) does not. Declare one with `define_unit!`:
+
+```rust
+cala_units::define_unit! {
+    /// A loan-to-value ratio, in percent, written to 12 places.
+    pub struct LtvPercent;
+    name = "ltv_percent";
+    per_one = 100;
+    scale = 12;
+}
+```
+
+`name` is its stored form. `per_one` makes it numeric; without it the unit
+is a plain unit (`Days`). `scale` is required: `scale = <places>;` is its
+natural scale, `scale = any;` gives it none (a floating decimal).
+
+| Expression | Result |
+|---|---|
+| `amount.checked_mul(fee_rate)` | `Money<Usd, Rational>`: 2 % of the amount |
+| `amount.checked_div(fee_rate)` | money: a numeric divisor never cancels |
+| `ltv.checked_div(limit)` (both numeric) | `Quantity<LtvPercent, Rational>`: keeps the left unit |
+| `thirty_days.checked_div(ten_days)` | `Rational`: other units cancel |
+| `Rational::from(1u64).checked_add(spread)` | `Rational`: a number takes the value of a numeric quantity |
+| `ratio.try_with_unit::<LtvPercent>()` | a ratio written in a numeric unit |
+| `ltv.try_into_ratio()` | the pure ratio |
+| `Share::try_from(fee_rate)` | a share in `0..=1` |
+
+A quantity never takes a bare number in `+` or `-` (`spread.checked_add(1)`
+does not compile), money is never multiplied by money, and a currency never
+converts into a ratio.
+
+Numeric units convert into each other and to and from a pure ratio, and
 static and runtime currencies convert into each other:
 
 ```rust
 let eighty = Rational::try_new(80, 1)?.of(Percent);
-let bp = eighty.try_into_unit::<BasisPoints>()?;                   // 8000 bp
+let bp = eighty.try_with_unit::<BasisPoints>()?;                   // 8000 bp
 let ratio: Rational = eighty.try_into_ratio()?;                    // 4/5 (number() is 80)
-let again = Quantity::<Percent, _>::try_from_ratio(ratio)?;        // 80 %
+let again = ratio.try_with_unit::<Percent>()?;                     // 80 %
 
 let any: Money<AnyCurrency> = Money::<Usd>::from_minor(150).to_any();
 let typed: Money<Usd> = any.try_into_currency()?;                  // Err if not USD
@@ -265,25 +301,23 @@ With the `serde` feature (and `sqlx` for a `JSONB` column):
 |---|---|---|
 | number | `Decimal`, `DecimalAt<2>` | `"1.50"` |
 | quantity | `Quantity<Percent, Decimal>` | `{"number": "12.5", "unit": "percent"}` |
-| money | `Money<Usd>`, `Money<AnyCurrency>` | `{"number": "1.50", "unit": "USD", "currency": {"code": "USD", "minor_units_per_major": 100, "is_iso": true}}` |
+| money | `Money<Usd>`, `Money<AnyCurrency>` | `{"number": "1.50", "unit": "USD"}` |
 | rate | `Rate<Usd, Btc, DecimalAt<2>>` | `{"number": "65000.00", "unit": {"quote": "USD", "base": "BTC"}}` |
 | | `CurrencyCode` (= `AnyCurrency`) | `"USD"` |
 | | `CurrencyInfo` (a currency standing alone) | `{"code": "USD", "minor_units_per_major": 100, "is_iso": true}` |
 
 Each layer adds to the one below, and a key means the same thing wherever it
-appears: a quantity is its `number` and its `unit`, and money adds what is
-known of its `currency`. A currency fixed by its type and one carried at run
-time have the same form.
+appears: a quantity, money included, is its `number` and its `unit`. A
+currency fixed by its type and one carried at run time have the same form.
 
 A number is always its decimal text, which casts to `numeric` in SQL. A
 fixed scale writes every place it has, so `Money<AnyCurrency, DecimalAt<6>>`
 writes `"1.500000"` and a sub-unit amount is one with more places than its
 currency. On read, a number at a fixed scale takes a string only: fewer
 places are widened, and digits the scale cannot hold are rejected, never
-rounded. The `currency`
-object is not needed to read money; when it is there it must be about `unit`
-and agree with the currency table. A unit that is not a currency is written
-as its name.
+rounded. A quantity has exactly the keys `number` and `unit`; any other key is
+rejected. A unit that is not a currency is written as
+its name.
 
 ## Also included
 

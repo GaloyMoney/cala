@@ -5,9 +5,20 @@
 //!   is a `FixedPoint<AnyScale, S>` at the summed scale; anything with a
 //!   [`Rational`] or a [`Share`] is a `Rational`. A quantity keeps its unit.
 //! - `checked_div(divisor)`: always a `Rational`. On a quantity it is typed
-//!   by its divisor ([`Divisor`]): by a pure number the unit is kept; by a
-//!   quantity of the same unit the result is a pure `Rational` (there is no
-//!   "no unit" unit), `UnitMismatch` at run time when the units differ.
+//!   by its divisor ([`Divisor`]): by a pure number, or by a quantity of a
+//!   numeric unit ([`NumericUnit`], whose value is a pure number), the unit
+//!   is kept; by a quantity of the same other unit the result is a pure
+//!   `Rational` (there is no "no unit" unit), `UnitMismatch` at run time
+//!   when the units differ.
+//! - A plain number takes the value of a numeric quantity as an operand
+//!   ([`PureValue`]): `Rational::from(1u64).checked_add(spread)`. A quantity
+//!   never takes a bare number in a sum:
+//!
+//! ```compile_fail
+//! # use cala_units::{Percent, Rational};
+//! let spread = Rational::from(1u64).of(Percent);
+//! let _ = spread.checked_add(1u64);
+//! ```
 //! - `rate_per(base)`: the rate between two quantities of any units.
 //! - `number.of(unit)`: a quantity, written in the order it is read.
 //!
@@ -18,9 +29,10 @@
 #![allow(clippy::manual_map, clippy::question_mark)]
 
 use crate::{
-    AnyScale, DivRejection, FixedPoint, Join, OpenScale, Overflow, Per, Quantity,
-    QuantityDivRejection, QuantityRejection, QuantitySubRejection, Rational, Scale, ScaleRejection,
-    Share, Sign, Signed, SubRejection, Unit, UnitMismatch, Unsigned,
+    AnyScale, DivRejection, DivisionByZero, FixedPoint, Join, NotNumeric, NumericUnit, OpenScale,
+    Overflow, Per, PerOne, Quantity, QuantityDivRejection, QuantityRejection, QuantitySubRejection,
+    Rational, Scale, ScaleRejection, Share, Sign, Signed, SubRejection, Unit, UnitMismatch,
+    Unsigned,
 };
 
 #[cfg(creusot)]
@@ -152,10 +164,102 @@ impl<$($generics)*> Number<$sign> for $t {
 integer_number!(Unsigned, [], u64);
 integer_number!(Signed, [], i64);
 
+mod value_sealed {
+    pub trait Sealed {}
+    impl<T: super::sealed::Sealed> Sealed for T {}
+    impl<V: crate::Unit, M> Sealed for crate::Quantity<V, M> {}
+}
+
+/// What a pure number is added to, subtracted from and divided by: any pure
+/// [`Number`], or a quantity of a numeric unit ([`NumericUnit`]), which
+/// stands for its value (80 % is 0.8). A number's value is always a
+/// [`Rational`]; a numeric quantity's value is its count over
+/// [`NumericUnit::PER_ONE`], which can overflow, so the value is fallible
+/// (`try_value`) and every operation that takes a `PureValue` can fail with
+/// `Overflow` for that reason too.
+///
+/// ```
+/// use cala_units::{Percent, Rational};
+/// let spread = Rational::from(1u64).checked_div(2u64).unwrap().of(Percent); // 0.5 %
+/// let markup = Rational::from(1u64).checked_add(spread).unwrap();
+/// assert_eq!(markup, Rational::try_new(201, 200).unwrap());
+/// ```
+pub trait PureValue<S: Sign>: value_sealed::Sealed + Copy {
+    /// Whether `e` is the exact value of this operand, in logic.
+    #[cfg(creusot)]
+    #[logic]
+    fn pure_value_log(self, e: Rational<S>) -> bool;
+
+    /// Whether the exact value does not fit a [`Rational`] as computed, in
+    /// logic. Never for a pure number.
+    #[cfg(creusot)]
+    #[logic]
+    fn value_overflows_log(self) -> bool;
+
+    /// The exact value, in lowest terms; `Overflow` for a numeric quantity
+    /// whose count over `PER_ONE` does not fit.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(v) => self.pure_value_log(v),
+        Err(_) => self.value_overflows_log(),
+    }))]
+    fn try_value(self) -> Result<Rational<S>, Overflow>;
+}
+
+impl<S: Sign, F: Number<S>> PureValue<S> for F {
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn pure_value_log(self, e: Rational<S>) -> bool {
+        self.is_value_log(e)
+    }
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn value_overflows_log(self) -> bool {
+        false
+    }
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(v) => self.pure_value_log(v),
+        Err(_) => self.value_overflows_log(),
+    }))]
+    fn try_value(self) -> Result<Rational<S>, Overflow> {
+        Ok(self.to_rational())
+    }
+}
+
+impl<S: Sign, V: NumericUnit, M: Number<S>> PureValue<S> for Quantity<V, M> {
+    /// The value is the count over `PER_ONE`: `e * K == count`.
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn pure_value_log(self, e: Rational<S>) -> bool {
+        pearlite! {
+            exists<c: Rational<S>> self.number_log().is_value_log(c)
+                && e.snum_log() * (c.den_log() * V::per_one_log()) == c.snum_log() * e.den_log()
+        }
+    }
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn value_overflows_log(self) -> bool {
+        pearlite! {
+            exists<c: Rational<S>> self.number_log().is_value_log(c)
+                && crate::mul_overflows(c.num_log(), c.den_log(), 1, V::per_one_log())
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(v) => self.pure_value_log(v),
+        Err(_) => self.value_overflows_log(),
+    }))]
+    fn try_value(self) -> Result<Rational<S>, Overflow> {
+        self.try_into_ratio::<S>()
+    }
+}
+
 /// What a quantity `Quantity<U, N>` can be divided by, and what that gives:
-/// a pure number (a [`Rational`], a [`FixedPoint`] or an integer) keeps the
-/// unit, a quantity of the same unit gives a [`Rational`] with no unit. The
-/// result is always exact.
+/// a pure number (a [`Rational`], a [`FixedPoint`] or an integer) or a
+/// quantity of a numeric unit keeps the unit, a quantity of the same other
+/// unit gives a [`Rational`] with no unit. The result is always exact.
 pub trait Divisor<U: Unit, N, S: Sign>: Copy {
     /// The quotient.
     type Output;
@@ -228,48 +332,206 @@ number_divisor!(FixedPoint<Sc, S>, S, [Sc: Scale, S: Sign]);
 number_divisor!(u64, Unsigned, []);
 number_divisor!(i64, Signed, []);
 
-impl<U: Unit, S: Sign, N: Number<S>, M: Number<S>> Divisor<U, N, S> for Quantity<U, M> {
+/// Dividing a quantity of the unit `Self` by a quantity of the unit `V`,
+/// keyed on `V`'s [`Unit::Numeric`] marker (`Marker`). It is the one place
+/// the two rules live, so that [`Divisor`] has a single impl for a quantity
+/// divisor; the marker keeps the two impls here disjoint, which two blanket
+/// impls on `V` itself could not be on stable Rust.
+///
+/// - `V` not numeric: only `V` itself divides, and the units cancel to a
+///   pure [`Rational`] (`UnitMismatch` at run time when they differ).
+/// - `V` numeric (`PerOne<K>`): any unit divides. The divisor contributes its
+///   value (the count over `K`), the dividend's unit is kept, and the number
+///   is a [`Rational`] whatever the operand numbers are.
+///
+/// Not implemented outside the crate.
+#[doc(hidden)]
+pub trait DividedBy<V: Unit, Marker, N, M, S: Sign>: Unit {
+    /// The quotient.
+    type Output;
+    /// Why the division can fail.
+    type Rejection;
+
+    /// Whether `result` is the outcome of `dividend / divisor`, in logic.
+    #[cfg(creusot)]
+    #[logic]
+    fn quotient_log(
+        dividend: Quantity<Self, N>,
+        divisor: Quantity<V, M>,
+        result: Result<Self::Output, Self::Rejection>,
+    ) -> bool;
+
+    /// `dividend / divisor`.
+    #[cfg_attr(creusot, ensures(Self::quotient_log(dividend, divisor, result)))]
+    fn divide_by(
+        dividend: Quantity<Self, N>,
+        divisor: Quantity<V, M>,
+    ) -> Result<Self::Output, Self::Rejection>;
+}
+
+// `V` is not numeric: only `V` divides `V`, and the units cancel.
+impl<V: Unit<Numeric = NotNumeric>, S: Sign, N: Number<S>, M: Number<S>>
+    DividedBy<V, NotNumeric, N, M, S> for V
+{
     type Output = Rational<S>;
     type Rejection = QuantityDivRejection;
 
     #[cfg(creusot)]
     #[logic(open)]
     fn quotient_log(
-        self,
-        dividend: Quantity<U, N>,
+        dividend: Quantity<V, N>,
+        divisor: Quantity<V, M>,
         result: Result<Rational<S>, QuantityDivRejection>,
     ) -> bool {
         pearlite! {
             match result {
-                Ok(r) => dividend.unit_log().same_log(self.unit_log())
+                Ok(r) => dividend.unit_log().same_log(divisor.unit_log())
                     && exists<a: Rational<S>, b: Rational<S>> dividend.number_log().is_value_log(a)
-                        && self.number_log().is_value_log(b)
+                        && divisor.number_log().is_value_log(b)
                         && r.snum_log() * (a.den_log() * b.snum_log())
                             == (a.snum_log() * b.den_log()) * r.den_log(),
                 Err(QuantityDivRejection::UnitMismatch(_)) =>
-                    !dividend.unit_log().same_log(self.unit_log()),
+                    !dividend.unit_log().same_log(divisor.unit_log()),
                 Err(QuantityDivRejection::DivisionByZero(_)) =>
-                    dividend.unit_log().same_log(self.unit_log())
-                    && exists<b: Rational<S>> self.number_log().is_value_log(b) && b.num_log() == 0,
+                    dividend.unit_log().same_log(divisor.unit_log())
+                    && exists<b: Rational<S>> divisor.number_log().is_value_log(b)
+                        && b.num_log() == 0,
                 Err(QuantityDivRejection::Overflow(_)) =>
-                    dividend.unit_log().same_log(self.unit_log())
-                    && exists<b: Rational<S>> self.number_log().is_value_log(b) && b.num_log() != 0,
+                    dividend.unit_log().same_log(divisor.unit_log())
+                    && exists<b: Rational<S>> divisor.number_log().is_value_log(b)
+                        && b.num_log() != 0,
             }
         }
     }
 
-    #[cfg_attr(creusot, ensures(self.quotient_log(dividend, result)))]
-    fn divide(self, dividend: Quantity<U, N>) -> Result<Rational<S>, QuantityDivRejection> {
-        if !dividend.unit().same_unit(self.unit()) {
+    #[cfg_attr(creusot, ensures(Self::quotient_log(dividend, divisor, result)))]
+    fn divide_by(
+        dividend: Quantity<V, N>,
+        divisor: Quantity<V, M>,
+    ) -> Result<Rational<S>, QuantityDivRejection> {
+        if !dividend.unit().same_unit(divisor.unit()) {
             return Err(QuantityDivRejection::UnitMismatch(UnitMismatch));
         }
         let a = dividend.number().to_rational();
-        let b = self.number().to_rational();
+        let b = divisor.number().to_rational();
         match a.div_core(b) {
             Ok(number) => Ok(number),
             Err(DivRejection::DivisionByZero(e)) => Err(QuantityDivRejection::DivisionByZero(e)),
             Err(DivRejection::Overflow(e)) => Err(QuantityDivRejection::Overflow(e)),
         }
+    }
+}
+
+// `V` is numeric: any unit divides. The value of the divisor is its count
+// over `K`, so `a / (b / K)` is `a * K / b`.
+impl<U: Unit, V: Unit<Numeric = PerOne<K>>, const K: u128, S: Sign, N: Number<S>, M: Number<S>>
+    DividedBy<V, PerOne<K>, N, M, S> for U
+{
+    type Output = Quantity<U, Rational<S>>;
+    type Rejection = DivRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn quotient_log(
+        dividend: Quantity<U, N>,
+        divisor: Quantity<V, M>,
+        result: Result<Quantity<U, Rational<S>>, DivRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => r.unit_log() == dividend.unit_log()
+                    && exists<a: Rational<S>, b: Rational<S>> dividend.number_log().is_value_log(a)
+                        && divisor.number_log().is_value_log(b)
+                        && r.number_log().snum_log() * (a.den_log() * b.snum_log())
+                            == (a.snum_log() * V::per_one_log() * b.den_log())
+                                * r.number_log().den_log(),
+                Err(DivRejection::DivisionByZero(_)) =>
+                    exists<b: Rational<S>> divisor.number_log().is_value_log(b)
+                        && b.num_log() == 0,
+                Err(DivRejection::Overflow(_)) =>
+                    exists<b: Rational<S>> divisor.number_log().is_value_log(b)
+                        && b.num_log() != 0,
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(Self::quotient_log(dividend, divisor, result)))]
+    fn divide_by(
+        dividend: Quantity<U, N>,
+        divisor: Quantity<V, M>,
+    ) -> Result<Quantity<U, Rational<S>>, DivRejection> {
+        let a = dividend.number().to_rational();
+        let b = divisor.number().to_rational();
+        // Zero first: a zero divisor is `DivisionByZero`, never the overflow
+        // of the scaled dividend.
+        if b.is_zero() {
+            return Err(DivRejection::DivisionByZero(DivisionByZero));
+        }
+        let k = Rational::<S>::from(V::per_one());
+        match a.mul_core(k) {
+            Ok(scaled) => match scaled.div_core(b) {
+                Ok(number) => {
+                    // `scaled = a * K`, `number = scaled / b`, so
+                    // `number * (a * b.snum) == a.snum * K * b.den * number.den`:
+                    // multiply the goal by `scaled.den` and cancel it.
+                    proof_assert!({
+                        scaled.lemma_invariant();
+                        scaled.den_log() >= 1
+                    });
+                    proof_assert!(k.snum_log() == V::per_one_log() && k.den_log() == 1);
+                    proof_assert!(
+                        scaled.snum_log() * a.den_log()
+                            == (a.snum_log() * V::per_one_log()) * scaled.den_log()
+                    );
+                    proof_assert!(
+                        (number.snum_log() * (a.den_log() * b.snum_log())) * scaled.den_log()
+                            == ((scaled.snum_log() * b.den_log()) * number.den_log()) * a.den_log()
+                    );
+                    proof_assert!(
+                        ((scaled.snum_log() * b.den_log()) * number.den_log()) * a.den_log()
+                            == (((a.snum_log() * V::per_one_log()) * b.den_log())
+                                * number.den_log())
+                                * scaled.den_log()
+                    );
+                    proof_assert!({
+                        lemma_scale_cmp(
+                            number.snum_log() * (a.den_log() * b.snum_log()),
+                            ((a.snum_log() * V::per_one_log()) * b.den_log()) * number.den_log(),
+                            scaled.den_log(),
+                        );
+                        number.snum_log() * (a.den_log() * b.snum_log())
+                            == (a.snum_log() * V::per_one_log() * b.den_log()) * number.den_log()
+                    });
+                    Ok(Quantity::pair(number, dividend.unit()))
+                }
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(DivRejection::Overflow(e)),
+        }
+    }
+}
+
+impl<U, V, S: Sign, N: Number<S>, M: Number<S>> Divisor<U, N, S> for Quantity<V, M>
+where
+    U: Unit + DividedBy<V, <V as Unit>::Numeric, N, M, S>,
+    V: Unit,
+{
+    type Output = <U as DividedBy<V, <V as Unit>::Numeric, N, M, S>>::Output;
+    type Rejection = <U as DividedBy<V, <V as Unit>::Numeric, N, M, S>>::Rejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn quotient_log(
+        self,
+        dividend: Quantity<U, N>,
+        result: Result<Self::Output, Self::Rejection>,
+    ) -> bool {
+        U::quotient_log(dividend, self, result)
+    }
+
+    #[cfg_attr(creusot, ensures(self.quotient_log(dividend, result)))]
+    fn divide(self, dividend: Quantity<U, N>) -> Result<Self::Output, Self::Rejection> {
+        U::divide_by(dividend, self)
     }
 }
 
@@ -298,72 +560,96 @@ impl<S: Sign> Rational<S> {
         Quantity::new(self, unit)
     }
 
-    /// `self / divisor`, exact, in lowest terms. `DivisionByZero` exactly
-    /// when the divisor is zero, `Overflow` when the quotient overflows.
+    /// `self / divisor`, exact, in lowest terms, for any pure number or
+    /// numeric quantity ([`PureValue`]). `DivisionByZero` exactly when the
+    /// divisor is zero, `Overflow` when the quotient overflows (or a numeric
+    /// divisor's value does).
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<S>> divisor.is_value_log(b)
+        Ok(r) => exists<b: Rational<S>> divisor.pure_value_log(b)
             && r.snum_log() * (self.den_log() * b.snum_log())
                 == (self.snum_log() * b.den_log()) * r.den_log(),
         Err(DivRejection::DivisionByZero(_)) =>
-            exists<b: Rational<S>> divisor.is_value_log(b) && b.num_log() == 0,
-        Err(DivRejection::Overflow(_)) =>
-            exists<b: Rational<S>> divisor.is_value_log(b) && b.num_log() != 0,
+            exists<b: Rational<S>> divisor.pure_value_log(b) && b.num_log() == 0,
+        Err(DivRejection::Overflow(_)) => divisor.value_overflows_log()
+            || exists<b: Rational<S>> divisor.pure_value_log(b) && b.num_log() != 0,
     }))]
-    pub fn checked_div<F: Number<S>>(self, divisor: F) -> Result<Rational<S>, DivRejection> {
-        self.div_core(divisor.to_rational())
+    pub fn checked_div<F: PureValue<S>>(self, divisor: F) -> Result<Rational<S>, DivRejection> {
+        match divisor.try_value() {
+            Ok(b) => self.div_core(b),
+            Err(e) => Err(DivRejection::Overflow(e)),
+        }
     }
 
     /// `self + other`, exact, in lowest terms, for any pure number (a
-    /// decimal, a rational or an integer). `Overflow` exactly when
-    /// `sum_overflows` for the two exact values.
+    /// decimal, a rational or an integer) or numeric quantity (`1 + 0.5 %`
+    /// is `201/200`). `Overflow` exactly when `sum_overflows` for the two
+    /// exact values, or a numeric operand's value overflows.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<S>> other.is_value_log(b)
+        Ok(r) => exists<b: Rational<S>> other.pure_value_log(b)
             && r.snum_log() * (self.den_log() * b.den_log())
                 == (self.snum_log() * b.den_log() + b.snum_log() * self.den_log()) * r.den_log(),
-        Err(_) => exists<b: Rational<S>> other.is_value_log(b)
-            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
-                self.negative_log() == b.negative_log()),
+        Err(_) => other.value_overflows_log()
+            || exists<b: Rational<S>> other.pure_value_log(b)
+                && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                    self.negative_log() == b.negative_log()),
     }))]
-    pub fn checked_add<F: Number<S>>(self, other: F) -> Result<Rational<S>, Overflow> {
-        self.add_core(other.to_rational())
+    pub fn checked_add<F: PureValue<S>>(self, other: F) -> Result<Rational<S>, Overflow> {
+        match other.try_value() {
+            Ok(b) => self.add_core(b),
+            Err(e) => Err(e),
+        }
     }
 }
 
 impl Rational<Unsigned> {
-    /// `self - other`, exact, for any pure number. `Negative` exactly when
-    /// `other > self` (and nothing overflows), `Overflow` exactly when
-    /// `sum_overflows`.
+    /// `self - other`, exact, for any pure number or numeric quantity.
+    /// `Negative` exactly when `other > self` (and nothing overflows),
+    /// `Overflow` exactly when `sum_overflows` or a numeric operand's value
+    /// overflows.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+        Ok(r) => exists<b: Rational<Unsigned>> other.pure_value_log(b)
             && r.num_log() * (self.den_log() * b.den_log())
                 == (self.num_log() * b.den_log() - b.num_log() * self.den_log()) * r.den_log(),
-        Err(SubRejection::Overflow(_)) => exists<b: Rational<Unsigned>> other.is_value_log(b)
-            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(), false),
-        Err(SubRejection::Negative(_)) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+        Err(SubRejection::Overflow(_)) => other.value_overflows_log()
+            || exists<b: Rational<Unsigned>> other.pure_value_log(b)
+                && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                    false),
+        Err(SubRejection::Negative(_)) => exists<b: Rational<Unsigned>> other.pure_value_log(b)
             && self.num_log() * b.den_log() < b.num_log() * self.den_log(),
     }))]
-    pub fn checked_sub<F: Number<Unsigned>>(
+    pub fn checked_sub<F: PureValue<Unsigned>>(
         self,
         other: F,
     ) -> Result<Rational<Unsigned>, SubRejection> {
-        self.sub_core(other.to_rational())
+        match other.try_value() {
+            Ok(b) => self.sub_core(b),
+            Err(e) => Err(SubRejection::Overflow(e)),
+        }
     }
 
-    /// `self - other` as a signed value, exact, for any pure number.
+    /// `self - other` as a signed value, exact, for any pure number or
+    /// numeric quantity.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+        Ok(r) => exists<b: Rational<Unsigned>> other.pure_value_log(b)
             && r.snum_log() * (self.den_log() * b.den_log())
                 == (self.num_log() * b.den_log() - b.num_log() * self.den_log()) * r.den_log(),
         // Subtracting zero adds magnitudes; anything else takes the
         // difference.
-        Err(_) => exists<b: Rational<Unsigned>> other.is_value_log(b)
-            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
-                b.num_log() == 0),
+        Err(_) => other.value_overflows_log()
+            || exists<b: Rational<Unsigned>> other.pure_value_log(b)
+                && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                    b.num_log() == 0),
     }))]
     // Takes the unsigned numbers only (`u64` among the integers): to
     // subtract a signed integer, `Rational::<Signed>::from(self)` first.
-    pub fn signed_sub<F: Number<Unsigned>>(self, other: F) -> Result<Rational<Signed>, Overflow> {
-        let b = other.to_rational();
+    pub fn signed_sub<F: PureValue<Unsigned>>(
+        self,
+        other: F,
+    ) -> Result<Rational<Signed>, Overflow> {
+        let b = match other.try_value() {
+            Ok(b) => b,
+            Err(e) => return Err(e),
+        };
         let (sa, sb) = (Rational::<Signed>::from(self), Rational::<Signed>::from(b));
         proof_assert!(sa.snum_log() == self.num_log() && sb.snum_log() == b.num_log());
         proof_assert!({
@@ -375,23 +661,29 @@ impl Rational<Unsigned> {
     }
 
     /// `self - other`, or zero when `other` is larger, exact, for any pure
-    /// number.
+    /// number or numeric quantity.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<Unsigned>> other.is_value_log(b)
+        Ok(r) => exists<b: Rational<Unsigned>> other.pure_value_log(b)
             && if self.num_log() * b.den_log() >= b.num_log() * self.den_log() {
                 r.num_log() * (self.den_log() * b.den_log())
                     == (self.num_log() * b.den_log() - b.num_log() * self.den_log()) * r.den_log()
             } else {
                 r.num_log() == 0
             },
-        Err(_) => exists<b: Rational<Unsigned>> other.is_value_log(b)
-            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(), false),
+        Err(_) => other.value_overflows_log()
+            || exists<b: Rational<Unsigned>> other.pure_value_log(b)
+                && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                    false),
     }))]
-    pub fn saturating_sub<F: Number<Unsigned>>(
+    pub fn saturating_sub<F: PureValue<Unsigned>>(
         self,
         other: F,
     ) -> Result<Rational<Unsigned>, Overflow> {
-        match self.sub_core(other.to_rational()) {
+        let b = match other.try_value() {
+            Ok(b) => b,
+            Err(e) => return Err(e),
+        };
+        match self.sub_core(b) {
             Ok(r) => Ok(r),
             Err(SubRejection::Negative(_)) => Ok(Rational::from(0u128)),
             Err(SubRejection::Overflow(e)) => Err(e),
@@ -400,18 +692,23 @@ impl Rational<Unsigned> {
 }
 
 impl Rational<Signed> {
-    /// `self - other`, exact, for any pure number: the sum with `-other`.
+    /// `self - other`, exact, for any pure number or numeric quantity: the
+    /// sum with `-other`.
     #[cfg_attr(creusot, ensures(match result {
-        Ok(r) => exists<b: Rational<Signed>> other.is_value_log(b)
+        Ok(r) => exists<b: Rational<Signed>> other.pure_value_log(b)
             && r.snum_log() * (self.den_log() * b.den_log())
                 == (self.snum_log() * b.den_log() - b.snum_log() * self.den_log()) * r.den_log(),
         // The magnitudes add when `self` and `-other` have the same sign.
-        Err(_) => exists<b: Rational<Signed>> other.is_value_log(b)
-            && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
-                self.negative_log() == (!b.negative_log() && b.num_log() != 0)),
+        Err(_) => other.value_overflows_log()
+            || exists<b: Rational<Signed>> other.pure_value_log(b)
+                && crate::sum_overflows(self.num_log(), self.den_log(), b.num_log(), b.den_log(),
+                    self.negative_log() == (!b.negative_log() && b.num_log() != 0)),
     }))]
-    pub fn checked_sub<F: Number<Signed>>(self, other: F) -> Result<Rational<Signed>, Overflow> {
-        self.sub_signed_core(other.to_rational())
+    pub fn checked_sub<F: PureValue<Signed>>(self, other: F) -> Result<Rational<Signed>, Overflow> {
+        match other.try_value() {
+            Ok(b) => self.sub_signed_core(b),
+            Err(e) => Err(e),
+        }
     }
 }
 
@@ -428,20 +725,23 @@ impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
         factor.mul_into(self)
     }
 
-    /// `self / divisor`, exact, in lowest terms, for any pure number.
-    /// `DivisionByZero` exactly when the divisor is zero.
+    /// `self / divisor`, exact, in lowest terms, for any pure number or
+    /// numeric quantity. `DivisionByZero` exactly when the divisor is zero.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => exists<a: Rational<S>, b: Rational<S>> self.is_value_log(a)
-            && divisor.is_value_log(b)
+            && divisor.pure_value_log(b)
             && r.snum_log() * (a.den_log() * b.snum_log())
                 == (a.snum_log() * b.den_log()) * r.den_log(),
         Err(DivRejection::DivisionByZero(_)) =>
-            exists<b: Rational<S>> divisor.is_value_log(b) && b.num_log() == 0,
-        Err(DivRejection::Overflow(_)) =>
-            exists<b: Rational<S>> divisor.is_value_log(b) && b.num_log() != 0,
+            exists<b: Rational<S>> divisor.pure_value_log(b) && b.num_log() == 0,
+        Err(DivRejection::Overflow(_)) => divisor.value_overflows_log()
+            || exists<b: Rational<S>> divisor.pure_value_log(b) && b.num_log() != 0,
     }))]
-    pub fn checked_div<F: Number<S>>(self, divisor: F) -> Result<Rational<S>, DivRejection> {
-        Rational::from(self).div_core(divisor.to_rational())
+    pub fn checked_div<F: PureValue<S>>(self, divisor: F) -> Result<Rational<S>, DivRejection> {
+        match divisor.try_value() {
+            Ok(b) => Rational::from(self).div_core(b),
+            Err(e) => Err(DivRejection::Overflow(e)),
+        }
     }
 }
 
@@ -589,9 +889,10 @@ impl<U: Unit, N: Copy> Quantity<U, N> {
     }
 
     /// `self / divisor`, exact, typed by the divisor ([`Divisor`]): by a pure
-    /// number (a [`Rational`], a [`FixedPoint`], an integer) the unit is kept; by a
-    /// quantity of the same unit the result is a pure [`Rational`], and
-    /// `UnitMismatch` when a runtime unit differs.
+    /// number (a [`Rational`], a [`FixedPoint`], an integer) or a quantity of
+    /// a numeric unit the unit is kept; by a quantity of the same other unit
+    /// the result is a pure [`Rational`], and `UnitMismatch` when a runtime
+    /// unit differs.
     #[cfg_attr(creusot, ensures(divisor.quotient_log(self, result)))]
     pub fn checked_div<S: Sign, D: Divisor<U, N, S>>(
         self,
@@ -1211,6 +1512,191 @@ impl<Sc: Scale> Subtrahend<Sc, Signed> for $t {
 
 // `i64` is subtracted from a signed decimal.
 signed_integer_subtrahend!(i64);
+
+// ------------------------------------------- a numeric quantity as a number
+//
+// A quantity of a numeric unit stands wherever a pure number may: it
+// contributes its value (the count over `PER_ONE`, `PureValue::try_value`),
+// and the result is a `Rational`, as with a rational operand. Computing the
+// value can overflow, which is one more way to get `Overflow`
+// (`value_overflows_log`).
+
+// A rational times a numeric quantity.
+impl<S: Sign, V: NumericUnit, M: Number<S>> Multiplier<Rational<S>> for Quantity<V, M> {
+    type Product = Rational<S>;
+    type Rejection = Overflow;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn product_log(self, number: Rational<S>, result: Result<Rational<S>, Overflow>) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => exists<b: Rational<S>> self.pure_value_log(b)
+                    && r.snum_log() * (number.den_log() * b.den_log())
+                        == (number.snum_log() * b.snum_log()) * r.den_log(),
+                Err(_) => self.value_overflows_log()
+                    || exists<b: Rational<S>> self.pure_value_log(b)
+                        && crate::mul_overflows(
+                            number.num_log(), number.den_log(), b.num_log(), b.den_log()),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.product_log(number, result)))]
+    fn mul_into(self, number: Rational<S>) -> Result<Rational<S>, Overflow> {
+        match self.try_value() {
+            Ok(b) => number.mul_core(b),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// A decimal times a numeric quantity.
+impl<Sc: Scale, S: Sign, V: NumericUnit, M: Number<S>> Multiplier<FixedPoint<Sc, S>>
+    for Quantity<V, M>
+{
+    type Product = Rational<S>;
+    type Rejection = Overflow;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn product_log(self, number: FixedPoint<Sc, S>, result: Result<Rational<S>, Overflow>) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => exists<a: Rational<S>, b: Rational<S>> number.is_value_log(a)
+                    && self.pure_value_log(b)
+                    && r.snum_log() * (a.den_log() * b.den_log())
+                        == (a.snum_log() * b.snum_log()) * r.den_log(),
+                Err(_) => self.value_overflows_log()
+                    || exists<a: Rational<S>, b: Rational<S>> number.is_value_log(a)
+                        && self.pure_value_log(b)
+                        && crate::mul_overflows(a.num_log(), a.den_log(), b.num_log(), b.den_log()),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.product_log(number, result)))]
+    fn mul_into(self, number: FixedPoint<Sc, S>) -> Result<Rational<S>, Overflow> {
+        match self.try_value() {
+            Ok(b) => {
+                let a = Number::<S>::to_rational(number);
+                a.mul_core(b)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// A decimal plus a numeric quantity.
+impl<Sc: Scale, S: Sign, V: NumericUnit, M: Number<S>> Addend<Sc, S> for Quantity<V, M> {
+    type Sum = Rational<S>;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn sum_log(self, lhs: FixedPoint<Sc, S>, result: Result<Rational<S>, Overflow>) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => exists<a: Rational<S>, b: Rational<S>> lhs.is_value_log(a)
+                    && self.pure_value_log(b)
+                    && r.snum_log() * (a.den_log() * b.den_log())
+                        == (a.snum_log() * b.den_log() + b.snum_log() * a.den_log())
+                            * r.den_log(),
+                Err(_) => self.value_overflows_log()
+                    || exists<a: Rational<S>, b: Rational<S>> lhs.is_value_log(a)
+                        && self.pure_value_log(b)
+                        && crate::sum_overflows(a.num_log(), a.den_log(), b.num_log(),
+                            b.den_log(), a.negative_log() == b.negative_log()),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.sum_log(lhs, result)))]
+    fn add_to(self, lhs: FixedPoint<Sc, S>) -> Result<Rational<S>, Overflow> {
+        match self.try_value() {
+            Ok(b) => Rational::from(lhs).add_core(b),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// An unsigned decimal minus a numeric quantity.
+impl<Sc: Scale, V: NumericUnit, M: Number<Unsigned>> Subtrahend<Sc, Unsigned> for Quantity<V, M> {
+    type Difference = Rational<Unsigned>;
+    type Rejection = SubRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn difference_log(
+        self,
+        lhs: FixedPoint<Sc, Unsigned>,
+        result: Result<Rational<Unsigned>, SubRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => exists<a: Rational<Unsigned>, b: Rational<Unsigned>> lhs.is_value_log(a)
+                    && self.pure_value_log(b)
+                    && r.num_log() * (a.den_log() * b.den_log())
+                        == (a.num_log() * b.den_log() - b.num_log() * a.den_log())
+                            * r.den_log(),
+                Err(SubRejection::Overflow(_)) => self.value_overflows_log()
+                    || exists<a: Rational<Unsigned>, b: Rational<Unsigned>> lhs.is_value_log(a)
+                        && self.pure_value_log(b)
+                        && crate::sum_overflows(a.num_log(), a.den_log(), b.num_log(),
+                            b.den_log(), false),
+                Err(SubRejection::Negative(_)) =>
+                    exists<a: Rational<Unsigned>, b: Rational<Unsigned>> lhs.is_value_log(a)
+                    && self.pure_value_log(b)
+                    && a.num_log() * b.den_log() < b.num_log() * a.den_log(),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.difference_log(lhs, result)))]
+    fn sub_from(self, lhs: FixedPoint<Sc, Unsigned>) -> Result<Rational<Unsigned>, SubRejection> {
+        match self.try_value() {
+            Ok(b) => Rational::from(lhs).sub_core(b),
+            Err(e) => Err(SubRejection::Overflow(e)),
+        }
+    }
+}
+
+// A signed decimal minus a numeric quantity.
+impl<Sc: Scale, V: NumericUnit, M: Number<Signed>> Subtrahend<Sc, Signed> for Quantity<V, M> {
+    type Difference = Rational<Signed>;
+    type Rejection = Overflow;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn difference_log(
+        self,
+        lhs: FixedPoint<Sc, Signed>,
+        result: Result<Rational<Signed>, Overflow>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => exists<a: Rational<Signed>, b: Rational<Signed>> lhs.is_value_log(a)
+                    && self.pure_value_log(b)
+                    && r.snum_log() * (a.den_log() * b.den_log())
+                        == (a.snum_log() * b.den_log() - b.snum_log() * a.den_log())
+                            * r.den_log(),
+                Err(_) => self.value_overflows_log()
+                    || exists<a: Rational<Signed>, b: Rational<Signed>> lhs.is_value_log(a)
+                        && self.pure_value_log(b)
+                        && crate::sum_overflows(a.num_log(), a.den_log(), b.num_log(),
+                            b.den_log(),
+                            a.negative_log() == (!b.negative_log() && b.num_log() != 0)),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.difference_log(lhs, result)))]
+    fn sub_from(self, lhs: FixedPoint<Sc, Signed>) -> Result<Rational<Signed>, Overflow> {
+        match self.try_value() {
+            Ok(b) => Rational::from(lhs).sub_signed_core(b),
+            Err(e) => Err(e),
+        }
+    }
+}
 
 impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
     /// `self + other`, typed by `other` ([`Addend`]): a decimal whose scale

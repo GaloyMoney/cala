@@ -308,22 +308,14 @@ impl<T> CurrencySerde for T {}
 pub const MAX_MINOR_SCALE: i8 = 26;
 
 /// A currency known at compile time. Define one with [`define_currency!`].
-pub trait StaticCurrency: Currency {
+/// Its marker value is [`StaticUnit::INSTANCE`]. A currency must never
+/// implement [`NamedUnit`](crate::NamedUnit): currencies have their own
+/// serde forms, which the blanket impl over `NamedUnit` would overlap.
+pub trait StaticCurrency: Currency + crate::StaticUnit {
     /// The currency code.
     const CODE: CurrencyCode;
     /// The scale of the minor unit: 2 for USD, 8 for BTC.
     const MINOR_SCALE: i8;
-    /// The marker value.
-    const INSTANCE: Self;
-
-    /// The marker value, in logic.
-    #[cfg(creusot)]
-    #[logic]
-    fn instance_log() -> Self;
-
-    /// The marker value.
-    #[cfg_attr(creusot, ensures(result == Self::instance_log()))]
-    fn instance() -> Self;
 }
 
 /// A currency: the unit of money, fixed by the type or carried at run time.
@@ -337,6 +329,7 @@ pub trait StaticCurrency: Currency {
 /// currency, so `Money<C>` counts minor units.
 pub trait Currency:
     Unit<
+        Numeric = crate::NotNumeric,
         NaturalScale: GrainScale
                           + crate::ScaleFor<
             Self,
@@ -403,6 +396,7 @@ pub trait Currency:
 pub type AnyCurrency = CurrencyCode;
 
 impl Unit for CurrencyCode {
+    type Numeric = crate::NotNumeric;
     type NaturalScale = UnitScale;
 
     #[cfg(creusot)]
@@ -483,7 +477,7 @@ impl Currency for CurrencyCode {
 #[macro_export]
 macro_rules! __static_currency {
     ($name:ident, $code:path, $scale:literal) => {
-        $crate::__static_unit!($name, $scale);
+        $crate::__static_unit!($name, $crate::NotNumeric, $scale);
 
         impl $crate::Currency for $name {
             const STATIC: Option<Self> = Some($name);
@@ -538,9 +532,7 @@ macro_rules! __static_currency {
             }
         }
 
-        impl $crate::StaticCurrency for $name {
-            const CODE: $crate::CurrencyCode = $code;
-            const MINOR_SCALE: i8 = $scale;
+        impl $crate::StaticUnit for $name {
             const INSTANCE: Self = $name;
 
             #[cfg(creusot)]
@@ -553,6 +545,11 @@ macro_rules! __static_currency {
             fn instance() -> Self {
                 $name
             }
+        }
+
+        impl $crate::StaticCurrency for $name {
+            const CODE: $crate::CurrencyCode = $code;
+            const MINOR_SCALE: i8 = $scale;
         }
     };
 }
