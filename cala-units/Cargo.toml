@@ -2,7 +2,7 @@
 name = "cala-units"
 repository = "https://github.com/GaloyMoney/cala"
 description = "Money and currency types for cala, with arithmetic proved correct by Creusot"
-version = "0.39.0"
+version = "0.39.1-dev"
 edition = "2024"
 license = "Apache-2.0"
 
