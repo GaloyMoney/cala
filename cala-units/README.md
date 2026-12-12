@@ -319,9 +319,28 @@ rounded. A quantity has exactly the keys `number` and `unit`; any other key is
 rejected. A unit that is not a currency is written as
 its name.
 
+## GraphQL
+
+With the `graphql` feature (which turns on `serde`; `async-graphql` 8):
+
+| GraphQL | Rust | Text |
+|---|---|---|
+| `scalar Decimal` | `SignedDecimal` only | `"1234.56"` |
+| `scalar CurrencyCode` | `CurrencyCode` | `"USD"` |
+| `type Money { number, currency, display }` | `cala_units::graphql::Money`, from any stored quantity of a currency | `number` in major units, exact: `"2500.00"`, `display`: `2500.00 USD` |
+| `input MoneyInput { number, currency }` | `cala_units::graphql::MoneyInput`, `TryFrom` into a quantity of a currency | |
+| `scalar LtvPercent` | `Quantity<LtvPercent>` for a unit declared `name = "ltv_percent"; scale = 12;` | `"80.000000000000"` |
+| `scalar SignedLtvPercent` | `Quantity<LtvPercent, DecimalAt<12, Signed>>` | `"-1.500000000000"` |
+
+A number is read from a string or an integer, never a float, by the same rules
+as the JSON form. One GraphQL name is one Rust type: a unit scalar exists only
+for a quantity at its unit's declared scale, and its name is the unit's `name`
+in `PascalCase`, so `name` must be unique within a schema. `Money` and
+`MoneyInput` are not re-exported at the crate root.
+
 ## Also included
 
 - `split_share` and `allocate`: divide an amount with no unit lost.
 - `AnnualRate`, `DayCount` and `InterestAccrual`: interest accrued exactly
   (`accrue` a period, then `total`) and rounded once.
-- Features `serde`, `sqlx` and `json-schema`.
+- Features `serde`, `sqlx`, `json-schema` and `graphql`.

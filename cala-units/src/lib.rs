@@ -126,6 +126,8 @@ mod unit;
 mod std_traits;
 
 // Postgres forms; each submodule carries its own feature gate.
+#[cfg(feature = "graphql")]
+pub mod graphql;
 mod pg;
 #[cfg(all(feature = "json-schema", feature = "serde"))]
 mod schema;

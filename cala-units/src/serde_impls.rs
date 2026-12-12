@@ -222,7 +222,7 @@ pub struct DecimalText<S: Sign>(pub(crate) FixedPoint<AnyScale, S>);
 
 const TEXT_EXPECTED: &str = "a decimal string";
 const UNSIGNED_TEXT_EXPECTED: &str = "a decimal string, not negative";
-const DOES_NOT_FIT: &str = "a decimal the scale holds exactly";
+pub(crate) const DOES_NOT_FIT: &str = "a decimal the scale holds exactly";
 
 impl<'de, S: Sign> Deserialize<'de> for DecimalText<S> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
