@@ -155,8 +155,9 @@ pub use serde_calc::{decimal_number, signed_decimal_number};
 #[cfg(feature = "serde")]
 pub use serde_impls::{NumberWire, UnitWire, currency_of as __currency_of};
 
+pub use allocate::Leftover;
 #[cfg(creusot)]
-pub use allocate::{running_share, sum_units, total_weight};
+pub use allocate::{is_last_weight, running_share, sum_units, total_weight};
 pub use calc::*;
 pub use currency::*;
 #[cfg(not(creusot))]

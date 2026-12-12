@@ -419,6 +419,15 @@ in `PascalCase`, so `name` must be unique within a schema. `Money` and
 ## Also included
 
 - `split_share` and `allocate`: divide an amount with no unit lost.
+  `allocate` divides among weights, and `Leftover` says where the units go
+  that rounding down leaves over. Equal parts are equal weights:
+
+  ```rust
+  let cents = Money::<Usd>::from_minor(100);
+  cents.allocate(&[1; 6], Leftover::ToLast)?; // 16, 16, 16, 16, 16, 20
+  cents.allocate(&[1; 6], Leftover::Spread)?; // 16, 17, 17, 16, 17, 17
+  cents.allocate(&[1, 2], Leftover::ToLast)?; // 33, 67
+  ```
 - `AnnualRate`, `DayCount` and `InterestAccrual`: interest accrued exactly
   (`accrue` a period, then `total`) and rounded once.
 - Features `serde`, `sqlx`, `json-schema` and `graphql`.

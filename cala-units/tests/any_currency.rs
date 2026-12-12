@@ -6,10 +6,10 @@ use std::cmp::Ordering;
 
 use cala_units::{
     AccrualRejection, AnnualRate, AnyCurrency, AnyRate, AnyScale, AtScale, BasisPoints, Currency,
-    CurrencyCode, DayCount, Decimal, DecimalAt, FixedPoint, FormatMoney, InterestAccrual, Money,
-    Per, Percent, Polarity, Quantity, QuantityRejection, QuantitySubRejection, Rate, Rational,
-    RescaleRejection, Rounding, RoundingSpec, Share, Signed, SignedDecimal, StaticCurrency, Unit,
-    UnitMismatch, UnitScale, Unsigned,
+    CurrencyCode, DayCount, Decimal, DecimalAt, FixedPoint, FormatMoney, InterestAccrual, Leftover,
+    Money, Per, Percent, Polarity, Quantity, QuantityRejection, QuantitySubRejection, Rate,
+    Rational, RescaleRejection, Rounding, RoundingSpec, Share, Signed, SignedDecimal,
+    StaticCurrency, Unit, UnitMismatch, UnitScale, Unsigned,
     currencies::{Btc, Usd},
     dec, sdec,
 };
@@ -239,7 +239,9 @@ fn splitting_and_allocating_keep_the_currency() {
     assert!(part.is_zero() && !part.is_negative());
     assert_eq!((rest.is_negative(), rest.number().unscaled()), (true, 1));
 
-    let parts = any(USD, 100).allocate(&[1, 1, 1]).unwrap();
+    let parts = any(USD, 100)
+        .allocate(&[1, 1, 1], Leftover::Spread)
+        .unwrap();
     assert_eq!(parts, vec![any(USD, 33), any(USD, 33), any(USD, 34)]);
     let five = any(USD, 5).non_zero().unwrap();
     assert_eq!(five.get().currency(), USD);
