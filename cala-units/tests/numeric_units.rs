@@ -316,7 +316,4 @@ fn money_is_a_number_and_a_unit() {
     let value = serde_json::to_value(amount).unwrap();
     assert_eq!(value, json!({"number": "1.50", "unit": "USD"}));
     assert_eq!(serde_json::from_value::<Money<Usd>>(value).unwrap(), amount);
-    let old = json!({"number": "1.50", "unit": "USD",
-        "currency": {"code": "USD", "minor_units_per_major": 100, "is_iso": true}});
-    assert_eq!(serde_json::from_value::<Money<Usd>>(old).unwrap(), amount);
 }

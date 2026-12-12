@@ -315,8 +315,8 @@ fixed scale writes every place it has, so `Money<AnyCurrency, DecimalAt<6>>`
 writes `"1.500000"` and a sub-unit amount is one with more places than its
 currency. On read, a number at a fixed scale takes a string only: fewer
 places are widened, and digits the scale cannot hold are rejected, never
-rounded. Money written with the `currency` object it used to carry still
-reads; the object is ignored. A unit that is not a currency is written as
+rounded. A quantity has exactly the keys `number` and `unit`; any other key is
+rejected. A unit that is not a currency is written as
 its name.
 
 ## Also included

@@ -16,10 +16,9 @@
 //!
 //! On read, a number at a fixed scale takes a string only, with no more
 //! places than its scale holds: fewer are widened, a digit past it is rejected. A floating
-//! `Decimal` also reads a JSON integer; no number reads a float. Unknown keys
-//! are ignored, so money written with the `currency` block it used to carry
-//! still reads (the block is not checked). A currency fixed by its type
-//! rejects any other code.
+//! `Decimal` also reads a JSON integer; no number reads a float. A quantity
+//! has exactly the keys `number` and `unit`: any other key is rejected. A
+//! currency fixed by its type rejects any other code.
 //!
 //! [`Rational`](crate::Rational) and [`Share`](crate::Share) have no stored form:
 //! they are for arithmetic, and what is stored is quantized. A stored rate is
@@ -505,8 +504,11 @@ impl<'de> Deserialize<'de> for RateUnit {
     }
 }
 
-/// Reads `{"number": <number>, "unit": <unit>}` for a quantity. Unknown
-/// fields are ignored, as a derived struct ignores them.
+/// The keys of a quantity: no other key is read.
+const QUANTITY_KEYS: &[&str] = &[NUMBER_KEY, UNIT_KEY];
+
+/// Reads `{"number": <number>, "unit": <unit>}` for a quantity. Any other
+/// key is rejected.
 struct NamedVisitor<N> {
     codes: usize,
     name: &'static str,
@@ -538,11 +540,7 @@ impl<'de, N: NumberWire> Visitor<'de> for NamedVisitor<N> {
                     codes = Some([None, None]);
                 }
                 UNIT_KEY => codes = Some([Some(map.next_value()?), None]),
-                // Includes the `currency` block that money used to carry:
-                // JSON written with it still reads, and it is not checked.
-                _ => {
-                    map.next_value::<IgnoredAny>()?;
-                }
+                other => return Err(de::Error::unknown_field(other, QUANTITY_KEYS)),
             }
         }
         let number = number.ok_or_else(|| de::Error::missing_field(NUMBER_KEY))?;
@@ -674,10 +672,6 @@ mod tests {
     };
     use serde_json::json;
 
-    fn usd_info() -> serde_json::Value {
-        json!({"code": "USD", "minor_units_per_major": 100, "is_iso": true})
-    }
-
     #[test]
     fn floating_is_a_string() {
         let v: SignedDecimal = "-1.50".parse().unwrap();
@@ -758,17 +752,6 @@ mod tests {
         let back: Money<AnyCurrency> = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(back, f);
         assert_eq!(back.scale(), 2);
-        // JSON written with the `currency` block money used to carry still
-        // reads, static or runtime.
-        let old = json!({"number": "1.50", "unit": "USD", "currency": usd_info()});
-        assert_eq!(
-            serde_json::from_value::<Money<AnyCurrency>>(old.clone()).unwrap(),
-            f
-        );
-        assert_eq!(
-            serde_json::from_value::<Money<Usd>>(old).unwrap(),
-            Money::<Usd>::from_minor(150)
-        );
 
         // A currency fixed by its type has the same form, and reads it.
         let typed = Money::<Usd>::from_minor(150);
@@ -820,7 +803,6 @@ mod tests {
         let big = Money::<AnyCurrency>::of_minor(CurrencyCode::BTC, u128::from(u64::MAX) + 1);
         let value = serde_json::to_value(big).unwrap();
         assert_eq!(value.get("number"), Some(&json!("184467440737.09551616")));
-        assert_eq!(value.get("currency"), None);
         assert_eq!(
             serde_json::from_value::<Money<AnyCurrency>>(value).unwrap(),
             big
@@ -855,7 +837,9 @@ mod tests {
             json!({"number": "1.50"}),
             json!({"number": "1.50", "unit": "usd"}),
             json!({"unit": "USD"}),
-            // The forms before this one.
+            // Any key but `number` and `unit`.
+            json!({"number": "1.50", "unit": "USD", "scale": 2}),
+            // Not a quantity object.
             json!({"currency": "USD", "minor_units": 150, "minor_units_per_major": 100}),
             json!({"currency": "USD", "count": 150}),
             json!({"currency": "USD", "value": "1.50"}),
