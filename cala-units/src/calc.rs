@@ -68,9 +68,10 @@
 
 use crate::{
     Addend, AnyScale, CalcError, Currency, DivRejection, DivisionByZero, Divisor, FixedPoint, Join,
-    Multiplier, Number, NumericUnit, Overflow, Per, PureValue, Quantity, QuantityRejection,
-    QuantitySubRejection, Rational, RescaleRejection, Rounding, RoundingSpec, Scale, ScaleFor,
-    Share, Sign, Signed, StaticScale, StaticUnit, SubRejection, Subtrahend, Unit, Unsigned,
+    Multiplier, NaturalQuantity, NotNumeric, Number, NumericUnit, Overflow, Per, PerOne, PureValue,
+    Quantity, QuantityRejection, QuantitySubRejection, Rational, RescaleRejection, Rounding,
+    RoundingSpec, Scale, ScaleFor, Share, Sign, Signed, StaticScale, StaticUnit, SubRejection,
+    Subtrahend, Unit, UnitMismatch, Unsigned,
 };
 
 #[cfg(creusot)]
@@ -277,44 +278,270 @@ impl<Sc: Scale, S: Sign, F: Multiplier<FixedPoint<Sc, S>>> CalcMul<F> for FixedP
     }
 }
 
-impl<U: Unit, N: Copy, F: Multiplier<N>> CalcMul<F> for Quantity<U, N> {
-    type Output = Quantity<U, F::Product>;
-    type Rejection = F::Rejection;
+// A quantity times a pure number keeps its unit. The right-hand side is
+// listed by type so that a quantity on the right can dispatch on its unit
+// (`QuantityTimes`): a numeric quantity is a number, a rate converts.
+macro_rules! quantity_times_number {
+    ($rhs:ty, [$($generics:tt)*]) => {
+impl<U: Unit, N: Copy, $($generics)*> CalcMul<$rhs> for Quantity<U, N>
+where
+    $rhs: Multiplier<N>,
+{
+    type Output = Quantity<U, <$rhs as Multiplier<N>>::Product>;
+    type Rejection = <$rhs as Multiplier<N>>::Rejection;
 
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.unit_log() == self.unit_log()
             && rhs.product_log(self.number_log(), Ok(r.number_log())),
         Err(e) => rhs.product_log(self.number_log(), Err(e)),
     }))]
-    fn calc_mul(self, rhs: F) -> Result<Quantity<U, F::Product>, F::Rejection> {
+    fn calc_mul(self, rhs: $rhs) -> Result<Self::Output, Self::Rejection> {
         self.checked_mul(rhs)
+    }
+}
+    };
+}
+
+quantity_times_number!(Rational<S2>, [S2: Sign]);
+quantity_times_number!(FixedPoint<Sc2, S2>, [Sc2: Scale, S2: Sign]);
+quantity_times_number!(Share, []);
+quantity_times_number!(u64, []);
+quantity_times_number!(i64, []);
+
+impl<U: Unit, N: Copy, V: Unit, M> CalcMul<Quantity<V, M>> for Quantity<U, N>
+where
+    Quantity<U, N>: QuantityTimes<V, <V as Unit>::Numeric, M>,
+{
+    type Output = <Quantity<U, N> as QuantityTimes<V, <V as Unit>::Numeric, M>>::Output;
+    type Rejection = <Quantity<U, N> as QuantityTimes<V, <V as Unit>::Numeric, M>>::Rejection;
+
+    #[cfg_attr(creusot, ensures(self.times_log(rhs, result)))]
+    fn calc_mul(self, rhs: Quantity<V, M>) -> Result<Self::Output, Self::Rejection> {
+        self.times(rhs)
+    }
+}
+
+/// A quantity times a quantity of the unit `V`, by what `V` is (`Marker`
+/// is `V::Numeric`): a numeric quantity is a number and the unit is kept; a
+/// rate, so much `D` per this unit, converts the amount into `D`.
+///
+/// Not implemented outside the crate.
+#[doc(hidden)]
+pub trait QuantityTimes<V: Unit, Marker, M>: Sized {
+    /// The product.
+    type Output;
+    /// Why the product can fail.
+    type Rejection;
+
+    /// Whether `result` is the outcome of `self * rhs`, in logic.
+    #[cfg(creusot)]
+    #[logic]
+    fn times_log(self, rhs: Quantity<V, M>, result: Result<Self::Output, Self::Rejection>) -> bool;
+
+    /// `self * rhs`.
+    #[cfg_attr(creusot, ensures(self.times_log(rhs, result)))]
+    fn times(self, rhs: Quantity<V, M>) -> Result<Self::Output, Self::Rejection>;
+}
+
+impl<U: Unit, N: Copy, V: Unit<Numeric = PerOne<K>>, const K: u128, M>
+    QuantityTimes<V, PerOne<K>, M> for Quantity<U, N>
+where
+    Quantity<V, M>: Multiplier<N>,
+{
+    type Output = Quantity<U, <Quantity<V, M> as Multiplier<N>>::Product>;
+    type Rejection = <Quantity<V, M> as Multiplier<N>>::Rejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn times_log(self, rhs: Quantity<V, M>, result: Result<Self::Output, Self::Rejection>) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => r.unit_log() == self.unit_log()
+                    && rhs.product_log(self.number_log(), Ok(r.number_log())),
+                Err(e) => rhs.product_log(self.number_log(), Err(e)),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.times_log(rhs, result)))]
+    fn times(self, rhs: Quantity<V, M>) -> Result<Self::Output, Self::Rejection> {
+        self.checked_mul(rhs)
+    }
+}
+
+// An amount times a rate, so much `D` per `C`: the amount in `D`, exact,
+// as the plain `convert`. The rate's base must be the amount's unit
+// (`UnitMismatch` at run time otherwise).
+impl<C: Unit, D: Unit, S: Sign, N: Number<S>> QuantityTimes<Per<D, C>, NotNumeric, Rational<S>>
+    for Quantity<C, N>
+{
+    type Output = Quantity<D, Rational<S>>;
+    type Rejection = QuantityRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn times_log(
+        self,
+        rhs: Quantity<Per<D, C>, Rational<S>>,
+        result: Result<Quantity<D, Rational<S>>, QuantityRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => rhs.unit_log().1.same_log(self.unit_log())
+                    && r.unit_log() == rhs.unit_log().0
+                    && exists<a: Rational<S>> self.number_log().is_value_log(a)
+                        && r.number_log().snum_log()
+                            * (a.den_log() * rhs.number_log().den_log())
+                            == (a.snum_log() * rhs.number_log().snum_log())
+                                * r.number_log().den_log(),
+                Err(QuantityRejection::UnitMismatch(_)) =>
+                    !rhs.unit_log().1.same_log(self.unit_log()),
+                Err(QuantityRejection::Overflow(_)) => rhs.unit_log().1.same_log(self.unit_log()),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.times_log(rhs, result)))]
+    fn times(
+        self,
+        rhs: Quantity<Per<D, C>, Rational<S>>,
+    ) -> Result<Quantity<D, Rational<S>>, QuantityRejection> {
+        let unit = rhs.unit();
+        if !unit.1.same_unit(self.unit()) {
+            return Err(QuantityRejection::UnitMismatch(UnitMismatch));
+        }
+        match self.number().to_rational().mul_core(rhs.number()) {
+            Ok(number) => Ok(Quantity::pair(number, unit.0)),
+            Err(e) => Err(QuantityRejection::Overflow(e)),
+        }
     }
 }
 
 // Division.
 
-impl<S: Sign, D: PureValue<S>> CalcDiv<D> for Rational<S> {
+// A pure number divided by a pure number. Listed by type, as for `*`.
+macro_rules! number_over_number {
+    ($lhs:ty, [$($lg:tt)*], $rhs:ty, [$($rg:tt)*]) => {
+impl<S: Sign, $($lg)* $($rg)*> CalcDiv<$rhs> for $lhs
+where
+    $rhs: PureValue<S>,
+{
     type Output = Rational<S>;
     type Rejection = DivRejection;
 
     #[cfg_attr(creusot, ensures(
-        Rational::<S>::checked_div::<D>.postcondition((self, rhs), result)
+        <$lhs>::checked_div::<$rhs>.postcondition((self, rhs), result)
     ))]
-    fn calc_div(self, rhs: D) -> Result<Rational<S>, DivRejection> {
+    fn calc_div(self, rhs: $rhs) -> Result<Rational<S>, DivRejection> {
+        self.checked_div(rhs)
+    }
+}
+    };
+}
+
+macro_rules! number_over {
+    ($lhs:ty, [$($lg:tt)*]) => {
+        number_over_number!($lhs, [$($lg)*], Rational<S2>, [S2: Sign]);
+        number_over_number!($lhs, [$($lg)*], FixedPoint<Sc2, S2>, [Sc2: Scale, S2: Sign]);
+        number_over_number!($lhs, [$($lg)*], Share, []);
+        number_over_number!($lhs, [$($lg)*], u64, []);
+        number_over_number!($lhs, [$($lg)*], i64, []);
+
+impl<S: Sign, V: Unit, M, $($lg)*> CalcDiv<Quantity<V, M>> for $lhs
+where
+    $lhs: NumberOver<V, <V as Unit>::Numeric, M, S>,
+{
+    type Output = <$lhs as NumberOver<V, <V as Unit>::Numeric, M, S>>::Output;
+    type Rejection = DivRejection;
+
+    #[cfg_attr(creusot, ensures(self.over_log(rhs, result)))]
+    fn calc_div(self, rhs: Quantity<V, M>) -> Result<Self::Output, DivRejection> {
+        self.over(rhs)
+    }
+}
+
+impl<S: Sign, V: Unit<Numeric = PerOne<K>>, const K: u128, M, $($lg)*>
+    NumberOver<V, PerOne<K>, M, S> for $lhs
+where
+    Quantity<V, M>: PureValue<S>,
+{
+    type Output = Rational<S>;
+
+    #[cfg(creusot)]
+    #[logic(open, prophetic)]
+    fn over_log(self, rhs: Quantity<V, M>, result: Result<Rational<S>, DivRejection>) -> bool {
+        pearlite! { <$lhs>::checked_div::<Quantity<V, M>>.postcondition((self, rhs), result) }
+    }
+
+    #[cfg_attr(creusot, ensures(self.over_log(rhs, result)))]
+    fn over(self, rhs: Quantity<V, M>) -> Result<Rational<S>, DivRejection> {
         self.checked_div(rhs)
     }
 }
 
-impl<Sc: Scale, S: Sign, D: PureValue<S>> CalcDiv<D> for FixedPoint<Sc, S> {
-    type Output = Rational<S>;
-    type Rejection = DivRejection;
+// A pure number divided by a rate: the reciprocal rate, scaled.
+impl<S: Sign, Q: Unit, B: Unit, $($lg)*> NumberOver<Per<Q, B>, NotNumeric, Rational<S>, S>
+    for $lhs
+{
+    type Output = Quantity<Per<B, Q>, Rational<S>>;
 
-    #[cfg_attr(creusot, ensures(
-        FixedPoint::<Sc, S>::checked_div::<D>.postcondition((self, rhs), result)
-    ))]
-    fn calc_div(self, rhs: D) -> Result<Rational<S>, DivRejection> {
-        self.checked_div(rhs)
+    #[cfg(creusot)]
+    #[logic(open, prophetic)]
+    fn over_log(
+        self,
+        rhs: Quantity<Per<Q, B>, Rational<S>>,
+        result: Result<Quantity<Per<B, Q>, Rational<S>>, DivRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => r.unit_log() == Per(rhs.unit_log().1, rhs.unit_log().0)
+                    && exists<a: Rational<S>> self.is_value_log(a)
+                        && r.number_log().snum_log()
+                            * (a.den_log() * rhs.number_log().snum_log())
+                            == (a.snum_log() * rhs.number_log().den_log())
+                                * r.number_log().den_log(),
+                Err(DivRejection::DivisionByZero(_)) => rhs.number_log().num_log() == 0,
+                Err(DivRejection::Overflow(_)) => rhs.number_log().num_log() != 0,
+            }
+        }
     }
+
+    #[cfg_attr(creusot, ensures(self.over_log(rhs, result)))]
+    fn over(
+        self,
+        rhs: Quantity<Per<Q, B>, Rational<S>>,
+    ) -> Result<Quantity<Per<B, Q>, Rational<S>>, DivRejection> {
+        let unit = rhs.unit();
+        match Number::<S>::to_rational(self).div_core(rhs.number()) {
+            Ok(number) => Ok(Quantity::pair(number, Per(unit.1, unit.0))),
+            Err(e) => Err(e),
+        }
+    }
+}
+    };
+}
+
+number_over!(Rational<S>, []);
+number_over!(FixedPoint<Sc, S>, [Sc: Scale,]);
+
+/// A pure number divided by a quantity of the unit `V`, by what `V` is
+/// (`Marker` is `V::Numeric`): a numeric quantity is a number, and a rate
+/// gives the reciprocal rate.
+///
+/// Not implemented outside the crate.
+#[doc(hidden)]
+pub trait NumberOver<V: Unit, Marker, M, S: Sign>: Sized {
+    /// The quotient.
+    type Output;
+
+    /// Whether `result` is the outcome of `self / rhs`, in logic.
+    #[cfg(creusot)]
+    #[logic(prophetic)]
+    fn over_log(self, rhs: Quantity<V, M>, result: Result<Self::Output, DivRejection>) -> bool;
+
+    /// `self / rhs`.
+    #[cfg_attr(creusot, ensures(self.over_log(rhs, result)))]
+    fn over(self, rhs: Quantity<V, M>) -> Result<Self::Output, DivRejection>;
 }
 
 impl<U: Unit, N: Copy + Signedness, D: Divisor<U, N, N::Sign>> CalcDiv<D> for Quantity<U, N> {
@@ -555,6 +782,34 @@ impl<U: Unit, Sc: Scale, S: Sign, T: ScaleFor<U>> CalcRound<Quantity<U, FixedPoi
         self.round(rounding)
     }
 }
+
+// A pure number rounded straight into a numeric unit: the value kept (`0.8`
+// is `80 %`), then rounded to the scale of `O`.
+macro_rules! round_into_numeric {
+    ($ty:ty, [$($generics:tt)*]) => {
+impl<V: NumericUnit + StaticUnit, T: ScaleFor<V>, $($generics)*>
+    CalcRound<Quantity<V, FixedPoint<T, S>>> for $ty
+{
+    type Rejection = T::Rejection;
+
+    #[cfg_attr(creusot, ensures(match result {
+        Err(_) => true,
+        Ok(r) => exists<q: Quantity<V, Rational<S>>>
+            <$ty>::try_with_unit::<V>.postcondition((self,), Ok(q))
+                && Quantity::<V, Rational<S>>::round::<T>.postcondition((q, rounding), Ok(r)),
+    }))]
+    fn calc_round(self, rounding: Rounding) -> Result<Quantity<V, FixedPoint<T, S>>, T::Rejection> {
+        match self.try_with_unit::<V>() {
+            Ok(q) => q.round(rounding),
+            Err(e) => Err(T::Rejection::from(e)),
+        }
+    }
+}
+    };
+}
+
+round_into_numeric!(Rational<S>, [S: Sign]);
+round_into_numeric!(FixedPoint<Sc, S>, [Sc: Scale, S: Sign]);
 
 /// `self` rounded to a scale known at run time by the plain `round_to`.
 pub trait CalcRoundTo: Sized {
@@ -861,6 +1116,55 @@ impl<E, $($generics)*> Calc<$inner, E> {
     };
 }
 
+// As `lifted_method!`, for a method whose one argument may itself be a
+// calculation in progress: an error on the left is passed through, then one
+// on the right, as for the operators.
+macro_rules! lifted_operand_method {
+    (
+        impl[$($generics:tt)*] $inner:ty;
+        $(#[$doc:meta])*
+        fn $name:ident[$($method_generics:tt)*]($arg:ident: $arg_ty:ty, sign $sg:ty)
+            -> $out:ty, $rejection:ty;
+        call[$($turbofish:tt)*]
+        where[$($bounds:tt)*]
+    ) => {
+impl<E, $($generics)*> Calc<$inner, E> {
+    $(#[$doc])*
+    #[cfg_attr(creusot, ensures(match self.result_log() {
+        Err(e) => result.result_log() == Err(e),
+        Ok(v) => match $arg.value_log() {
+            Err(e) => result.result_log() == Err(e),
+            Ok(f) => exists<r: Result<$out, $rejection>>
+                <$inner>::$name::<$($turbofish)*>.postcondition((v, f), r) && lifted(r, result),
+        },
+    }))]
+    pub fn $name<$($method_generics)*>(
+        self,
+        $arg: impl Operand<E, $sg, Value = $arg_ty>,
+    ) -> Calc<$out, E>
+    where
+        E: From<$rejection>,
+        $($bounds)*
+    {
+        let v = match self.0 {
+            Ok(v) => v,
+            Err(e) => return Calc(Err(e)),
+        };
+        let f = match $arg.into_value() {
+            Ok(f) => f,
+            Err(e) => return Calc(Err(e)),
+        };
+        let step = v.$name::<$($turbofish)*>(f);
+        #[cfg(creusot)]
+        let witness = snapshot!(step);
+        let out = Calc::lift(step);
+        proof_assert!(lifted(*witness, out));
+        out
+    }
+}
+    };
+}
+
 // A rational quantity.
 
 lifted_method! {
@@ -895,18 +1199,18 @@ lifted_method! {
     where[]
 }
 
-lifted_method! {
+lifted_operand_method! {
     impl[U: Unit] Quantity<U, Rational<Unsigned>>;
     /// `self - other` as a signed quantity.
-    fn signed_sub[M: Number<Unsigned>](other: Quantity<U, M>) -> Quantity<U, Rational<Signed>>, QuantityRejection;
+    fn signed_sub[M: Number<Unsigned>](other: Quantity<U, M>, sign Unsigned) -> Quantity<U, Rational<Signed>>, QuantityRejection;
     call[M]
     where[]
 }
 
-lifted_method! {
+lifted_operand_method! {
     impl[U: Unit] Quantity<U, Rational<Unsigned>>;
     /// `self - other`, or zero when `other` is larger.
-    fn saturating_sub[M: Number<Unsigned>](other: Quantity<U, M>) -> Quantity<U, Rational<Unsigned>>, QuantityRejection;
+    fn saturating_sub[M: Number<Unsigned>](other: Quantity<U, M>, sign Unsigned) -> Quantity<U, Rational<Unsigned>>, QuantityRejection;
     call[M]
     where[]
 }
@@ -953,28 +1257,75 @@ lifted_method! {
     where[]
 }
 
-lifted_method! {
+lifted_operand_method! {
     impl[U: Unit, Sc: Scale] Quantity<U, FixedPoint<Sc, Unsigned>>;
     /// `self - other` as a signed quantity, at the finer scale.
-    fn signed_sub[Sc2: Scale](other: Quantity<U, FixedPoint<Sc2, Unsigned>>) -> Quantity<U, FixedPoint<<Sc as Join<Sc2>>::Out, Signed>>, QuantityRejection;
+    fn signed_sub[Sc2: Scale](other: Quantity<U, FixedPoint<Sc2, Unsigned>>, sign Unsigned) -> Quantity<U, FixedPoint<<Sc as Join<Sc2>>::Out, Signed>>, QuantityRejection;
     call[Sc2]
     where[Sc: Join<Sc2>,]
 }
 
-lifted_method! {
+lifted_operand_method! {
     impl[U: Unit, Sc: Scale] Quantity<U, FixedPoint<Sc, Unsigned>>;
     /// `self - other`, or zero when `other` is larger, at the finer scale.
-    fn saturating_sub[Sc2: Scale](other: Quantity<U, FixedPoint<Sc2, Unsigned>>) -> Quantity<U, FixedPoint<<Sc as Join<Sc2>>::Out, Unsigned>>, QuantityRejection;
+    fn saturating_sub[Sc2: Scale](other: Quantity<U, FixedPoint<Sc2, Unsigned>>, sign Unsigned) -> Quantity<U, FixedPoint<<Sc as Join<Sc2>>::Out, Unsigned>>, QuantityRejection;
     call[Sc2]
     where[Sc: Join<Sc2>,]
 }
 
-lifted_method! {
+lifted_operand_method! {
     impl[C: Currency, Sc: Scale, S: Sign] Quantity<C, FixedPoint<Sc, S>>;
     /// The amount converted by `rate`, exact.
-    fn convert[D: Unit](rate: Quantity<Per<D, C>, Rational<S>>) -> Quantity<D, Rational<S>>, QuantityRejection;
+    fn convert[D: Unit](rate: Quantity<Per<D, C>, Rational<S>>, sign S) -> Quantity<D, Rational<S>>, QuantityRejection;
     call[D]
     where[]
+}
+
+lifted_operand_method! {
+    impl[U: Unit, N: Copy] Quantity<U, N>;
+    /// The rate `self` per `base`: so much `U` per `V`, exact.
+    fn rate_per[S: Sign, V: Unit, M: Number<S>](base: Quantity<V, M>, sign S) -> Quantity<Per<U, V>, Rational<S>>, DivRejection;
+    call[S, V, M]
+    where[N: Number<S>,]
+}
+
+// Rounding to the unit's own scale, in the middle of a chain: `round` with
+// the scale named by the unit, where nothing downstream names it.
+
+impl<E, U: Unit, S: Sign> Calc<Quantity<U, Rational<S>>, E>
+where
+    U::NaturalScale: ScaleFor<U>,
+{
+    /// The value rounded to the unit's natural scale; the calculation goes
+    /// on. `round::<U::NaturalScale>(rounding)`.
+    #[cfg_attr(creusot, ensures(
+        Calc::<Quantity<U, Rational<S>>, E>::round::<U::NaturalScale>
+            .postcondition((self, rounding), result)
+    ))]
+    pub fn round_natural(self, rounding: Rounding) -> Calc<NaturalQuantity<U, S>, E>
+    where
+        E: From<<U::NaturalScale as ScaleFor<U>>::Rejection>,
+    {
+        self.round::<U::NaturalScale>(rounding)
+    }
+}
+
+impl<E, U: Unit, Sc: Scale, S: Sign> Calc<Quantity<U, FixedPoint<Sc, S>>, E>
+where
+    U::NaturalScale: ScaleFor<U>,
+{
+    /// The value rounded to the unit's natural scale; the calculation goes
+    /// on. `round::<U::NaturalScale>(rounding)`.
+    #[cfg_attr(creusot, ensures(
+        Calc::<Quantity<U, FixedPoint<Sc, S>>, E>::round::<U::NaturalScale>
+            .postcondition((self, rounding), result)
+    ))]
+    pub fn round_natural(self, rounding: Rounding) -> Calc<NaturalQuantity<U, S>, E>
+    where
+        E: From<<U::NaturalScale as ScaleFor<U>>::Rejection>,
+    {
+        self.round::<U::NaturalScale>(rounding)
+    }
 }
 
 // A pure rational.
@@ -1237,7 +1588,9 @@ impl RoundingSpec {
 
 mod operators {
     use super::{Calc, CalcAdd, CalcDiv, CalcMul, CalcNeg, CalcSub, Operand, Signedness};
-    use crate::{CalcError, FixedPoint, Quantity, Rational, Scale, Sign, Unit};
+    use crate::{
+        CalcError, FixedPoint, Quantity, Rational, Scale, Share, Sign, Signed, Unit, Unsigned,
+    };
 
     #[cfg(creusot)]
     use super::lifted;
@@ -1345,4 +1698,52 @@ mod operators {
     plain_operators!(Rational<S>, [S: Sign]);
     plain_operators!(FixedPoint<Sc, S>, [Sc: Scale, S: Sign]);
     plain_operators!(Quantity<U, N>, [U: Unit, N]);
+
+    // An integer on the left (`1 - target`, `1 / rate`): the whole number as
+    // a `Rational` of the integer's sign, then the operator on it. One
+    // integer type per sign, as everywhere: `u64` and `i64`.
+    macro_rules! integer_left_operator {
+        ($int:ty, $sign:ty, $rhs:ty, [$($generics:tt)*], $op:ident, $method:ident, $step:ident) => {
+    impl<$($generics)*> core::ops::$op<$rhs> for $int
+    where
+        $rhs: Operand<CalcError, $sign>,
+        Rational<$sign>: $step<<$rhs as Operand<CalcError, $sign>>::Value>,
+        CalcError: From<
+            <Rational<$sign> as $step<<$rhs as Operand<CalcError, $sign>>::Value>>::Rejection,
+        >,
+    {
+        type Output =
+            Calc<<Rational<$sign> as $step<<$rhs as Operand<CalcError, $sign>>::Value>>::Output>;
+
+        #[cfg_attr(creusot, ensures(exists<l: Rational<$sign>>
+            <Rational<$sign> as From<$int>>::from.postcondition((self,), l)
+                && Calc::<Rational<$sign>>::$method::<$rhs>.postcondition((Calc(Ok(l)), rhs), result)))]
+        fn $method(self, rhs: $rhs) -> Self::Output {
+            Calc::$method(Rational::<$sign>::from(self).calc(), rhs)
+        }
+    }
+        };
+    }
+
+    macro_rules! integer_left_operators {
+        ($int:ty, $sign:ty, $rhs:ty, [$($generics:tt)*]) => {
+            integer_left_operator!($int, $sign, $rhs, [$($generics)*], Mul, mul, CalcMul);
+            integer_left_operator!($int, $sign, $rhs, [$($generics)*], Div, div, CalcDiv);
+            integer_left_operator!($int, $sign, $rhs, [$($generics)*], Add, add, CalcAdd);
+            integer_left_operator!($int, $sign, $rhs, [$($generics)*], Sub, sub, CalcSub);
+        };
+    }
+
+    macro_rules! integer_left {
+        ($int:ty, $sign:ty) => {
+            integer_left_operators!($int, $sign, Rational<S>, [S: Sign]);
+            integer_left_operators!($int, $sign, FixedPoint<Sc, S>, [Sc: Scale, S: Sign]);
+            integer_left_operators!($int, $sign, Quantity<U, N>, [U: Unit, N]);
+            integer_left_operators!($int, $sign, Calc<T>, [T]);
+        };
+    }
+
+    integer_left!(u64, Unsigned);
+    integer_left_operators!(u64, Unsigned, Share, []);
+    integer_left!(i64, Signed);
 }

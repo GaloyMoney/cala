@@ -20,7 +20,9 @@ use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
-use crate::{AnnualRate, FixedPoint, NonZero, Quantity, Rational, Scale, Share, Sign, Unit};
+use crate::{
+    AnnualRate, FixedPoint, NonZero, Quantity, Rational, Scale, Share, Sign, StaticUnit, Unit,
+};
 
 /// `num/den`, with a leading `-` below zero: `-3/2`.
 impl<S: Sign> fmt::Display for Rational<S> {
@@ -127,6 +129,18 @@ impl Hash for AnnualRate {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.percent().hash(state);
         self.day_count().hash(state);
+    }
+}
+
+// ------------------------------------------------------- static-unit order
+//
+// A quantity whose unit is fixed by its type (`Money<Usd>`, `Quantity<Percent>`)
+// cannot meet another unit, so it has a total order: `min`, `max`, `clamp`
+// and sorting. A unit known only at run time (`AnyCurrency`) keeps
+// `try_cmp`, `try_min` and `try_max`.
+impl<U: StaticUnit, N: Copy + Ord> Ord for Quantity<U, N> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.number().cmp(&other.number())
     }
 }
 

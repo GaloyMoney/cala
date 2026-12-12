@@ -5,7 +5,13 @@
       "vc_convert_C": { "prover": "alt-ergo", "time": 0.003 },
       "vc_convert_E": { "prover": "z3", "time": 0.147 },
       "vc_elim_Err": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Err'0": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.003 },
+      "vc_elim_Ok'0": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_into_value_impl_32_Operand_60_E_44__32_S_44__32_Value_32__61__32_Quantity_60_Per_60_D_44__32_C_62__44__32_Rational_60_S_62__62__62_": {
+        "prover": "alt-ergo",
+        "time": 0.005
+      },
       "vc_lift_Quantity_D_Rational_S": {
         "prover": "alt-ergo",
         "time": 0.004

@@ -1,0 +1,18 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_mul_core_S": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_number_C": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_number_Per_D_C": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_pair_D": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_same_unit_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_times_Quantity_C_N": { "prover": "cvc5", "time": 0.144 },
+      "vc_to_rational_N": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_unit_C": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_unit_Per_D_C": { "prover": "alt-ergo", "time": 0.005 }
+    }
+  }
+}

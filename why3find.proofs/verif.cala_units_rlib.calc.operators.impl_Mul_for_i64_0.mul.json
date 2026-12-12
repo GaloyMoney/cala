@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_Signed": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_calc_mul_Rational_Signed": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_from_Rational_Signed": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_mul_Rational_Signed": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_mul_i64": { "prover": "z3", "time": 0.015 }
+    }
+  }
+}

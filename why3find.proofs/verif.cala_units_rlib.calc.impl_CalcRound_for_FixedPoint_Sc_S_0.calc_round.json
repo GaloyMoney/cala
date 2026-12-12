@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_round_FixedPoint_Sc_S": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc5", "time": 1.9 } ]
+      },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_from_Rejection": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_round_V": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_try_with_unit_Sc": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

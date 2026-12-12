@@ -511,6 +511,61 @@ impl<U: Unit, V: Unit<Numeric = PerOne<K>>, const K: u128, S: Sign, N: Number<S>
     }
 }
 
+// The divisor is a rate, so much `Q` per `B`: an amount of `Q` divided by it
+// is the amount of `B` it buys. The rate's quote must be the dividend's unit
+// (`UnitMismatch` at run time otherwise).
+impl<Q: Unit, B: Unit, S: Sign, N: Number<S>> DividedBy<Per<Q, B>, NotNumeric, N, Rational<S>, S>
+    for Q
+{
+    type Output = Quantity<B, Rational<S>>;
+    type Rejection = QuantityDivRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn quotient_log(
+        dividend: Quantity<Q, N>,
+        divisor: Quantity<Per<Q, B>, Rational<S>>,
+        result: Result<Quantity<B, Rational<S>>, QuantityDivRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => divisor.unit_log().0.same_log(dividend.unit_log())
+                    && r.unit_log() == divisor.unit_log().1
+                    && exists<a: Rational<S>> dividend.number_log().is_value_log(a)
+                        && r.number_log().snum_log()
+                            * (a.den_log() * divisor.number_log().snum_log())
+                            == (a.snum_log() * divisor.number_log().den_log())
+                                * r.number_log().den_log(),
+                Err(QuantityDivRejection::UnitMismatch(_)) =>
+                    !divisor.unit_log().0.same_log(dividend.unit_log()),
+                Err(QuantityDivRejection::DivisionByZero(_)) =>
+                    divisor.unit_log().0.same_log(dividend.unit_log())
+                    && divisor.number_log().num_log() == 0,
+                Err(QuantityDivRejection::Overflow(_)) =>
+                    divisor.unit_log().0.same_log(dividend.unit_log())
+                    && divisor.number_log().num_log() != 0,
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(Self::quotient_log(dividend, divisor, result)))]
+    fn divide_by(
+        dividend: Quantity<Q, N>,
+        divisor: Quantity<Per<Q, B>, Rational<S>>,
+    ) -> Result<Quantity<B, Rational<S>>, QuantityDivRejection> {
+        let unit = divisor.unit();
+        if !unit.0.same_unit(dividend.unit()) {
+            return Err(QuantityDivRejection::UnitMismatch(UnitMismatch));
+        }
+        let a = dividend.number().to_rational();
+        match a.div_core(divisor.number()) {
+            Ok(number) => Ok(Quantity::pair(number, unit.1)),
+            Err(DivRejection::DivisionByZero(e)) => Err(QuantityDivRejection::DivisionByZero(e)),
+            Err(DivRejection::Overflow(e)) => Err(QuantityDivRejection::Overflow(e)),
+        }
+    }
+}
+
 impl<U, V, S: Sign, N: Number<S>, M: Number<S>> Divisor<U, N, S> for Quantity<V, M>
 where
     U: Unit + DividedBy<V, <V as Unit>::Numeric, N, M, S>,
