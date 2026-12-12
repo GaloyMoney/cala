@@ -20,7 +20,8 @@
 //!   `Share` or an integer. A named method returns a `Result`. An
 //!   operator (`*`, `/`, `+`, `-`) runs the same method and returns a
 //!   calculation in progress, a [`Calc`], never the bare value; unary `-`
-//!   negates a signed value and cannot fail.
+//!   negates a signed value and cannot fail. An integer on the left starts
+//!   one too (`1 - target`, `1 / rate`).
 //! - Arithmetic takes one integer type per sign: `u64` on an unsigned value,
 //!   `i64` on a signed one. So an unsuffixed literal works on both
 //!   (`amount.checked_mul(3)`, `amount / 3`), and a negative literal
@@ -36,8 +37,11 @@
 //!   take a scale known only at run time. A decimal is `unscaled()` units of
 //!   `10^-scale` (`from_unscaled`, `try_from_unscaled`); `unit()` is always the
 //!   unit of a quantity.
-//! - A quantity is written `number.of(unit)`. There is no unit for "no
-//!   unit": dividing two quantities of one unit gives a pure `Rational`. A
+//! - A quantity is written `number.of(unit)`, or `qty!(5, Percent)` for a
+//!   constant. There is no unit for "no
+//!   unit": dividing two quantities of one unit gives a pure `Rational`. An
+//!   amount times a rate ([`Rate`], so much `D` per its unit) is an amount in
+//!   `D`, and an amount divided by a rate is in the rate's base. A
 //!   numeric unit ([`NumericUnit`]: [`Percent`], [`BasisPoints`], or one
 //!   declared with [`define_unit!`]) is a fixed count per one: its quantity
 //!   is a pure number, which a plain number takes as an operand, and which
@@ -58,8 +62,10 @@
 //!   error ([`CalcError`]). A calculation that ends in a rounding is written
 //!   with the rounding first: `Rounding::HalfAwayFromZero.round(amount * rate)?`
 //!   ([`Rounding::round`], [`RoundingSpec::round`]).
-//! - Comparison is by the std traits (`Ord`, `Eq`) on numbers, and by
-//!   `try_cmp`, `try_min`, `try_max` on quantities, whose units may differ.
+//! - Comparison is by the std traits (`Ord`, `Eq`) on numbers and on
+//!   quantities whose unit is in the type ([`StaticUnit`]), and by `try_cmp`,
+//!   `try_min`, `try_max`, `try_lt` and the rest on quantities whose unit is
+//!   known only at run time.
 //! - Constructor suffixes: `zero()` when the type fixes everything (a static
 //!   scale, a static currency), `zero_in(scale)` when a scale is given, and
 //!   `zero_of(unit)` when the unit dictates it; likewise `from_minor` and

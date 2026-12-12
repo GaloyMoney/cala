@@ -111,9 +111,17 @@ at the end (see [Chaining with `Calc`](#chaining-with-calc)):
 | decimal `*` decimal | `Decimal` (or `SignedDecimal`), at the sum of the two scales |
 | anything with a `Rational` or a `Share` | `Rational` |
 | any division | `Rational` |
+| amount `*` rate (so much `D` per its unit) | an amount in `D`, `Rational` |
+| amount `/` rate (so much of its unit per `B`) | an amount in `B`, `Rational` |
+| number `/` rate | the reciprocal rate |
 
-The same holds for quantities, which keep their unit. Dividing two quantities
-of the same unit gives a pure `Rational`.
+The same holds for quantities, which keep their unit, except that a rate
+changes it. Dividing two quantities of the same unit gives a pure `Rational`.
+A unit known only at run time (`AnyCurrency`) is checked against the rate at
+run time: `UnitMismatch`.
+
+An integer on the left starts a calculation too: `1 - target`, `1 / rate`,
+`1 + spread`, `2 * x`.
 
 Arithmetic takes one integer type per sign: `u64` on an unsigned value, `i64`
 on a signed one. So a bare literal works on both (`amount.checked_mul(3)?`,
@@ -124,6 +132,12 @@ with `u64::from(n)` or `i64::from(n)`; `Rational::from(n)` takes every integer
 type. A quantity is multiplied and divided by an integer, but takes no bare
 integer in `+` / `-`: the units must match. A number has no `==` or `<` with a
 primitive integer: compare numbers.
+
+Quantities whose unit is in the type (`Money<Usd>`, `Quantity<Percent>`) are
+ordered by the std traits: `<`, `min`, `max`, `clamp`, sorting. A unit known
+only at run time can differ, so those compare with `try_cmp`, `try_min`,
+`try_max`, `try_lt`, `try_le`, `try_gt` and `try_ge`, which return `Err` on a
+mismatch.
 
 ```rust
 let amount = Money::<Usd>::from_minor(1_000);
@@ -170,24 +184,39 @@ A conversion that can fail is named `try_` (or is a std `TryFrom`, as
 ## Conversions
 
 There is no implicit conversion between units. Converting is a multiplication
-by a rate, exact until rounded:
+by a rate, or a division by it, exact until rounded:
 
 ```rust
 // One bitcoin is 50,000 dollars.
 let spot: Rate<Usd, Btc> = Rational::try_new(50_000, 1)?.of(Per(Usd, Btc));
 
 let one_btc = Money::<Btc>::from_minor(100_000_000);
-let cents: Money<Usd> = one_btc.convert(spot)?.round(Rounding::TowardZero)?;   // 5_000_000
+let cents: Money<Usd> = Rounding::TowardZero.round(one_btc * spot)?;            // 5_000_000
+let sats: Money<Btc> =
+    Rounding::TowardZero.round(Money::<Usd>::from_minor(100_000) / spot)?;      // 2_000_000
 
-let sats: Money<Btc> = Money::<Usd>::from_minor(100_000)
-    .convert(spot.inverse()?)?
-    .round(Rounding::TowardZero)?;                                              // 2_000_000
+// The same by name.
+let cents: Money<Usd> = one_btc.convert(spot)?.round(Rounding::TowardZero)?;
 
 // A rate from two amounts.
 let implied: Rate<Usd, Btc> = cents.rate_per(one_btc)?;
 ```
 
-`inverse` fails only for a zero rate.
+`inverse`, and a division by a rate, fail only for a zero rate.
+
+`/` between two amounts is always the ratio of two amounts of one unit, a pure
+number. A rate between two units is `rate_per`, so the two never look alike,
+whether the currency is fixed by the type, a type parameter, or chosen at run
+time:
+
+```rust
+// How many times: both amounts in one currency (a mismatch at run time
+// for a runtime currency).
+let ltv = (outstanding / (collateral * spot)).with_unit::<Percent>().done()?;
+
+// A price: the collateral price at which the loan-to-value is `limit`.
+let trigger: Rate<Usd, Btc> = (outstanding.calc().rate_per(collateral) / limit).done()?;
+```
 
 ## Numeric units
 
@@ -224,6 +253,21 @@ natural scale, `scale = any;` gives it none (a floating decimal).
 A quantity never takes a bare number in `+` or `-` (`spread.checked_add(1)`
 does not compile), money is never multiplied by money, and a currency never
 converts into a ratio.
+
+A constant in any unit whose value is in the type is written with `qty!`,
+checked when the program is built: `qty!(5, Percent)`, `qty!(80, LtvPercent)`
+(at the unit's natural scale), `qty!(5, Percent, scale = 4)`. `dec!` and
+`sdec!` take the same `scale = N`. A literal with more places than the scale
+does not build.
+
+```rust
+const fn reserve_rate(category: Category) -> Quantity<Percent> {
+    match category {
+        Category::Standard => qty!(1, Percent),
+        Category::Doubtful => qty!(50, Percent),
+    }
+}
+```
 
 Numeric units convert into each other and to and from a pure ratio, and
 static and runtime currencies convert into each other:
@@ -297,7 +341,24 @@ let interest: Money<Usd, Decimal> = spec.round(principal * rate)?;
 
 Rounding is also a step on the carrier, for a method chain that goes on:
 `(principal.calc() * rate).round::<AtScale<2>>(Rounding::TowardZero)` is
-still a `Calc`.
+still a `Calc`. `round_natural(rounding)` rounds to the unit's own scale
+where nothing downstream names it. Methods that take a second value
+(`saturating_sub`, `signed_sub`, `convert`, `rate_per`) take a calculation as
+well, so two roundings can meet in one expression:
+
+```rust
+// max(0, floor(outstanding / price / (1 - target))
+//          - ceil(collateral * target / (1 - target)))
+let repay: Money<Btc> = ((outstanding / price / (1 - target))
+    .round_natural(Rounding::TowardZero)
+    .saturating_sub((collateral * target / (1 - target)).round_natural(Rounding::AwayFromZero)))
+.done()?;
+```
+
+A pure ratio rounds straight into a numeric unit:
+`let rate: Quantity<EffectivePercent> = Rounding::TowardZero.round(annual.calc().ratio() + fee * 12 / months)?;`.
+An application's own wrapper type takes part in a calculation by
+implementing `Operand`.
 
 Errors collect in `CalcError`, the union of the crate's failures, which every
 rejection converts into.

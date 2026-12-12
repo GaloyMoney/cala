@@ -44,6 +44,11 @@ pub trait Scale: sealed::Sealed + Copy + 'static + crate::ValueBounds {
     /// The scale when it is in the type; `None` when it is on the instance.
     const STATIC: Option<i8>;
 
+    /// The value of this scale for each scale `0..=38`, for the literal
+    /// macros; `None` where a literal cannot choose it.
+    #[doc(hidden)]
+    const LITERAL_MARKERS: Option<[Self; 39]>;
+
     /// The scale, in logic. Always in `-38..=38` for a value that exists (see
     /// [`Scale::scale`]).
     #[cfg(creusot)]
@@ -98,6 +103,9 @@ impl<const N: i8> Scale for AtScale<N> {
     // use `scale`.
     #[cfg_attr(creusot, trusted)]
     const STATIC: Option<i8> = Some(Self::clamped());
+
+    #[cfg_attr(creusot, trusted)]
+    const LITERAL_MARKERS: Option<[Self; 39]> = Some([AtScale; 39]);
 
     #[cfg(creusot)]
     #[logic(open)]
@@ -195,6 +203,24 @@ impl AnyScale {
         Self(scale)
     }
 
+    /// Every scale `0..=38`, in order, for the literal macros.
+    #[cfg_attr(creusot, trusted)]
+    const fn all_literal() -> [Self; 39] {
+        let mut all = [Self(0); 39];
+        let mut i: u8 = 0;
+        while i < 39 {
+            #[allow(clippy::indexing_slicing, clippy::cast_possible_wrap)]
+            {
+                all[i as usize] = Self(i as i8);
+            }
+            i = match i.checked_add(1) {
+                Some(next) => next,
+                None => return all,
+            };
+        }
+        all
+    }
+
     /// The scale of a value at a non-negative exponent of at most 38.
     #[cfg_attr(creusot, requires(exponent@ <= 38))]
     #[cfg_attr(creusot, ensures(result.scale_log() == exponent@))]
@@ -207,6 +233,9 @@ impl AnyScale {
 
 impl Scale for AnyScale {
     const STATIC: Option<i8> = None;
+
+    #[cfg_attr(creusot, trusted)]
+    const LITERAL_MARKERS: Option<[Self; 39]> = Some(AnyScale::all_literal());
 
     #[cfg(creusot)]
     #[logic]
@@ -424,6 +453,9 @@ impl UnitScale {
 impl Scale for UnitScale {
     const STATIC: Option<i8> = None;
 
+    #[cfg_attr(creusot, trusted)]
+    const LITERAL_MARKERS: Option<[Self; 39]> = None;
+
     #[cfg(creusot)]
     #[logic]
     fn scale_log(self) -> Int {
@@ -494,6 +526,9 @@ impl<const X: u8> SubUnitScale<X> {
 
 impl<const X: u8> Scale for SubUnitScale<X> {
     const STATIC: Option<i8> = None;
+
+    #[cfg_attr(creusot, trusted)]
+    const LITERAL_MARKERS: Option<[Self; 39]> = None;
 
     #[cfg(creusot)]
     #[logic]

@@ -1,0 +1,21 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Err'0": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok'0": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_into_value_impl_32_Operand_60_E_44__32_S_44__32_Value_32__61__32_Quantity_60_V_44__32_M_62__62_": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      },
+      "vc_lift_Quantity_Per_U_V_Rational_S": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      },
+      "vc_rate_per_E": { "prover": "cvc5", "time": 0.068 },
+      "vc_rate_per_U": { "prover": "alt-ergo", "time": 0.007 }
+    }
+  }
+}

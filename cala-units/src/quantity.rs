@@ -29,6 +29,7 @@ use crate::{add_overflows, rounded_to, spec::*};
 use creusot_std::{
     logic::{Int, ord::OrdLogic},
     macros::*,
+    std::ops::FnExt,
 };
 
 /// A number `N` of the unit `U`. With no number named, a fixed-point number
@@ -146,6 +147,13 @@ impl<U: Unit, N: Copy> Quantity<U, N> {
 // ------------------------------------------------------------------ fixed
 
 impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
+    /// A quantity from a literal, for [`qty!`](crate::qty).
+    #[doc(hidden)]
+    #[cfg_attr(creusot, ensures(result.number_log() == number && result.unit_log() == unit))]
+    pub const fn from_literal(number: FixedPoint<Sc, S>, unit: U) -> Self {
+        Self { number, unit }
+    }
+
     /// Zero of `unit` at `scale`.
     #[cfg_attr(creusot, ensures(result.number_log().value38() == 0
         && result.number_log().scale_value_log() == scale && result.unit_log() == unit))]
@@ -210,6 +218,59 @@ impl<U: Unit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
             return Err(UnitMismatch);
         }
         Ok(self.number.cmp_value(other.number))
+    }
+
+    /// `self < other` for two values of the same unit; `UnitMismatch`
+    /// exactly when the units differ, as [`try_cmp`](Self::try_cmp).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o == Ordering::Less),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_lt(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o == Ordering::Less),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self <= other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o != Ordering::Greater),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_le(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o != Ordering::Greater),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self > other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o == Ordering::Greater),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_gt(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o == Ordering::Greater),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self >= other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o != Ordering::Less),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_ge(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o != Ordering::Less),
+            Err(e) => Err(e),
+        }
     }
 
     /// The smaller of two values of the same unit; `self` when equal.
@@ -616,6 +677,59 @@ impl<U: Unit, S: Sign> Quantity<U, Rational<S>> {
             return Err(UnitMismatch);
         }
         Ok(self.number.cmp_exact(other.number))
+    }
+
+    /// `self < other` for two values of the same unit; `UnitMismatch`
+    /// exactly when the units differ, as [`try_cmp`](Self::try_cmp).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o == Ordering::Less),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_lt(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o == Ordering::Less),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self <= other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o != Ordering::Greater),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_le(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o != Ordering::Greater),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self > other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o == Ordering::Greater),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_gt(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o == Ordering::Greater),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `self >= other`, as [`try_lt`](Self::try_lt).
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(b) => exists<o: Ordering> Self::try_cmp.postcondition((&self, &other), Ok(o))
+            && b == (o != Ordering::Less),
+        Err(_) => !self.unit_log().same_log(other.unit_log()),
+    }))]
+    pub fn try_ge(self, other: Self) -> Result<bool, UnitMismatch> {
+        match self.try_cmp(&other) {
+            Ok(o) => Ok(o != Ordering::Less),
+            Err(e) => Err(e),
+        }
     }
 }
 

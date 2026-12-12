@@ -73,6 +73,34 @@ pub(crate) const fn parse_literal(text: &str) -> Option<(bool, u128, u8)> {
     Some((negative, units, exponent))
 }
 
+/// `units` units of `10^-exponent` as units of `10^-target`: `None` when
+/// `target` is negative or above 38, has fewer places than the literal, or
+/// the units overflow.
+#[cfg_attr(creusot, trusted)]
+pub(crate) const fn literal_units_at(units: u128, exponent: u8, target: i8) -> Option<u128> {
+    if target < 0 || target > 38 {
+        return None;
+    }
+    #[allow(clippy::cast_sign_loss)]
+    let target = target as u8;
+    if exponent > target {
+        return None;
+    }
+    let mut units = units;
+    let mut places = exponent;
+    while places < target {
+        units = match units.checked_mul(10) {
+            Some(u) => u,
+            None => return None,
+        };
+        places = match places.checked_add(1) {
+            Some(p) => p,
+            None => return None,
+        };
+    }
+    Some(units)
+}
+
 /// An unsigned [`Decimal`](crate::Decimal) from a literal, checked when the
 /// program is built. The scale is the number of digits written after the
 /// point.
@@ -95,8 +123,29 @@ pub(crate) const fn parse_literal(text: &str) -> Option<(bool, u128, u8)> {
 /// ```compile_fail
 /// let _ = cala_units::dec!(1e5);
 /// ```
+///
+/// `scale = N` gives the scale explicitly; a literal with more places does
+/// not build:
+///
+/// ```
+/// use cala_units::{dec, Decimal};
+/// const RATE: Decimal = dec!(0.05, scale = 6);
+/// assert_eq!((RATE.unscaled(), RATE.scale()), (50_000, 6));
+/// ```
+///
+/// ```compile_fail
+/// let _ = cala_units::dec!(0.055, scale = 2);
+/// ```
 #[macro_export]
 macro_rules! dec {
+    ($value:literal, scale = $scale:literal $(,)?) => {
+        const {
+            match $crate::Decimal::parse_literal_scaled(stringify!($value), $scale) {
+                Some(value) => value,
+                None => panic!("not a non-negative decimal literal with at most `scale` places"),
+            }
+        }
+    };
     ($($literal:tt)+) => {
         const {
             let parsed =
@@ -121,14 +170,102 @@ macro_rules! dec {
 /// ```compile_fail
 /// let _ = cala_units::sdec!(1.2.3);
 /// ```
+///
+/// `scale = N` gives the scale explicitly:
+///
+/// ```
+/// use cala_units::{sdec, SignedDecimal};
+/// const LOSS: SignedDecimal = sdec!(-0.05, scale = 6);
+/// assert_eq!((LOSS.unscaled(), LOSS.scale(), LOSS.is_negative()), (50_000, 6, true));
+/// ```
 #[macro_export]
 macro_rules! sdec {
+    (- $value:literal, scale = $scale:literal $(,)?) => {
+        const {
+            match $crate::SignedDecimal::parse_literal_scaled(
+                concat!("-", stringify!($value)),
+                $scale,
+            ) {
+                Some(value) => value,
+                None => panic!("not a decimal literal with at most `scale` places"),
+            }
+        }
+    };
+    ($value:literal, scale = $scale:literal $(,)?) => {
+        const {
+            match $crate::SignedDecimal::parse_literal_scaled(stringify!($value), $scale) {
+                Some(value) => value,
+                None => panic!("not a decimal literal with at most `scale` places"),
+            }
+        }
+    };
     ($($literal:tt)+) => {
         const {
             let parsed =
                 $crate::SignedDecimal::parse_literal(stringify!($($literal)+));
             assert!(parsed.is_some(), "not a decimal literal");
             $crate::SignedDecimal::literal_or_zero(parsed)
+        }
+    };
+}
+
+/// A [`Quantity`](crate::Quantity) of a unit fixed by its type, from a
+/// literal, checked when the program is built and usable in a `const`: for
+/// every such unit, cala's own and one declared with
+/// [`define_unit!`](crate::define_unit) alike. The number is at the unit's
+/// natural scale (for a unit at any scale, the places written, as
+/// [`dec!`](crate::dec)), or at `scale = N`; a literal with more places
+/// than the scale does not build.
+///
+/// ```
+/// use cala_units::{qty, AtScale, FixedPoint, Percent, Quantity};
+///
+/// cala_units::define_unit! {
+///     pub struct LtvPercent;
+///     name = "ltv_percent";
+///     per_one = 100;
+///     scale = 12;
+/// }
+///
+/// const RATE: Quantity<Percent> = qty!(5, Percent);
+/// assert_eq!((RATE.number().unscaled(), RATE.number().scale()), (5, 0));
+/// const LIMIT: Quantity<LtvPercent> = qty!(80, LtvPercent);
+/// assert_eq!(LIMIT.number().scale(), 12);
+/// const FINE: Quantity<Percent, FixedPoint<AtScale<4>>> = qty!(5.25, Percent, scale = 4);
+/// assert_eq!(FINE.number().unscaled(), 52_500);
+/// ```
+///
+/// ```compile_fail
+/// let _ = cala_units::qty!(5.125, cala_units::Percent, scale = 2);
+/// ```
+#[macro_export]
+macro_rules! qty {
+    ($value:literal, $unit:ty, scale = $scale:literal $(,)?) => {
+        const {
+            match <$crate::FixedPoint<$crate::AtScale<$scale>>>::parse_literal_at(
+                stringify!($value),
+            ) {
+                Some(number) => $crate::Quantity::from_literal(
+                    number,
+                    <$unit as $crate::StaticUnit>::INSTANCE,
+                ),
+                None => panic!("not a non-negative decimal literal with at most `scale` places"),
+            }
+        }
+    };
+    ($value:literal, $unit:ty $(,)?) => {
+        const {
+            match <$crate::FixedPoint<<$unit as $crate::Unit>::NaturalScale>>::parse_literal_at(
+                stringify!($value),
+            ) {
+                Some(number) => $crate::Quantity::from_literal(
+                    number,
+                    <$unit as $crate::StaticUnit>::INSTANCE,
+                ),
+                None => panic!(
+                    "not a non-negative decimal literal with at most the unit's natural scale of places"
+                ),
+            }
         }
     };
 }
