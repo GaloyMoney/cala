@@ -16,10 +16,10 @@ members = [
 default-members = ["cala-units", "cala-ledger-core"]
 
 [workspace.dependencies]
-cel-interpreter = { path = "cala-cel-interpreter", package = "cala-cel-interpreter", version = "0.39.2" }
-cala-ledger = { path = "cala-ledger", version = "0.39.2" }
-cala-units = { path = "cala-units", version = "0.39.2" }
-cala-core = { path = "cala-core", package = "cala-ledger-core", version = "0.39.2" }
+cel-interpreter = { path = "cala-cel-interpreter", package = "cala-cel-interpreter", version = "0.39.3-dev" }
+cala-ledger = { path = "cala-ledger", version = "0.39.3-dev" }
+cala-units = { path = "cala-units", version = "0.39.3-dev" }
+cala-core = { path = "cala-core", package = "cala-ledger-core", version = "0.39.3-dev" }
 # The same errlanes es-entity re-exports, named directly by the proved crates,
 # which do not depend on es-entity. Keep its version in step with es-entity's.
 errlanes = "0.24.3"
