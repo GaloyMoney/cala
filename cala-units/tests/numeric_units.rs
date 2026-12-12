@@ -6,10 +6,10 @@
 use cala_units::{
     AnnualRate, AnnualRateRejection, AnyScale, AtScale, BasisPoints, CurrencyCode, DayCount,
     DecimalAt, DivRejection, FixedPoint, Money, NamedUnit, NotNumeric, NumericUnit, Per, Percent,
-    Quantity, QuantityDivRejection, Rational, Rounding, Share, StaticCurrency, StaticUnit,
-    SubUnitScale, Unit, Unsigned,
+    Quantity, QuantityDivRejection, Rational, RescaleRejection, Rounding, Scale, Share, Sign,
+    StaticCurrency, StaticUnit, SubUnitScale, Unit, Unsigned,
     currencies::{Btc, Usd},
-    define_currency,
+    dec, define_currency, qty, sdec,
 };
 
 cala_units::define_unit! {
@@ -316,4 +316,95 @@ fn money_is_a_number_and_a_unit() {
     let value = serde_json::to_value(amount).unwrap();
     assert_eq!(value, json!({"number": "1.50", "unit": "USD"}));
     assert_eq!(serde_json::from_value::<Money<Usd>>(value).unwrap(), amount);
+}
+
+// ------------------------------------------------- the value as a decimal
+
+cala_units::define_unit! {
+    /// Twelfths: a numeric unit whose `per_one` is not a power of ten.
+    pub struct Twelfths;
+    name = "twelfths";
+    per_one = 12;
+    scale = any;
+}
+
+/// The stored count and the scale of a decimal.
+fn count_at<Sc: Scale, S: Sign>(value: FixedPoint<Sc, S>) -> (u128, i8) {
+    (value.unscaled(), value.scale())
+}
+
+#[test]
+fn the_value_of_a_numeric_quantity_is_one_call() {
+    // `number()` is the count of the unit; `value_at` is the value.
+    let rate = qty!(25, Percent);
+    assert_eq!(rate.number(), dec!(25));
+    assert_eq!(count_at(rate.value_at::<2>().unwrap()), (25, 2)); // 0.25
+    // The scale may come from where the value goes.
+    let stored: DecimalAt<4> = rate.value_at().unwrap();
+    assert_eq!(stored, DecimalAt::from_unscaled(2_500)); // 0.2500
+    // Exact or rejected: 0.25 has no form at one place.
+    assert!(matches!(
+        rate.value_at::<1>(),
+        Err(RescaleRejection::Inexact(_))
+    ));
+
+    // Any numeric unit, any stored scale, either sign.
+    let basis_points = qty!(125, BasisPoints);
+    assert_eq!(count_at(basis_points.value_at::<4>().unwrap()), (125, 4)); // 0.0125
+    let fine = qty!(12.5, Percent);
+    assert_eq!(count_at(fine.value_at::<3>().unwrap()), (125, 3)); // 0.125
+    let ltv: Quantity<LtvPercent> = qty!(66.666666666666, LtvPercent);
+    assert_eq!(
+        count_at(ltv.value_at::<14>().unwrap()),
+        (66_666_666_666_666, 14)
+    );
+    assert!(ltv.value_at::<2>().is_err());
+    let drop = Quantity::new(sdec!(-1.5), Percent).value_at::<3>().unwrap();
+    assert!(drop.is_negative());
+    assert_eq!(count_at(drop), (15, 3)); // -0.015
+
+    // A quantity held as a ratio.
+    let quarter = ratio(1, 4).try_with_unit::<Percent>().unwrap();
+    assert_eq!(quarter.number(), ratio(25, 1));
+    assert_eq!(count_at(quarter.value_at::<2>().unwrap()), (25, 2));
+    assert!(matches!(
+        ratio(1, 3).of(Percent).value_at::<6>(),
+        Err(RescaleRejection::Inexact(_))
+    ));
+}
+
+#[test]
+fn the_value_divides_by_any_per_one() {
+    // 3 twelfths is 0.25; 1 twelfth has no decimal form.
+    assert_eq!(
+        count_at(qty!(3, Twelfths).value_at::<2>().unwrap()),
+        (25, 2)
+    );
+    assert!(matches!(
+        qty!(1, Twelfths).value_at::<38>(),
+        Err(RescaleRejection::Inexact(_))
+    ));
+}
+
+#[test]
+fn the_value_at_a_run_time_scale_and_in_a_calculation() {
+    let rate = qty!(25, Percent);
+    let two = AnyScale::try_new(2).unwrap();
+    assert_eq!(count_at(rate.value_to(two).unwrap()), (25, 2));
+    assert!(rate.value_to(AnyScale::try_new(1).unwrap()).is_err());
+
+    let in_calc: DecimalAt<2> = rate.calc().value_at::<2>().done().unwrap();
+    assert_eq!(count_at(in_calc), (25, 2));
+    assert_eq!(count_at(rate.calc().value_to(two).done().unwrap()), (25, 2));
+}
+
+#[test]
+fn a_value_that_does_not_fit_overflows() {
+    // The largest count, in percent, has 37 whole digits: 38 places do not
+    // fit.
+    let huge = Quantity::new(DecimalAt::<0>::from_unscaled(u128::MAX), Percent);
+    assert!(matches!(
+        huge.value_at::<38>(),
+        Err(RescaleRejection::Overflow(_))
+    ));
 }

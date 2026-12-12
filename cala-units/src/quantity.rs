@@ -126,6 +126,10 @@ impl<U: Unit, N: Copy> Quantity<U, N> {
 
     /// The number, without its unit. Explicit by name: a quantity never turns
     /// into a pure number by conversion.
+    ///
+    /// For a numeric unit this is the count of the unit, not the value:
+    /// `25 %` gives `25`. The value, `0.25`, is `value_at` (a decimal) or
+    /// `try_into_ratio` (a ratio).
     #[cfg_attr(creusot, ensures(result == self.number_log()))]
     pub fn number(self) -> N {
         self.number

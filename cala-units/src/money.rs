@@ -8,13 +8,13 @@
 //! multiplication by a rate.
 
 use crate::{
-    AnyCurrency, Currency, DivisionByZero, FixedPoint, Number, NumericUnit, OpenScale, Overflow,
-    Per, Quantity, QuantityRejection, Rational, Scale, Sign, StaticCurrency, StaticUnit, Unit,
-    UnitMismatch, UnitScale, Unsigned,
+    AnyCurrency, AnyScale, AtScale, Currency, DivisionByZero, FixedPoint, Number, NumericUnit,
+    OpenScale, Overflow, Per, Quantity, QuantityRejection, Rational, RescaleRejection, Scale, Sign,
+    StaticCurrency, StaticScale, StaticUnit, Unit, UnitMismatch, UnitScale, Unsigned,
 };
 
 #[cfg(creusot)]
-use crate::{rounded_to, spec::*};
+use crate::{Rounding, round_overflows, rounded_exactly, rounded_to, spec::*};
 #[cfg(creusot)]
 use creusot_std::{macros::*, model::DeepModel};
 
@@ -300,7 +300,7 @@ impl<N: Unit, D: Unit> Per<N, D> {
 // | | number into quantity | quantity into number |
 // |---|---|---|
 // | by count | `80.of(Percent)` | `q.number()` |
-// | by value | `ratio.try_with_unit::<Percent>()` | `q.try_into_ratio()` |
+// | by value | `ratio.try_with_unit::<Percent>()` | `q.try_into_ratio()`, `q.value_at::<2>()` |
 
 impl<U: NumericUnit, N: Copy> Quantity<U, N> {
     /// The same value as a pure ratio: `80 %` is `4/5` (where `number()`
@@ -435,6 +435,109 @@ impl<U: NumericUnit, Sc: Scale, S: Sign> Quantity<U, FixedPoint<Sc, S>> {
         self.try_with_unit_in::<S, V>()
     }
 }
+
+// The value of a numeric quantity as a decimal. `number()` is the count of
+// the unit (`25` for 25 %); the value is that count over `PER_ONE` (`0.25`).
+
+/// What [`Quantity::value_at`] and [`Quantity::value_to`] give for the numeric
+/// quantity `q` and the scale `target`. `q` has a value `r`, its count over
+/// `PER_ONE`, unless that division overflows.
+///
+/// - `Ok(d)`: `d` is `r` at `target`, exactly.
+/// - `Overflow`: the division overflows, or `r` at `target` does.
+/// - `Inexact`: `r` does not overflow at `target` and is not exact there.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn value_at_log<U: NumericUnit, N: Number<S>, S: Sign, T: Scale>(
+    q: Quantity<U, N>,
+    target: T,
+    outcome: Result<FixedPoint<T, S>, RescaleRejection>,
+) -> bool {
+    pearlite! {
+        match outcome {
+            Ok(d) => exists<a: Rational<S>, r: Rational<S>> q.number_log().is_value_log(a)
+                && r.snum_log() * (a.den_log() * U::per_one_log()) == a.snum_log() * r.den_log()
+                && rounded_exactly(r.negative_log(), r.num_log(), r.den_log(), target, d),
+            Err(RescaleRejection::Overflow(_)) =>
+                exists<a: Rational<S>> q.number_log().is_value_log(a)
+                && (crate::mul_overflows(a.num_log(), a.den_log(), 1, U::per_one_log())
+                    || exists<r: Rational<S>>
+                        r.snum_log() * (a.den_log() * U::per_one_log())
+                            == a.snum_log() * r.den_log()
+                        && round_overflows(r.num_log(), r.den_log(), target.scale_log(),
+                            Rounding::TowardZero)),
+            Err(RescaleRejection::Inexact(_)) =>
+                exists<a: Rational<S>, r: Rational<S>> q.number_log().is_value_log(a)
+                && r.snum_log() * (a.den_log() * U::per_one_log()) == a.snum_log() * r.den_log()
+                && !round_overflows(r.num_log(), r.den_log(), target.scale_log(),
+                    Rounding::TowardZero),
+        }
+    }
+}
+
+impl<U: NumericUnit, N: Copy> Quantity<U, N> {
+    /// The value at `target`, exactly: the core of `value_at` and `value_to`,
+    /// for any number type.
+    #[cfg_attr(creusot, ensures(value_at_log(self, target, result)))]
+    pub(crate) fn value_in<T: Scale, S: Sign>(
+        self,
+        target: T,
+    ) -> Result<FixedPoint<T, S>, RescaleRejection>
+    where
+        N: Number<S>,
+    {
+        match self.try_into_ratio() {
+            Ok(ratio) => ratio.rescale_in(target),
+            Err(e) => Err(RescaleRejection::Overflow(e)),
+        }
+    }
+}
+
+// One block for each number type, so that the scale is the only type argument
+// (`rate.value_at::<2>()`).
+macro_rules! value_methods {
+    (impl[$($generics:tt)*] $number:ty) => {
+impl<U: NumericUnit, S: Sign, $($generics)*> Quantity<U, $number> {
+    /// The value as a decimal with `P` decimal places, exactly: `25 %` is
+    /// `0.25` at two places, where [`number`](Quantity::number) is `25`, the
+    /// count of the unit.
+    ///
+    /// ```
+    /// use cala_units::{DecimalAt, Percent, dec, qty};
+    ///
+    /// let rate = qty!(25, Percent);
+    /// assert_eq!(rate.number(), dec!(25));
+    /// let value = rate.value_at::<2>().unwrap();
+    /// assert_eq!(value.to_string(), "0.25");
+    /// // The scale may come from where the value goes.
+    /// let stored: DecimalAt<4> = rate.value_at().unwrap();
+    /// assert_eq!(stored.to_string(), "0.2500");
+    /// // 0.25 has no exact form at one place.
+    /// assert!(rate.value_at::<1>().is_err());
+    /// ```
+    ///
+    /// The value is the count over [`NumericUnit::PER_ONE`]. `Inexact` when it
+    /// has no exact form at `P` places, `Overflow` when it does not fit; see
+    /// `value_at_log` for the exact conditions. To round it, round the ratio:
+    /// `rounding.round(rate.calc().ratio())`. For a scale known at run time
+    /// see [`Quantity::value_to`].
+    #[cfg_attr(creusot, ensures(value_at_log(self, AtScale::<P>::marker_log(), result)))]
+    pub fn value_at<const P: i8>(self) -> Result<FixedPoint<AtScale<P>, S>, RescaleRejection> {
+        self.value_in(AtScale::<P>::marker())
+    }
+
+    /// The value as a decimal at a scale known only at run time, exactly:
+    /// [`Quantity::value_at`] with the scale as a value.
+    #[cfg_attr(creusot, ensures(value_at_log(self, scale, result)))]
+    pub fn value_to(self, scale: AnyScale) -> Result<FixedPoint<AnyScale, S>, RescaleRejection> {
+        self.value_in(scale)
+    }
+}
+    };
+}
+
+value_methods! { impl[Sc: Scale] FixedPoint<Sc, S> }
+value_methods! { impl[] Rational<S> }
 
 impl<S: Sign> Rational<S> {
     /// This pure ratio as a quantity of the numeric unit `V`, the value kept:

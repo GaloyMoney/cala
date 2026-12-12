@@ -248,7 +248,13 @@ natural scale, `scale = any;` gives it none (a floating decimal).
 | `Rational::from(1u64).checked_add(spread)` | `Rational`: a number takes the value of a numeric quantity |
 | `ratio.try_with_unit::<LtvPercent>()` | a ratio written in a numeric unit |
 | `ltv.try_into_ratio()` | the pure ratio |
+| `ltv.value_at::<2>()` | the value as a decimal: `80 %` is `0.80` |
 | `Share::try_from(fee_rate)` | a share in `0..=1` |
+
+`number()` of a numeric quantity is the count of the unit: `25` for `25 %`.
+Its value, `0.25`, is `value_at::<P>()`, a decimal with `P` places, or
+`value_to(scale)` for a scale known at run time. Both are exact: a value with
+no exact form at that scale is rejected, never rounded.
 
 A quantity never takes a bare number in `+` or `-` (`spread.checked_add(1)`
 does not compile), money is never multiplied by money, and a currency never
@@ -276,6 +282,7 @@ static and runtime currencies convert into each other:
 let eighty = Rational::try_new(80, 1)?.of(Percent);
 let bp = eighty.try_with_unit::<BasisPoints>()?;                   // 8000 bp
 let ratio: Rational = eighty.try_into_ratio()?;                    // 4/5 (number() is 80)
+let value: DecimalAt<2> = eighty.value_at::<2>()?;                 // 0.80
 let again = ratio.try_with_unit::<Percent>()?;                     // 80 %
 
 let any: Money<AnyCurrency> = Money::<Usd>::from_minor(150).to_any();

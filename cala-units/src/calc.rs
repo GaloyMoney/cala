@@ -1457,6 +1457,40 @@ lifted_method! {
     where[]
 }
 
+lifted_method! {
+    impl[U: NumericUnit, S: Sign] Quantity<U, Rational<S>>;
+    /// The value as a decimal with `P` decimal places, exactly (`25 %` is
+    /// `0.25` at two places).
+    fn value_at[const P: i8]() -> FixedPoint<crate::AtScale<P>, S>, RescaleRejection;
+    call[P]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, Sc: Scale, S: Sign] Quantity<U, FixedPoint<Sc, S>>;
+    /// The value as a decimal with `P` decimal places, exactly (`25 %` is
+    /// `0.25` at two places).
+    fn value_at[const P: i8]() -> FixedPoint<crate::AtScale<P>, S>, RescaleRejection;
+    call[P]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, S: Sign] Quantity<U, Rational<S>>;
+    /// The value as a decimal at a scale known only at run time, exactly.
+    fn value_to[](scale: AnyScale) -> FixedPoint<AnyScale, S>, RescaleRejection;
+    call[]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, Sc: Scale, S: Sign] Quantity<U, FixedPoint<Sc, S>>;
+    /// The value as a decimal at a scale known only at run time, exactly.
+    fn value_to[](scale: AnyScale) -> FixedPoint<AnyScale, S>, RescaleRejection;
+    call[]
+    where[]
+}
+
 // ------------------------------------------------- rounding, written first
 //
 // A calculation usually ends in one rounding. `Rounding::round` and
