@@ -1481,7 +1481,7 @@ impl<S: Sign> PartialOrd for Rational<S> {
     }
 }
 
-/// By value, by cross products ([`Rational::cmp_exact`]).
+/// By value, by cross products (`Rational::cmp_exact`).
 impl<S: Sign> Ord for Rational<S> {
     #[cfg_attr(creusot, ensures(result == (*self).deep_model().cmp_log((*other).deep_model())))]
     fn cmp(&self, other: &Self) -> Ordering {

@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_round_Value": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_done_O": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_into_value_X": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_lift_O": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_round_operand_X": { "prover": "alt-ergo", "time": 0.025 }
+    }
+  }
+}

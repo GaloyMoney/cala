@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_Sc": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_calc_mul_FixedPoint_Sc_S": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_mul_FixedPoint_Sc_S": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_mul_FixedPoint_Sc_S'0": { "prover": "alt-ergo", "time": 0.023 }
+    }
+  }
+}

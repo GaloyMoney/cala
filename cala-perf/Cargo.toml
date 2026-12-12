@@ -11,7 +11,6 @@ anyhow = { workspace = true }
 sqlx = { workspace = true }
 rand = { workspace = true }
 tokio = { workspace = true }
-criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
@@ -24,6 +23,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 # internal harness `graph_benchmarks` drives. A dev-dependency keeps the
 # feature out of every non-bench build of this crate.
 cala-ledger = { workspace = true, features = ["fuzz"] }
+criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 
 [[bench]]
 name = "ledger_benchmarks"

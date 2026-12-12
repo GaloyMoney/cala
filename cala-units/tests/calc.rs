@@ -2,9 +2,8 @@
 //! methods with `?` at each step, and the first error wins.
 
 use cala_units::{
-    AnyCurrency, Calc, CalcError, CurrencyCode, Decimal, DecimalAt, DivRejection, FixedPoint,
-    Money, Per, Quantity, QuantityDivRejection, QuantityRejection, Rate, Rational, Rounding,
-    ScaleRejection, Share, Signed, SubUnitScale, Unsigned,
+    AnyCurrency, Calc, CalcError, CurrencyCode, Decimal, DecimalAt, FixedPoint, Money, Per,
+    Quantity, Rate, Rational, Rounding, RoundingSpec, Share, Signed, SubUnitScale, Unsigned,
     currencies::{Btc, Usd},
 };
 
@@ -181,33 +180,140 @@ fn the_first_error_wins() {
 }
 
 #[test]
-fn a_named_error_keeps_the_chain_narrow() -> TestResult {
+fn an_operator_on_a_plain_value_starts_the_calculation() -> TestResult {
+    let amount = Money::<Usd>::from_minor(10_000);
+    let surcharge = Money::<Usd>::from_minor(25);
+    let rate = r(3, 200);
+
+    // The same carrier as `amount.calc() * rate`, at every step.
+    let plain: Calc<Money<Usd, Rational>> = amount * rate;
+    assert_eq!(plain.done()?, (amount.calc() * rate).done()?);
+    let exact = (amount * rate / 3 + surcharge).done()?;
+    assert_eq!(exact, (amount.calc() * rate / 3 + surcharge).done()?);
+
+    // An integer multiple and a sum keep the type, with no rounding.
+    let total: Money<Usd> = (amount * 3 + surcharge).done()?;
+    assert_eq!(total.number().unscaled(), 30_025);
+    let less: Money<Usd> = (amount - surcharge).done()?;
+    assert_eq!(less.number().unscaled(), 9_975);
+
+    // Neither side needs `calc()`.
+    let a = Money::<Usd>::from_minor(100);
+    let b = Money::<Usd>::from_minor(200);
+    let blend = (a * r(1, 2) + b * r(1, 4)).done()?;
+    assert_eq!(blend, (a.calc() * r(1, 2) + b.calc() * r(1, 4)).done()?);
+
+    // Pure numbers.
+    let x: DecimalAt<2> = DecimalAt::<2>::from_unscaled(150);
+    let product: Decimal = (x * x).done()?;
+    assert_eq!(product.to_string(), "2.2500");
+    let q: Rational = (r(1, 3) * x / 2 + r(1, 4) - r(1, 8)).done()?;
+    assert_eq!(q, (r(1, 3).calc() * x / 2 + r(1, 4) - r(1, 8)).done()?);
+    let ratio: Rational = (surcharge / amount).done()?;
+    assert_eq!(ratio, r(1, 400));
+
+    // A signed value takes a negative literal, and `-x` stays a plain value.
+    let refund = (-amount.to_signed() * 3).done()?;
+    assert_eq!(refund, (amount.to_signed().calc() * -3).done()?);
+    Ok(())
+}
+
+#[test]
+fn an_operator_on_a_plain_value_keeps_the_first_error() {
     let usd = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 100);
     let eur = Money::<AnyCurrency>::of_minor(CurrencyCode::Eur, 100);
+    let zero = Rational::<Unsigned>::from(0u64);
 
-    // Sums can only mismatch or overflow: `QuantityRejection` says both.
-    let sum: Result<Money<AnyCurrency>, QuantityRejection> =
-        (usd.calc_as::<QuantityRejection>() + usd + usd).done();
-    assert_eq!(sum?.number().unscaled(), 300);
-    let mismatch = (usd.calc_as::<QuantityRejection>() + usd + eur).done();
-    assert!(matches!(mismatch, Err(QuantityRejection::UnitMismatch(_))));
+    assert!(matches!(
+        (usd / zero + eur).done(),
+        Err(CalcError::DivisionByZero(_))
+    ));
+    assert!(matches!(
+        ((usd + eur) / zero).done(),
+        Err(CalcError::UnitMismatch(_))
+    ));
+    // Two calculations: the left error wins, then the right.
+    assert!(matches!(
+        (usd / zero + (usd + eur)).done(),
+        Err(CalcError::DivisionByZero(_))
+    ));
+    assert!(matches!(
+        (usd * 2 + (usd + eur)).done(),
+        Err(CalcError::UnitMismatch(_))
+    ));
+    assert!(matches!(
+        (r(1, 4) - r(1, 2)).done(),
+        Err(CalcError::Negative(_))
+    ));
+}
 
-    // A division by a pure number names `DivRejection`.
-    let third: Result<Money<AnyCurrency, Rational>, DivRejection> =
-        (usd.calc_as::<DivRejection>() / 3).done();
-    // 100 minor units are one dollar.
-    assert_eq!(third?.number(), r(1, 3));
+#[test]
+fn rounding_written_first_is_round_then_done() -> TestResult {
+    let principal = Money::<Usd>::from_minor(100_000);
+    let rate = r(1, 300);
 
-    // A division by a quantity names `QuantityDivRejection`, which also
-    // takes the plain division's rejection.
-    let ratio: Result<Rational, QuantityDivRejection> =
-        (usd.calc_as::<QuantityDivRejection>() / usd).done();
-    assert_eq!(ratio?, r(1, 1));
+    // The scale comes from the type the result is bound to.
+    let interest: Money<Usd> = Rounding::TowardZero.round(principal * rate)?;
+    assert_eq!(
+        interest,
+        (principal.calc() * rate)
+            .round(Rounding::TowardZero)
+            .done()?
+    );
+    assert_eq!(interest.number().unscaled(), 333);
 
-    // A decimal product names `ScaleRejection`.
-    let x: DecimalAt<2> = DecimalAt::<2>::from_unscaled(150);
-    let product: Result<Decimal, ScaleRejection> = (x.calc_as::<ScaleRejection>() * x).done();
-    assert_eq!(product?.to_string(), "2.2500");
+    // A calculation in progress and a plain value both round.
+    let exact: Money<Usd, Rational> = principal.checked_mul(rate)?;
+    let same: Money<Usd> = Rounding::TowardZero.round(exact)?;
+    assert_eq!(same, interest);
+    let up: Money<Usd> = Rounding::AwayFromZero.round(exact.calc())?;
+    assert_eq!(up.number().unscaled(), 334);
+
+    // Mid-expression the type is named, and the calculation goes on.
+    let owed = (Rounding::TowardZero.round::<Money<Usd>>(principal * rate)? + principal).done()?;
+    assert_eq!(owed.number().unscaled(), 100_333);
+
+    // Pure numbers.
+    let third: DecimalAt<2> = Rounding::HalfAwayFromZero.round(r(1, 3))?;
+    assert_eq!(third.to_string(), "0.33");
+    let x: DecimalAt<4> = DecimalAt::<4>::from_unscaled(12_345);
+    let cents: DecimalAt<2> = Rounding::HalfAwayFromZero.round(x * 2)?;
+    assert_eq!(cents.to_string(), "2.47");
+
+    // An error in the calculation is the result.
+    let zero = Rational::<Unsigned>::from(0u64);
+    let failed: Result<Money<Usd>, CalcError> = Rounding::TowardZero.round(principal / zero);
+    assert!(matches!(failed, Err(CalcError::DivisionByZero(_))));
+    Ok(())
+}
+
+#[test]
+fn a_rounding_spec_written_first_is_round_to_then_done() -> TestResult {
+    let principal = Money::<Usd>::from_minor(100_000);
+    let rate = r(1, 300);
+    let spec = RoundingSpec::try_new(4, Rounding::HalfAwayFromZero)?;
+
+    let interest = spec.round(principal * rate)?;
+    assert_eq!(
+        interest,
+        (principal.calc() * rate)
+            .round_to(spec.scale_marker(), spec.rounding())
+            .done()?
+    );
+    assert_eq!(interest.number().to_string(), "3.3333");
+
+    // A plain value, a quantity or a pure number.
+    let exact: Money<Usd, Rational> = principal.checked_mul(rate)?;
+    assert_eq!(spec.round(exact)?, interest);
+    assert_eq!(spec.round(r(2, 3))?.to_string(), "0.6667");
+    let x: DecimalAt<6> = DecimalAt::<6>::from_unscaled(1_234_565);
+    assert_eq!(spec.round(x)?.to_string(), "1.2346");
+
+    let zero = Rational::<Unsigned>::from(0u64);
+    assert!(matches!(
+        spec.round(principal / zero),
+        Err(CalcError::DivisionByZero(_))
+    ));
     Ok(())
 }
 

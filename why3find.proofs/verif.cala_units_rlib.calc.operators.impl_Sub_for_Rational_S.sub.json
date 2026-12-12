@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_S": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_calc_sub_Rational_S": { "prover": "alt-ergo", "time": 0.01 },
+      "vc_sub_Rational_S": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_sub_Rational_S'0": { "prover": "alt-ergo", "time": 0.02 }
+    }
+  }
+}

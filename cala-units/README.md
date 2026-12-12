@@ -98,8 +98,11 @@ let b = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 150);  // currency at 
 
 ## Arithmetic
 
-Arithmetic is exact and by named method, and the result type follows the
-operands:
+Arithmetic is exact, and the result type follows the operands. Every
+operation is a named method that returns a `Result` (`checked_add`,
+`checked_sub`, `checked_mul`, `checked_div`), and the operators `*`, `/`, `+`
+and `-` run the same methods as a calculation, whose errors are handled once
+at the end (see [Chaining with `Calc`](#chaining-with-calc)):
 
 | Operation | Result |
 |---|---|
@@ -114,7 +117,7 @@ of the same unit gives a pure `Rational`.
 
 Arithmetic takes one integer type per sign: `u64` on an unsigned value, `i64`
 on a signed one. So a bare literal works on both (`amount.checked_mul(3)?`,
-`amount.calc() / 3`). A negative literal needs a signed value: switch an
+`amount / 3`). A negative literal needs a signed value: switch an
 unsigned amount with `.to_signed()` first
 (`amount.to_signed().checked_mul(-3)?`). Another width is converted explicitly,
 with `u64::from(n)` or `i64::from(n)`; `Rational::from(n)` takes every integer
@@ -128,6 +131,13 @@ let amount = Money::<Usd>::from_minor(1_000);
 let tripled: Money<Usd> = amount.checked_mul(3)?;                  // 3_000 cents
 let scaled: Money<Usd, Decimal> = amount.checked_mul(dec!(1.5))?;  // 15.000, scale 3
 let ratio: Rational = amount.checked_div(tripled)?;                // 1/3
+
+// The same with operators: each expression is a calculation, and `done()`
+// gives its `Result`.
+let tripled: Money<Usd> = (amount * 3).done()?;
+let scaled: Money<Usd, Decimal> = (amount * dec!(1.5)).done()?;
+let ratio: Rational = (amount / tripled).done()?;
+let total: Money<Usd, Rational> = (amount * ratio + tripled).done()?;
 ```
 
 A value leaves a calculation through one explicit step: `round` (lossy) or
@@ -136,6 +146,9 @@ A value leaves a calculation through one explicit step: `round` (lossy) or
 ```rust
 let exact: Money<Usd, Rational> = amount.checked_div(3)?;
 let instalment: Money<Usd> = exact.round(Rounding::TowardZero)?;   // 333 cents
+
+// With operators the rounding is written first, and gives the `Result`.
+let instalment: Money<Usd> = Rounding::TowardZero.round(amount / 3)?;
 
 let fine: Money<Usd, DecimalAt<6>> = amount.rescale()?;            // a count of 10_000_000
 let back: Money<Usd> = fine.rescale()?;                            // exact, or Err
@@ -231,9 +244,10 @@ let typed: Money<Usd> = any.try_into_currency()?;                  // Err if not
 pub struct Calc<T, E = CalcError>(/* a value, or the first error */);
 ```
 
-A `Calc` is a calculation in progress. Every step passes an error through and
-otherwise runs the plain method, and `done()` is the one way out. The same
-calculation, with `?` at each step and as one chain:
+A `Calc` is a calculation in progress. An operator on a plain value starts
+one, every step passes an error through and otherwise runs the plain method,
+and `done()` gives the `Result`. The same calculation, with `?` at each step
+and as one expression:
 
 ```rust
 let amount: Money<Usd> = Money::<Usd>::from_minor(1_000);
@@ -245,53 +259,56 @@ let third: Money<Usd, Rational> = scaled.checked_div(3)?;
 let with_surcharge: Money<Usd, Rational> = third.checked_add(surcharge)?;
 let fee: Money<Usd> = with_surcharge.round(Rounding::TowardZero)?;
 
-let fee: Money<Usd> = (amount.calc() * rate / 3 + surcharge)
-    .round(Rounding::TowardZero)
-    .done()?;
+let fee: Money<Usd> = Rounding::TowardZero.round(amount * rate / 3 + surcharge)?;
 
 // A negative literal needs a signed amount.
-let refund: Money<Usd, DecimalAt<2, Signed>> = (amount.to_signed().calc() * -3).done()?;
+let refund: Money<Usd, DecimalAt<2, Signed>> = (amount.to_signed() * -3).done()?;
 ```
+
+`amount * rate` is a `Calc`, not an amount, so the failure cannot be skipped:
+`let x: Money<Usd> = amount * 3;` does not compile. `value.calc()` starts a
+calculation by hand, for a chain that begins with a method
+(`rate.calc().ratio()`).
 
 The types follow the same rules as the plain methods:
 
-- an integer multiple keeps the type: `(cents.calc() * 3 + fee).done()?`
+- an integer multiple keeps the type: `(cents * 3 + fee).done()?`
   is cents, with no rounding step;
 - a decimal times a decimal is a `Decimal` (or `SignedDecimal`);
 - anything with a `Rational` or a `Share` is a `Rational`;
 - a quantity divided by one of the same unit is a pure `Rational`.
 
-Rounding is a step like any other, so a chain can round and go on, and both
-sides of an operator can be in progress:
+A calculation usually ends in one rounding, so the rounding is written first:
+`Rounding::round` rounds to the scale of the type the result is bound to and
+gives the `Result`, and `RoundingSpec::round` does the same for a scale known
+at run time. Both take a calculation or a plain value. Both sides of an
+operator can be calculations:
 
 ```rust
-// Round the interest to cents, then add the principal: still cents.
-let owed: Money<Usd> = ((principal.calc() * rate).round::<AtScale<2>>(Rounding::TowardZero)
-    + principal)
-    .done()?;
+let blend: Money<Usd> = Rounding::TowardZero.round(a * x + b * y)?;
 
-let blend: Money<Usd> = (a.calc() * x + b.calc() * y)
-    .round(Rounding::TowardZero)
-    .done()?;
+// Round the interest to cents, then add the principal: still cents.
+let owed: Money<Usd> =
+    (Rounding::TowardZero.round::<Money<Usd>>(principal * rate)? + principal).done()?;
+
+let spec = RoundingSpec::try_new(4, Rounding::HalfAwayFromZero)?;
+let interest: Money<Usd, Decimal> = spec.round(principal * rate)?;
 ```
+
+Rounding is also a step on the carrier, for a method chain that goes on:
+`(principal.calc() * rate).round::<AtScale<2>>(Rounding::TowardZero)` is
+still a `Calc`.
 
 Errors collect in `CalcError`, the union of the crate's failures, which every
-rejection converts into. `calc_as::<E>()` names a narrower error instead, and
-then a step whose failure does not fit `E` does not compile:
-
-```rust
-let sum: Result<Money<AnyCurrency>, QuantityRejection> =
-    (usd.calc_as::<QuantityRejection>() + usd + eur).done();   // Err(UnitMismatch)
-
-// (usd.calc_as::<QuantityRejection>() / 3)  does not compile:
-// a division can fail with DivisionByZero.
-```
+rejection converts into.
 
 The carrier's methods (`mul`, `div`, `add`, `sub`, `neg`, `round`, `rescale`,
 `convert`, ...) are proved to be the plain operations lifted: an error is
 passed through unchanged, and a value gets exactly what the plain method
 returns. The operators `*`, `/`, `+`, `-` are one-line calls of those methods
-and are not themselves verified.
+with the same contract, on a carrier or on a plain value, and `Rounding::round`
+and `RoundingSpec::round` are the plain `round` and `round_to` lifted the same
+way.
 
 ## Stored forms
 

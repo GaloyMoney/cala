@@ -1,0 +1,16 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_round_to_Value": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_done_Output": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_into_value_X": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_lift_Output": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_round_X": { "prover": "alt-ergo", "time": 0.022 },
+      "vc_rounding": { "prover": "alt-ergo", "time": 0.006 },
+      "vc_scale_marker": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}
