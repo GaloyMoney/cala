@@ -66,10 +66,20 @@
           || pkgs.lib.hasSuffix ".sql" path
           || (builtins.match ".*deny\.toml$" path != null);
       };
-      commonArgs = {
-        src = rustSource;
-        SQLX_OFFLINE = "true";
+      # The root Cargo.toml is a workspace with no package, so crane has no
+      # name or version to read and warns on every evaluation. Name the
+      # derivations here; the version is fixed so that a release bump does
+      # not rebuild the dependencies.
+      craneName = {
+        pname = "cala";
+        version = "0.0.0";
       };
+      commonArgs =
+        craneName
+        // {
+          src = rustSource;
+          SQLX_OFFLINE = "true";
+        };
       creusotPkg = creusot.packages.${system}.free;
       # For `packages.cala-units-creusot`: the Rust sources plus the prover
       # configuration and the committed proof certificates.
@@ -525,9 +535,10 @@
             inherit advisory-db;
             src = rustSource;
           };
-          workspace-deny = craneLib.cargoDeny {
-            src = rustSource;
-          };
+          workspace-deny = craneLib.cargoDeny (craneName
+            // {
+              src = rustSource;
+            });
           check-fmt = stdenv.mkDerivation {
             name = "check-fmt";
             src = ./.;

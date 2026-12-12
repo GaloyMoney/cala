@@ -220,7 +220,7 @@ impl Velocities {
     /// account_ids.len()`.
     ///
     /// `params` is shared by every account in the batch — see the docs on
-    /// [`AccountControls::attach_control_to_accounts_in_op`]. Intra-batch
+    /// `AccountControls::attach_control_to_accounts_in_op`. Intra-batch
     /// ordering is not observable: every account gets the same control,
     /// condition, and evaluated limits, so no caller can come to depend on
     /// an order here. `account_ids` is not deduplicated — attaching the

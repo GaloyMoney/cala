@@ -9,18 +9,21 @@
 //!
 //! Conventions:
 //!
-//! - Arithmetic is exact and by named method (`checked_add`, `checked_sub`,
-//!   `checked_mul`, `checked_div`), and the result type follows the operands:
+//! - Arithmetic is exact, by named method (`checked_add`, `checked_sub`,
+//!   `checked_mul`, `checked_div`) or by operator, and the result type
+//!   follows the operands:
 //!   decimals add to a decimal at the finer scale; a decimal times an integer
 //!   is the same decimal type; a decimal times a decimal is a [`Decimal`] or [`SignedDecimal`] at
 //!   the summed scale; anything with a [`Rational`] or a [`Share`], and every
 //!   division, gives a `Rational`. A pure number ([`Number`]) is anything
 //!   with an exact rational value and no unit: a `Rational`, a `FixedPoint`, a
-//!   `Share` or an integer. The only operator is unary `-`, which is how a
-//!   signed value is negated.
+//!   `Share` or an integer. A named method returns a `Result`. An
+//!   operator (`*`, `/`, `+`, `-`) runs the same method and returns a
+//!   calculation in progress, a [`Calc`], never the bare value; unary `-`
+//!   negates a signed value and cannot fail.
 //! - Arithmetic takes one integer type per sign: `u64` on an unsigned value,
 //!   `i64` on a signed one. So an unsuffixed literal works on both
-//!   (`amount.checked_mul(3)`, `amount.calc() / 3`), and a negative literal
+//!   (`amount.checked_mul(3)`, `amount / 3`), and a negative literal
 //!   on a signed value only: switch an unsigned amount with `to_signed()`
 //!   first. Another width is converted explicitly (`u64::from(n)`,
 //!   `i64::from(n)`, or `Rational::from(n)`, which takes every integer type
@@ -48,11 +51,13 @@
 //!   `to_X` / `try_into_X` returns an `X`; a method that keeps the outer type
 //!   and changes one part of it is `with_<part>` (`with_decimal_number`,
 //!   `with_rational_number`, `with_any_currency`).
-//! - A chain of steps is written with a [`Calc`]: `value.calc()` starts one,
-//!   `*`, `/`, `+`, `-`, `round` and the rest continue it with the same
-//!   result types as the plain methods, and `done()` is the one way out,
-//!   with the value or the first error ([`CalcError`], or an error named
-//!   with `calc_as::<E>()`).
+//! - A chain of steps is written with a [`Calc`]: an operator on a plain
+//!   value starts one (`amount * rate`, or `value.calc()` by hand), `*`,
+//!   `/`, `+`, `-`, `round` and the rest continue it with the same result
+//!   types as the plain methods, and `done()` gives the value or the first
+//!   error ([`CalcError`]). A calculation that ends in a rounding is written
+//!   with the rounding first: `Rounding::HalfAwayFromZero.round(amount * rate)?`
+//!   ([`Rounding::round`], [`RoundingSpec::round`]).
 //! - Comparison is by the std traits (`Ord`, `Eq`) on numbers, and by
 //!   `try_cmp`, `try_min`, `try_max` on quantities, whose units may differ.
 //! - Constructor suffixes: `zero()` when the type fixes everything (a static

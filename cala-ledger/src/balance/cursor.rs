@@ -53,7 +53,7 @@ impl From<&BalanceRange> for AccountBalanceCursor {
     }
 }
 
-/// Keyset cursor for [`super::EffectiveBalances::list_modified_since`].
+/// Keyset cursor for `super::EffectiveBalances::list_modified_since`.
 /// Orders on the tuple identity itself — `(account_id, currency, effective)`
 /// — which doubles as the `DISTINCT ON` grouping key in the backing query,
 /// so pagination stays stable regardless of how many times a tuple was

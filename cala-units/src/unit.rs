@@ -140,7 +140,7 @@ macro_rules! __static_unit {
 }
 
 /// A unit fixed by its type: the type has exactly one value. Every unit from
-/// [`define_unit!`] and every currency from `define_currency!` is one; a
+/// [`define_unit!`](crate::define_unit) and every currency from `define_currency!` is one; a
 /// runtime currency ([`AnyCurrency`](crate::AnyCurrency)) is not.
 pub trait StaticUnit: Unit {
     /// The one value.
@@ -444,7 +444,7 @@ impl<U: Unit<Numeric = PerOne<K>>, const K: u128> NumericUnit for U {
 /// number (`{"number": "12.5", "unit": "percent"}`). Independent of
 /// [`Unit::Numeric`]: a unit that is not numeric (a count of days) can
 /// implement it and gets a stored form without gaining ratio arithmetic.
-/// Declared with [`define_unit!`]. Currencies and [`Per`] do not implement
+/// Declared with [`define_unit!`](crate::define_unit). Currencies and [`Per`] do not implement
 /// it; they are written by code. **A currency must never implement it**: the
 /// serde impl over `NamedUnit` would overlap the currency's own.
 pub trait NamedUnit: StaticUnit {

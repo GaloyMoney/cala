@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_round_O": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_round_operand_impl_32_RoundOperand_60_O_62_": {
+        "prover": "alt-ergo",
+        "time": 0.006
+      }
+    }
+  }
+}

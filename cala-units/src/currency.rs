@@ -307,8 +307,8 @@ impl<T> CurrencySerde for T {}
 /// The largest minor scale a currency may have.
 pub const MAX_MINOR_SCALE: i8 = 26;
 
-/// A currency known at compile time. Define one with [`define_currency!`].
-/// Its marker value is [`StaticUnit::INSTANCE`]. A currency must never
+/// A currency known at compile time. Define one with [`define_currency!`](crate::define_currency).
+/// Its marker value is [`StaticUnit::INSTANCE`](crate::StaticUnit::INSTANCE). A currency must never
 /// implement [`NamedUnit`](crate::NamedUnit): currencies have their own
 /// serde forms, which the blanket impl over `NamedUnit` would overlap.
 pub trait StaticCurrency: Currency + crate::StaticUnit {
@@ -633,7 +633,7 @@ macro_rules! define_currency {
 /// (BIS Triennial Central Bank Survey, 2022), the two largest
 /// cryptocurrencies by market capitalisation, and the two largest
 /// stablecoins. Define any other currency in the table with
-/// [`define_currency!`].
+/// [`define_currency!`](crate::define_currency).
 pub mod currencies {
     use crate::CurrencyCode;
 

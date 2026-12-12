@@ -10,9 +10,9 @@
 //! | # | phase | statement |
 //! |---|-------|-----------|
 //! | 1 | | `BEGIN` |
-//! | 2 | lock (the fence) | [`PostingRepo::lock_balances_and_probe_templates_in_op`] |
-//! | 3 | read | [`PostingRepo::read_posting_state_in_op`] |
-//! | 4 | write | [`PostingRepo::insert_postings_and_balances_in_op`] |
+//! | 2 | lock (the fence) | `PostingRepo::lock_balances_and_probe_templates_in_op` |
+//! | 3 | read | `PostingRepo::read_posting_state_in_op` |
+//! | 4 | write | `PostingRepo::insert_postings_and_balances_in_op` |
 //! | 5 | | outbox insert (obix commit hook) |
 //! | 6 | | `COMMIT` |
 //!
@@ -46,7 +46,7 @@
 //! holds two advisory locks per distinct entry account until commit, and those
 //! live in Postgres' *shared* lock table, so the limit is the number of
 //! distinct `(journal, account, currency)` balances a batch touches. Past
-//! [`error::MAX_DISTINCT_BALANCES_PER_BATCH`] the flow refuses up front rather
+//! `error::MAX_DISTINCT_BALANCES_PER_BATCH` the flow refuses up front rather
 //! than letting Postgres raise a bare `out of shared memory` — which names
 //! neither cause nor fix, and can strike unrelated concurrent transactions.
 //!
@@ -68,10 +68,10 @@
 //!
 //! Strictly service -> cache -> repo, mirroring `account_set`: [`Postings`]
 //! orchestrates and holds the domain services whose in-memory logic it reuses;
-//! [`TemplateCache`] decides cache-or-DB for template bodies;
-//! [`PostingRepo`] owns every statement the flow issues. Template CEL
+//! `TemplateCache` decides cache-or-DB for template bodies;
+//! `PostingRepo` owns every statement the flow issues. Template CEL
 //! evaluation itself is the template domain's logic and stays in
-//! [`TxTemplates::prepare_transaction`].
+//! `TxTemplates::prepare_transaction`.
 
 use crate::error::CalaFault;
 use es_entity::errlanes::{lanes, Fail, ResultExt};
@@ -140,7 +140,7 @@ impl PostingInput {
 /// Holds handles on the domain services whose in-memory logic it reuses —
 /// template evaluation, ancestor resolution, velocity enforcement,
 /// effective-balance maintenance — but issues the transaction/entry/balance
-/// statements itself (via [`PostingRepo`]), because fusing them is the point.
+/// statements itself (via `PostingRepo`), because fusing them is the point.
 #[derive(Clone)]
 pub struct Postings {
     repo: PostingRepo,

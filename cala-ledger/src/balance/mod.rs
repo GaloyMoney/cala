@@ -5,7 +5,7 @@
 //! Eventually-consistent (EC) set balances are excluded from that path
 //! (`find_for_update` filters `eventually_consistent = FALSE`) and are
 //! instead maintained **asynchronously** by the streaming rollup job
-//! ([`crate::ec_rollup`]), which folds each committed transaction's leaf
+//! (`crate::ec_rollup`), which folds each committed transaction's leaf
 //! deltas into its ancestor EC sets. That single, ordered, resident-job
 //! writer is the only maintainer of EC-set balances.
 //!

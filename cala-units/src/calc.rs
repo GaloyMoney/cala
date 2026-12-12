@@ -9,55 +9,59 @@
 //! `Rational`, a quantity divided by one of its unit is a pure `Rational`).
 //!
 //! ```
-//! use cala_units::{currencies::Usd, CalcError, Money, Percent, Rational, Rounding};
+//! use cala_units::{currencies::Usd, CalcError, Money, Rational, Rounding};
 //!
 //! fn fee(amount: Money<Usd>, surcharge: Money<Usd>) -> Result<Money<Usd>, CalcError> {
 //!     let rate = Rational::<cala_units::Unsigned>::try_new(3, 200)?;
-//!     (amount.calc() * rate / 3 + surcharge)
-//!         .round(Rounding::TowardZero)
-//!         .done()
+//!     Rounding::TowardZero.round(amount * rate / 3 + surcharge)
 //! }
 //!
 //! let fee = fee(Money::<Usd>::from_minor(10_000), Money::<Usd>::from_minor(25))?;
 //! assert_eq!(fee.number().unscaled(), 75);
-//! # let _ = Percent;
 //! # Ok::<(), CalcError>(())
 //! ```
 //!
 //! The rules:
 //!
-//! - **In**: `value.calc()` (errors collect in [`CalcError`]) or
-//!   `value.calc_as::<E>()` (errors collect in an `E` the caller names), on a
-//!   [`Rational`], a [`FixedPoint`] or a [`Quantity`].
-//! - **Out**: [`Calc::done`], which gives the `Result<T, E>`. It is the one
-//!   way out: every other method on the carrier returns a carrier, `round`
-//!   and `rescale` included.
+//! - **In**: an operator on a plain value starts a calculation:
+//!   `amount * rate` is `amount.calc() * rate`, on a [`Rational`], a
+//!   [`FixedPoint`] or a [`Quantity`]. `value.calc()` starts one by hand, for
+//!   a chain that begins with a method (`rate.calc().ratio()`). Errors
+//!   collect in [`CalcError`].
+//! - **Out**: [`Calc::done`], which gives the `Result<T, CalcError>`:
+//!   `(amount * 3 + fee).done()?`. A calculation that ends in a rounding is
+//!   written with the rounding first, [`Rounding::round`] or
+//!   [`RoundingSpec::round`], which round and give the `Result` in one step:
+//!   `Rounding::HalfAwayFromZero.round(amount * rate)?`. Every method on the carrier
+//!   itself returns a carrier, `round` and `rescale` included.
 //! - **Steps**: `*`, `/`, `+`, `-` and unary `-`, or the named methods
 //!   [`mul`](Calc::mul), [`div`](Calc::div), [`add`](Calc::add),
 //!   [`sub`](Calc::sub), [`neg`](Calc::neg), which the operators call. The
-//!   right-hand side is a plain value or another carrier
-//!   (`a.calc() * x + b.calc() * y`); with two carriers the left error wins.
+//!   right-hand side is a plain value or another calculation
+//!   (`a * x + b * y`); with two calculations the left error wins.
 //!   `round`, `round_to`, `rescale`, `rescale_to`, `convert`, `inverse`,
 //!   `signed_sub` and `saturating_sub` are there wherever the value has
 //!   them. Anything else goes through [`Calc::and_then`].
-//! - **Errors**: a step compiles only when its rejection converts into `E`
-//!   (`E: From<rejection>`). With `calc_as::<E>()` a chain that could fail in
-//!   a way `E` cannot say does not compile:
+//! - **Errors**: a step compiles only when its rejection converts into the
+//!   error of the calculation, which [`CalcError`] does for every rejection
+//!   of the crate. The result of an operator is a `Calc`, never the value,
+//!   so a failure cannot be skipped:
 //!
 //! ```compile_fail
-//! use cala_units::{currencies::Usd, Money, QuantityRejection};
+//! use cala_units::{currencies::Usd, Money};
 //! let amount = Money::<Usd>::from_minor(100);
-//! // A division can fail with `DivisionByZero`, which `QuantityRejection`
-//! // has no variant for.
-//! let _ = (amount.calc_as::<QuantityRejection>() / 3).done();
+//! // The product is a calculation in progress, not an amount.
+//! let _: Money<Usd> = amount * 3;
 //! ```
 //!
 //! What is proved: each named method is the plain operation lifted. If the
 //! carrier holds an error, the result holds the same error; if it holds a
 //! value, the result is what the plain method returns for it, with a
 //! rejection converted by `E::from`. The operator impls are one-line calls
-//! of the named methods and are not themselves verified (operator impls are
-//! outside the verified build, as for `-x`).
+//! of the named methods with the named method's contract; an operator on a
+//! plain value is the named method on `value.calc()`. [`Rounding::round`]
+//! and [`RoundingSpec::round`] are the plain `round` and `round_to` lifted
+//! the same way.
 
 // `match` is written out so the proofs can attach to each arm.
 #![allow(clippy::manual_map, clippy::question_mark)]
@@ -65,8 +69,8 @@
 use crate::{
     Addend, AnyScale, CalcError, Currency, DivRejection, DivisionByZero, Divisor, FixedPoint, Join,
     Multiplier, Number, NumericUnit, Overflow, Per, PureValue, Quantity, QuantityRejection,
-    QuantitySubRejection, Rational, RescaleRejection, Rounding, Scale, ScaleFor, Share, Sign,
-    Signed, StaticScale, StaticUnit, SubRejection, Subtrahend, Unit, Unsigned,
+    QuantitySubRejection, Rational, RescaleRejection, Rounding, RoundingSpec, Scale, ScaleFor,
+    Share, Sign, Signed, StaticScale, StaticUnit, SubRejection, Subtrahend, Unit, Unsigned,
 };
 
 #[cfg(creusot)]
@@ -76,7 +80,7 @@ use creusot_std::{
 };
 
 /// A calculation in progress: a value, or the first thing that went wrong.
-/// See the [module docs](self).
+/// See the "Chaining with `Calc`" section of the crate README.
 #[cfg_attr(not(creusot), derive(Debug, Clone, Copy))]
 #[must_use = "a calculation does nothing until `done()` gives its result"]
 pub struct Calc<T, E = CalcError>(Result<T, E>);
@@ -100,6 +104,20 @@ pub fn lifted<T, R, E: From<R>>(r: Result<T, R>, c: Calc<T, E>) -> bool {
             Ok(p) => c.result_log() == Ok(p),
             Err(rej) => exists<e: E> <E as From<R>>::from.postcondition((rej,), e)
                 && c.result_log() == Err(e),
+        }
+    }
+}
+
+/// Whether `out` is the step result `r` lifted, for a result that has left
+/// its carrier: the value kept, a rejection converted by `E::from`.
+#[cfg(creusot)]
+#[logic(open, prophetic)]
+pub fn lifted_result<T, R, E: From<R>>(r: Result<T, R>, out: Result<T, E>) -> bool {
+    pearlite! {
+        match r {
+            Ok(p) => out == Ok(p),
+            Err(rej) => exists<e: E> <E as From<R>>::from.postcondition((rej,), e)
+                && out == Err(e),
         }
     }
 }
@@ -479,22 +497,107 @@ impl<U: Unit, Sc: Scale> CalcNeg for Quantity<U, FixedPoint<Sc, Signed>> {
     }
 }
 
+// Rounding.
+
+/// `self` rounded to the type `O` by the plain `round`: the scale is the
+/// one `O` has.
+pub trait CalcRound<O>: Sized {
+    /// Why `round` can fail.
+    type Rejection;
+    /// `self.round(rounding)`.
+    fn calc_round(self, rounding: Rounding) -> Result<O, Self::Rejection>;
+}
+
+impl<S: Sign, T: StaticScale> CalcRound<FixedPoint<T, S>> for Rational<S> {
+    type Rejection = Overflow;
+
+    #[cfg_attr(creusot, ensures(
+        Rational::<S>::round::<T>.postcondition((self, rounding), result)
+    ))]
+    fn calc_round(self, rounding: Rounding) -> Result<FixedPoint<T, S>, Overflow> {
+        self.round(rounding)
+    }
+}
+
+impl<Sc: Scale, S: Sign, T: StaticScale> CalcRound<FixedPoint<T, S>> for FixedPoint<Sc, S> {
+    type Rejection = Overflow;
+
+    #[cfg_attr(creusot, ensures(
+        FixedPoint::<Sc, S>::round::<T>.postcondition((self, rounding), result)
+    ))]
+    fn calc_round(self, rounding: Rounding) -> Result<FixedPoint<T, S>, Overflow> {
+        self.round(rounding)
+    }
+}
+
+impl<U: Unit, S: Sign, T: ScaleFor<U>> CalcRound<Quantity<U, FixedPoint<T, S>>>
+    for Quantity<U, Rational<S>>
+{
+    type Rejection = T::Rejection;
+
+    #[cfg_attr(creusot, ensures(
+        Quantity::<U, Rational<S>>::round::<T>.postcondition((self, rounding), result)
+    ))]
+    fn calc_round(self, rounding: Rounding) -> Result<Quantity<U, FixedPoint<T, S>>, T::Rejection> {
+        self.round(rounding)
+    }
+}
+
+impl<U: Unit, Sc: Scale, S: Sign, T: ScaleFor<U>> CalcRound<Quantity<U, FixedPoint<T, S>>>
+    for Quantity<U, FixedPoint<Sc, S>>
+{
+    type Rejection = T::Rejection;
+
+    #[cfg_attr(creusot, ensures(
+        Quantity::<U, FixedPoint<Sc, S>>::round::<T>.postcondition((self, rounding), result)
+    ))]
+    fn calc_round(self, rounding: Rounding) -> Result<Quantity<U, FixedPoint<T, S>>, T::Rejection> {
+        self.round(rounding)
+    }
+}
+
+/// `self` rounded to a scale known at run time by the plain `round_to`.
+pub trait CalcRoundTo: Sized {
+    /// The rounded value: what `round_to` returns.
+    type Output;
+    /// `self.round_to(scale, rounding)`.
+    fn calc_round_to(self, scale: AnyScale, rounding: Rounding) -> Result<Self::Output, Overflow>;
+}
+
+macro_rules! calc_round_to {
+    ($ty:ty, $out:ty, [$($generics:tt)*]) => {
+impl<$($generics)*> CalcRoundTo for $ty {
+    type Output = $out;
+
+    #[cfg_attr(creusot, ensures(
+        <$ty>::round_to.postcondition((self, scale, rounding), result)
+    ))]
+    fn calc_round_to(self, scale: AnyScale, rounding: Rounding) -> Result<$out, Overflow> {
+        self.round_to(scale, rounding)
+    }
+}
+    };
+}
+
+calc_round_to!(Rational<S>, FixedPoint<AnyScale, S>, [S: Sign]);
+calc_round_to!(FixedPoint<Sc, S>, FixedPoint<AnyScale, S>, [Sc: Scale, S: Sign]);
+calc_round_to!(Quantity<U, Rational<S>>, Quantity<U, FixedPoint<AnyScale, S>>, [U: Unit, S: Sign]);
+calc_round_to!(
+    Quantity<U, FixedPoint<Sc, S>>,
+    Quantity<U, FixedPoint<AnyScale, S>>,
+    [U: Unit, Sc: Scale, S: Sign]
+);
+
 // ------------------------------------------------------------------- entries
 
 macro_rules! calc_entry {
     ($ty:ty, [$($generics:tt)*]) => {
 impl<$($generics)*> $ty {
     /// Starts a calculation with this value; errors collect in
-    /// [`CalcError`]. See [`Calc`].
+    /// [`CalcError`]. An operator on the value does the same
+    /// (`value * x` is `value.calc() * x`). See [`Calc`].
     #[cfg_attr(creusot, ensures(result.result_log() == Ok(self)))]
     pub fn calc(self) -> Calc<Self> {
-        Calc(Ok(self))
-    }
-
-    /// Starts a calculation with this value; errors collect in `E`, so a
-    /// step whose failure `E` cannot say does not compile. See [`Calc`].
-    #[cfg_attr(creusot, ensures(result.result_log() == Ok(self)))]
-    pub fn calc_as<E>(self) -> Calc<Self, E> {
         Calc(Ok(self))
     }
 }
@@ -1003,14 +1106,141 @@ lifted_method! {
     where[]
 }
 
+// ------------------------------------------------- rounding, written first
+//
+// A calculation usually ends in one rounding. `Rounding::round` and
+// `RoundingSpec::round` take the calculation (or a plain value), round it and
+// give the `Result`: the carrier's `round` (or `round_to`) and `done` in one
+// call, with the rounding in front of the expression.
+
+/// What [`Rounding::round`] takes to give an `O`: a value that rounds to
+/// `O`, or a calculation of one.
+pub trait RoundOperand<O>: Sized {
+    /// Whether `result` is the outcome of rounding `self`, in logic: an
+    /// error already held, or the plain `round` lifted.
+    #[cfg(creusot)]
+    #[logic(prophetic)]
+    fn rounded_log(self, rounding: Rounding, result: Result<O, CalcError>) -> bool;
+
+    /// `self` rounded, or the error it already holds.
+    #[cfg_attr(creusot, ensures(self.rounded_log(rounding, result)))]
+    fn round_operand(self, rounding: Rounding) -> Result<O, CalcError>;
+}
+
+impl<O, X> RoundOperand<O> for X
+where
+    X: Operand<CalcError, Unsigned>,
+    X::Value: CalcRound<O>,
+    CalcError: From<<X::Value as CalcRound<O>>::Rejection>,
+{
+    #[cfg(creusot)]
+    #[logic(open, prophetic)]
+    fn rounded_log(self, rounding: Rounding, result: Result<O, CalcError>) -> bool {
+        pearlite! {
+            match self.value_log() {
+                Err(e) => result == Err(e),
+                Ok(v) => exists<r: Result<O, <X::Value as CalcRound<O>>::Rejection>>
+                    <X::Value as CalcRound<O>>::calc_round.postcondition((v, rounding), r)
+                        && lifted_result(r, result),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.rounded_log(rounding, result)))]
+    fn round_operand(self, rounding: Rounding) -> Result<O, CalcError> {
+        let v = match self.into_value() {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let step = v.calc_round(rounding);
+        #[cfg(creusot)]
+        let witness = snapshot!(step);
+        let out = Calc::lift(step);
+        proof_assert!(lifted(*witness, out));
+        out.done()
+    }
+}
+
+impl Rounding {
+    /// `value` rounded with this rounding, to the scale of the type the
+    /// result is bound to: the end of a calculation, written first.
+    /// `value` is a calculation in progress or a plain value; an error it
+    /// holds is passed through, and otherwise the result is what the plain
+    /// `round` returns, a rejection converted into [`CalcError`].
+    ///
+    /// ```
+    /// use cala_units::{currencies::Usd, CalcError, Money, Rational, Rounding, Unsigned};
+    ///
+    /// let amount = Money::<Usd>::from_minor(10_000);
+    /// let rate = Rational::<Unsigned>::try_new(1, 300)?;
+    /// let interest: Money<Usd> = Rounding::TowardZero.round(amount * rate)?;
+    /// assert_eq!(interest.number().unscaled(), 33);
+    ///
+    /// // Mid-expression, the type names the scale.
+    /// let owed = (Rounding::TowardZero.round::<Money<Usd>>(amount * rate)? + amount).done()?;
+    /// assert_eq!(owed.number().unscaled(), 10_033);
+    /// # Ok::<(), CalcError>(())
+    /// ```
+    #[cfg_attr(creusot, ensures(value.rounded_log(self, result)))]
+    pub fn round<O>(self, value: impl RoundOperand<O>) -> Result<O, CalcError> {
+        value.round_operand(self)
+    }
+}
+
+impl RoundingSpec {
+    /// `value` rounded to this scale with this rounding: the end of a
+    /// calculation whose scale is known at run time, written first.
+    /// `value` is a calculation in progress or a plain value; an error it
+    /// holds is passed through, and otherwise the result is what the plain
+    /// `round_to` returns, an overflow converted into [`CalcError`].
+    ///
+    /// ```
+    /// use cala_units::{currencies::Usd, Money, Rational, Rounding, RoundingSpec, Unsigned};
+    ///
+    /// let amount = Money::<Usd>::from_minor(10_000);
+    /// let rate = Rational::<Unsigned>::try_new(1, 300)?;
+    /// let spec = RoundingSpec::try_new(4, Rounding::HalfAwayFromZero)?;
+    /// let interest = spec.round(amount * rate)?;
+    /// assert_eq!(interest.number().to_string(), "0.3333");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg_attr(creusot, ensures(match value.value_log() {
+        Err(e) => result == Err(e),
+        Ok(v) => exists<r: Result<<X::Value as CalcRoundTo>::Output, Overflow>>
+            <X::Value as CalcRoundTo>::calc_round_to
+                .postcondition((v, self.scale_marker_log(), self.rounding_log()), r)
+                && lifted_result(r, result),
+    }))]
+    pub fn round<X>(self, value: X) -> Result<<X::Value as CalcRoundTo>::Output, CalcError>
+    where
+        X: Operand<CalcError, Unsigned>,
+        X::Value: CalcRoundTo,
+    {
+        let v = match value.into_value() {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let step = v.calc_round_to(self.scale_marker(), self.rounding());
+        #[cfg(creusot)]
+        let witness = snapshot!(step);
+        let out = Calc::lift(step);
+        proof_assert!(lifted(*witness, out));
+        out.done()
+    }
+}
+
 // ----------------------------------------------------------------- operators
 //
 // One-line calls of the named methods, each with the contract of the method
-// it calls.
+// it calls. An operator on a plain value starts the calculation: it is the
+// named method on `value.calc()`, so errors collect in `CalcError`.
 
 mod operators {
     use super::{Calc, CalcAdd, CalcDiv, CalcMul, CalcNeg, CalcSub, Operand, Signedness};
+    use crate::{CalcError, FixedPoint, Quantity, Rational, Scale, Sign, Unit};
 
+    #[cfg(creusot)]
+    use super::lifted;
     #[cfg(creusot)]
     use creusot_std::{macros::*, std::ops::FnExt};
 
@@ -1078,4 +1308,41 @@ mod operators {
             Calc::neg(self)
         }
     }
+
+    macro_rules! plain_operator {
+        ($ty:ty, [$($generics:tt)*], $op:ident, $method:ident, $step:ident, $calc_method:ident) => {
+    impl<R, $($generics)*> core::ops::$op<R> for $ty
+    where
+        R: Operand<CalcError, <$ty as Signedness>::Sign>,
+        $ty: Signedness + $step<R::Value>,
+        CalcError: From<<$ty as $step<R::Value>>::Rejection>,
+    {
+        type Output = Calc<<$ty as $step<R::Value>>::Output>;
+
+        #[cfg_attr(creusot, ensures(match rhs.value_log() {
+            Err(e) => result.result_log() == Err(e),
+            Ok(f) => exists<r: Result<<$ty as $step<R::Value>>::Output,
+                    <$ty as $step<R::Value>>::Rejection>>
+                <$ty as $step<R::Value>>::$calc_method.postcondition((self, f), r)
+                    && lifted(r, result),
+        }))]
+        fn $method(self, rhs: R) -> Self::Output {
+            Calc::$method(self.calc(), rhs)
+        }
+    }
+        };
+    }
+
+    macro_rules! plain_operators {
+        ($ty:ty, [$($generics:tt)*]) => {
+            plain_operator!($ty, [$($generics)*], Mul, mul, CalcMul, calc_mul);
+            plain_operator!($ty, [$($generics)*], Div, div, CalcDiv, calc_div);
+            plain_operator!($ty, [$($generics)*], Add, add, CalcAdd, calc_add);
+            plain_operator!($ty, [$($generics)*], Sub, sub, CalcSub, calc_sub);
+        };
+    }
+
+    plain_operators!(Rational<S>, [S: Sign]);
+    plain_operators!(FixedPoint<Sc, S>, [Sc: Scale, S: Sign]);
+    plain_operators!(Quantity<U, N>, [U: Unit, N]);
 }

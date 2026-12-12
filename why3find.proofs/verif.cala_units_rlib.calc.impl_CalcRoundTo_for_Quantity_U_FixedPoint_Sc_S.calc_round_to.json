@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_calc_round_to_Quantity_U_FixedPoint_Sc_S": {
+        "prover": "alt-ergo",
+        "time": 0.023
+      },
+      "vc_round_to_U": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

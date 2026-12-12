@@ -66,8 +66,8 @@ impl PreparedTransaction {
 }
 
 /// This service owns template CRUD, lookup — and the CEL evaluation that turns
-/// a template body plus params into a [`PreparedTransaction`]
-/// ([`Self::prepare_transaction`]). Fetching the body on the hot path is
+/// a template body plus params into a `PreparedTransaction`
+/// (`Self::prepare_transaction`). Fetching the body on the hot path is
 /// [`crate::posting`]'s concern: it caches bodies per process and verifies the
 /// version it used on the posting flow's own fence statement.
 #[derive(Clone)]
