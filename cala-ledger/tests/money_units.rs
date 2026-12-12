@@ -166,25 +166,33 @@ async fn a_runtime_amount_is_jsonb() -> anyhow::Result<()> {
     assert_eq!(back, signed);
 
     // Minor units of a runtime currency are stored as the decimal number,
-    // which casts to `numeric`, next to the unit and what is known of the
-    // currency.
+    // which casts to `numeric`, next to the unit. What is known of the
+    // currency is not repeated in the value.
     let minor = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 150);
     let cents: i64 = sqlx::query_scalar("SELECT (($1::jsonb ->> 'number')::numeric * 100)::bigint")
         .bind(minor)
         .fetch_one(&pool)
         .await?;
     assert_eq!(cents, 150);
-    let per_major: i64 =
-        sqlx::query_scalar("SELECT ($1::jsonb -> 'currency' ->> 'minor_units_per_major')::bigint")
-            .bind(minor)
-            .fetch_one(&pool)
-            .await?;
-    assert_eq!(per_major, 100);
+    let has_currency: bool = sqlx::query_scalar("SELECT $1::jsonb ? 'currency'")
+        .bind(minor)
+        .fetch_one(&pool)
+        .await?;
+    assert!(!has_currency);
     let back: Money<AnyCurrency> = sqlx::query_scalar("SELECT $1::jsonb")
         .bind(minor)
         .fetch_one(&pool)
         .await?;
     assert_eq!(back, minor);
+    // A value stored with the `currency` block money used to carry still
+    // reads.
+    let old: Money<AnyCurrency> = sqlx::query_scalar(
+        r#"SELECT '{"number": "1.50", "unit": "USD", "currency":
+            {"code": "USD", "minor_units_per_major": 100, "is_iso": true}}'::jsonb"#,
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(old, minor);
     let signed_minor = -SignedAnyMinorUnits::of_minor(CurrencyCode::BTC, 5);
     let back: SignedAnyMinorUnits = sqlx::query_scalar("SELECT $1::jsonb")
         .bind(signed_minor)

@@ -84,6 +84,22 @@ pub enum ShareRejection {
     Negative(Negative),
 }
 
+/// Why a numeric quantity was rejected as a share: its value is below zero
+/// or above one, or does not fit a [`Rational`](crate::Rational).
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum ShareValueRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Negative(Negative),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    AboveWhole(AboveWhole),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
 /// Why an allocation was rejected.
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(creusot)]
@@ -231,6 +247,11 @@ pub enum AnnualRateRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     Overflow(Overflow),
+    /// A rate in another numeric unit whose value is not a decimal percent
+    /// of at most 36 places.
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Inexact(Inexact),
 }
 
 /// Why a period could not be added to an interest accrual.
@@ -318,6 +339,11 @@ calc_error_from!(ShareRejection {
     AboveWhole,
     Negative
 });
+calc_error_from!(ShareValueRejection {
+    Negative,
+    AboveWhole,
+    Overflow
+});
 calc_error_from!(AllocateRejection {
     Overflow,
     DivisionByZero
@@ -353,7 +379,8 @@ calc_error_from!(QuantityDivRejection {
 });
 calc_error_from!(AnnualRateRejection {
     ScaleOutOfRange,
-    Overflow
+    Overflow,
+    Inexact
 });
 calc_error_from!(AccrualRejection {
     UnitMismatch,

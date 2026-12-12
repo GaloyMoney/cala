@@ -2,8 +2,9 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_elim_DivisionByZero": { "prover": "alt-ergo", "time": 0.004 },
       "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_elim_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_UnitMismatch": { "prover": "alt-ergo", "time": 0.004 },
       "vc_from_CalcError": { "prover": "alt-ergo", "time": 0.008 }
     }
   }

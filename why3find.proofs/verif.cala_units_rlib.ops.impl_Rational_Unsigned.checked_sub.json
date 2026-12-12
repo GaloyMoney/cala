@@ -3,8 +3,10 @@
   "proofs": {
     "Coma": {
       "vc_checked_sub_F": { "prover": "alt-ergo", "time": 0.024 },
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
       "vc_sub_core": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_try_value_F": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

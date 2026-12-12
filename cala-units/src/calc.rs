@@ -64,9 +64,9 @@
 
 use crate::{
     Addend, AnyScale, CalcError, Currency, DivRejection, DivisionByZero, Divisor, FixedPoint, Join,
-    Multiplier, Number, Overflow, Per, Quantity, QuantityRejection, QuantitySubRejection, Rational,
-    RescaleRejection, Rounding, Scale, ScaleFor, Share, Sign, Signed, StaticScale, SubRejection,
-    Subtrahend, Unit, Unsigned,
+    Multiplier, Number, NumericUnit, Overflow, Per, PureValue, Quantity, QuantityRejection,
+    QuantitySubRejection, Rational, RescaleRejection, Rounding, Scale, ScaleFor, Share, Sign,
+    Signed, StaticScale, StaticUnit, SubRejection, Subtrahend, Unit, Unsigned,
 };
 
 #[cfg(creusot)]
@@ -275,7 +275,7 @@ impl<U: Unit, N: Copy, F: Multiplier<N>> CalcMul<F> for Quantity<U, N> {
 
 // Division.
 
-impl<S: Sign, D: Number<S>> CalcDiv<D> for Rational<S> {
+impl<S: Sign, D: PureValue<S>> CalcDiv<D> for Rational<S> {
     type Output = Rational<S>;
     type Rejection = DivRejection;
 
@@ -287,7 +287,7 @@ impl<S: Sign, D: Number<S>> CalcDiv<D> for Rational<S> {
     }
 }
 
-impl<Sc: Scale, S: Sign, D: Number<S>> CalcDiv<D> for FixedPoint<Sc, S> {
+impl<Sc: Scale, S: Sign, D: PureValue<S>> CalcDiv<D> for FixedPoint<Sc, S> {
     type Output = Rational<S>;
     type Rejection = DivRejection;
 
@@ -311,7 +311,7 @@ impl<U: Unit, N: Copy + Signedness, D: Divisor<U, N, N::Sign>> CalcDiv<D> for Qu
 
 // Addition.
 
-impl<S: Sign, A: Number<S>> CalcAdd<A> for Rational<S> {
+impl<S: Sign, A: PureValue<S>> CalcAdd<A> for Rational<S> {
     type Output = Rational<S>;
     type Rejection = Overflow;
 
@@ -361,7 +361,7 @@ impl<U: Unit, Sc: Scale, S: Sign, M: Addend<Sc, S>> CalcAdd<Quantity<U, M>>
 
 // Subtraction.
 
-impl<A: Number<Unsigned>> CalcSub<A> for Rational<Unsigned> {
+impl<A: PureValue<Unsigned>> CalcSub<A> for Rational<Unsigned> {
     type Output = Rational<Unsigned>;
     type Rejection = SubRejection;
 
@@ -373,7 +373,7 @@ impl<A: Number<Unsigned>> CalcSub<A> for Rational<Unsigned> {
     }
 }
 
-impl<A: Number<Signed>> CalcSub<A> for Rational<Signed> {
+impl<A: PureValue<Signed>> CalcSub<A> for Rational<Signed> {
     type Output = Rational<Signed>;
     type Rejection = Overflow;
 
@@ -712,12 +712,28 @@ macro_rules! lifted_method {
         call[$($turbofish:tt)*]
         where[$($bounds:tt)*]
     ) => {
+        lifted_method! {
+            impl[$($generics)*] $inner;
+            $(#[$doc])*
+            fn $name = $name[$($method_generics)*]($($arg: $arg_ty),*) -> $out, $rejection;
+            call[$($turbofish)*]
+            where[$($bounds)*]
+        }
+    };
+    (
+        impl[$($generics:tt)*] $inner:ty;
+        $(#[$doc:meta])*
+        fn $name:ident = $plain:ident[$($method_generics:tt)*]($($arg:ident: $arg_ty:ty),*)
+            -> $out:ty, $rejection:ty;
+        call[$($turbofish:tt)*]
+        where[$($bounds:tt)*]
+    ) => {
 impl<E, $($generics)*> Calc<$inner, E> {
     $(#[$doc])*
     #[cfg_attr(creusot, ensures(match self.result_log() {
         Err(e) => result.result_log() == Err(e),
         Ok(v) => exists<r: Result<$out, $rejection>>
-            <$inner>::$name::<$($turbofish)*>.postcondition((v, $($arg),*), r)
+            <$inner>::$plain::<$($turbofish)*>.postcondition((v, $($arg),*), r)
                 && lifted(r, result),
     }))]
     pub fn $name<$($method_generics)*>(self, $($arg: $arg_ty),*) -> Calc<$out, E>
@@ -729,7 +745,7 @@ impl<E, $($generics)*> Calc<$inner, E> {
             Err(e) => Calc(Err(e)),
             Ok(v) => {
                 // The step's own result is the witness of the contract.
-                let step = v.$name::<$($turbofish)*>($($arg),*);
+                let step = v.$plain::<$($turbofish)*>($($arg),*);
                 #[cfg(creusot)]
                 let witness = snapshot!(step);
                 let out = Calc::lift(step);
@@ -931,6 +947,59 @@ lifted_method! {
     /// The same value at a scale known at run time, exactly.
     fn rescale_to[](scale: AnyScale) -> FixedPoint<AnyScale, S>, RescaleRejection;
     call[]
+    where[]
+}
+
+// Numeric units: the value into a numeric unit (`with_unit`, the chain form
+// of `try_with_unit`) and a numeric quantity into its pure value (`ratio`,
+// the chain form of `try_into_ratio`).
+
+lifted_method! {
+    impl[S: Sign] Rational<S>;
+    /// This ratio as a quantity of the numeric unit `V`, the value kept
+    /// (`0.8` is `80 %`).
+    fn with_unit = try_with_unit[V: NumericUnit + StaticUnit]() -> Quantity<V, Rational<S>>, Overflow;
+    call[V]
+    where[]
+}
+
+lifted_method! {
+    impl[Sc: Scale, S: Sign] FixedPoint<Sc, S>;
+    /// This decimal as a quantity of the numeric unit `V`, the value kept.
+    fn with_unit = try_with_unit[V: NumericUnit + StaticUnit]() -> Quantity<V, Rational<S>>, Overflow;
+    call[V]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, S: Sign] Quantity<U, Rational<S>>;
+    /// The same value in the numeric unit `V` (`80 %` is `8000 bp`).
+    fn with_unit = try_with_unit[V: NumericUnit + StaticUnit]() -> Quantity<V, Rational<S>>, Overflow;
+    call[V]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, Sc: Scale, S: Sign] Quantity<U, FixedPoint<Sc, S>>;
+    /// The same value in the numeric unit `V` (`80 %` is `8000 bp`).
+    fn with_unit = try_with_unit[V: NumericUnit + StaticUnit]() -> Quantity<V, Rational<S>>, Overflow;
+    call[V]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, S: Sign] Quantity<U, Rational<S>>;
+    /// The value as a pure ratio (`80 %` is `4/5`).
+    fn ratio = try_into_ratio[]() -> Rational<S>, Overflow;
+    call[S]
+    where[]
+}
+
+lifted_method! {
+    impl[U: NumericUnit, Sc: Scale, S: Sign] Quantity<U, FixedPoint<Sc, S>>;
+    /// The value as a pure ratio (`80 %` is `4/5`).
+    fn ratio = try_into_ratio[]() -> Rational<S>, Overflow;
+    call[S]
     where[]
 }
 

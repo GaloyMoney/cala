@@ -2,10 +2,15 @@
   "profile": [],
   "proofs": {
     "Coma": {
+      "vc_elim_Err": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
       "vc_from_Rational_Signed": { "prover": "alt-ergo", "time": 0.004 },
-      "vc_signed_sub_F": { "prover": "alt-ergo", "time": 0.032 },
+      "vc_signed_sub_F": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc5", "time": 1.4 } ]
+      },
       "vc_sub_signed_core": { "prover": "alt-ergo", "time": 0.004 },
-      "vc_to_rational_F": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_try_value_F": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

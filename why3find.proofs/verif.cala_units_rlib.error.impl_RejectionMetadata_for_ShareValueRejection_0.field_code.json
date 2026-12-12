@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_code_AboveWhole": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_field_code_ShareValueRejection": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      }
+    }
+  }
+}

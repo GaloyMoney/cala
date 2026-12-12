@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_AboveWhole": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Negative": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_level_AboveWhole": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_level_Negative": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_level_Overflow": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_level_ShareValueRejection": { "prover": "alt-ergo", "time": 0.013 }
+    }
+  }
+}

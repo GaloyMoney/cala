@@ -8,8 +8,9 @@
 //! rounding never builds up.
 
 use crate::{
-    AccrualRejection, AnnualRateRejection, AnyScale, FixedPoint, Overflow, Percent, Quantity,
-    Rational, Scale, ScaleOutOfRange, Unit, UnitMismatch, Unsigned, raw,
+    AccrualRejection, AnnualRateRejection, AnyScale, FixedPoint, Number, NumericUnit, Overflow,
+    Percent, Quantity, Rational, RescaleRejection, Scale, ScaleOutOfRange, Unit, UnitMismatch,
+    Unsigned, raw,
 };
 
 #[cfg(creusot)]
@@ -142,6 +143,7 @@ impl AnnualRate {
         Err(AnnualRateRejection::Overflow(_)) => percent.number_log().exponent_log() <= 36
             && pow10_spec(percent.number_log().exponent_log() + 2) * 366 <= u128::MAX@
             && percent.number_log().units_log() > u64::MAX@,
+        Err(AnnualRateRejection::Inexact(_)) => false,
     }))]
     pub fn from_percent(
         percent: Quantity<Percent, FixedPoint<AnyScale, Unsigned>>,
@@ -172,6 +174,177 @@ impl AnnualRate {
             scale,
             day_count,
         })
+    }
+
+    /// The rate of `rate` a year under `day_count`, for a rate in any numeric
+    /// unit ([`NumericUnit`]): `500` [`BasisPoints`](crate::BasisPoints) is
+    /// 5 %. The value is kept exactly: it is converted to a percent (`count *
+    /// 100 / PER_ONE`), written at the fewest decimal places that hold it,
+    /// and taken as [`AnnualRate::from_percent`] takes it. `Inexact` when the
+    /// value is not a decimal percent of at most 36 places, `Overflow` when
+    /// it does not fit, `ScaleOutOfRange` as for `from_percent`.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.day_count_log() == day_count
+            && r.percent_log().value38() * U::per_one_log() == rate.number_log().value38() * 100,
+        Err(_) => true,
+    }))]
+    pub fn from_rate<U: NumericUnit>(
+        rate: Quantity<U, FixedPoint<AnyScale, Unsigned>>,
+        day_count: DayCount,
+    ) -> Result<Self, AnnualRateRejection> {
+        // The value in percent: `count * (100 / PER_ONE)`.
+        let a = Number::<Unsigned>::to_rational(rate.number());
+        let per_one = U::per_one();
+        let factor = match Rational::<Unsigned>::try_new(100, per_one) {
+            Ok(factor) => factor,
+            Err(_) => return Err(AnnualRateRejection::Overflow(Overflow)),
+        };
+        proof_assert!(factor.num_log() * per_one@ == 100 * factor.den_log());
+        proof_assert!({
+            factor.lemma_invariant();
+            factor.snum_log() == factor.num_log() && per_one@ == U::per_one_log()
+        });
+        let percent = match a.mul_core(factor) {
+            Ok(percent) => percent,
+            Err(e) => return Err(AnnualRateRejection::Overflow(e)),
+        };
+        proof_assert!({
+            a.lemma_invariant();
+            factor.lemma_invariant();
+            percent.lemma_invariant();
+            lemma_pow10_38();
+            a.den_log() >= 1 && factor.den_log() >= 1 && percent.den_log() >= 1
+        });
+        // The finest scale a rate can have (or, for a rate too large to be
+        // written there, a coarser one), then the fewest places.
+        // Each arm states `percent * 10^scale == unscaled`, from
+        // `rounded_exactly` at its own scale.
+        let decimal = match percent.rescale_to(AnyScale::from_raw(36)) {
+            Ok(decimal) => {
+                proof_assert!({
+                    decimal.lemma_invariant();
+                    !decimal.negative_log() && decimal.scale_log() == 36
+                });
+                proof_assert!(max_int(0, 36) == 36 && max_int(0, -36) == 0 && pow10_spec(0) == 1);
+                proof_assert!(decimal.signed_unscaled_log() == decimal.unscaled_log());
+                proof_assert!(
+                    percent.snum_log() * pow10_spec(36)
+                        == decimal.unscaled_log() * percent.den_log()
+                );
+                decimal
+            }
+            Err(RescaleRejection::Inexact(e)) => return Err(AnnualRateRejection::Inexact(e)),
+            Err(RescaleRejection::Overflow(_)) => {
+                match percent.rescale_to(AnyScale::from_raw(18)) {
+                    Ok(decimal) => {
+                        proof_assert!({
+                            decimal.lemma_invariant();
+                            !decimal.negative_log() && decimal.scale_log() == 18
+                        });
+                        proof_assert!(
+                            max_int(0, 18) == 18 && max_int(0, -18) == 0 && pow10_spec(0) == 1
+                        );
+                        proof_assert!(decimal.signed_unscaled_log() == decimal.unscaled_log());
+                        proof_assert!(
+                            percent.snum_log() * pow10_spec(18)
+                                == decimal.unscaled_log() * percent.den_log()
+                        );
+                        decimal
+                    }
+                    Err(RescaleRejection::Overflow(e)) => {
+                        return Err(AnnualRateRejection::Overflow(e));
+                    }
+                    Err(RescaleRejection::Inexact(e)) => {
+                        return Err(AnnualRateRejection::Inexact(e));
+                    }
+                }
+            }
+        };
+        // `d38 = percent * 10^38`.
+        proof_assert!(decimal.scale_log() == 36 || decimal.scale_log() == 18);
+        proof_assert!({
+            decimal.lemma_invariant();
+            decimal.lemma_unscaled_value();
+            !decimal.negative_log()
+                && decimal.value38()
+                    == decimal.unscaled_log() * pow10_spec(38 - decimal.scale_log())
+        });
+        proof_assert!(
+            percent.snum_log() * pow10_spec(decimal.scale_log())
+                == decimal.unscaled_log() * percent.den_log()
+        );
+        proof_assert!({
+            lemma_pow10_add(decimal.scale_log(), 38 - decimal.scale_log());
+            pow10_spec(38) == pow10_spec(decimal.scale_log()) * pow10_spec(38 - decimal.scale_log())
+        });
+        proof_assert!(
+            decimal.value38() * percent.den_log()
+                == (decimal.unscaled_log() * percent.den_log())
+                    * pow10_spec(38 - decimal.scale_log())
+        );
+        proof_assert!(
+            (decimal.unscaled_log() * percent.den_log()) * pow10_spec(38 - decimal.scale_log())
+                == (percent.snum_log() * pow10_spec(decimal.scale_log()))
+                    * pow10_spec(38 - decimal.scale_log())
+        );
+        proof_assert!(
+            (percent.snum_log() * pow10_spec(decimal.scale_log()))
+                * pow10_spec(38 - decimal.scale_log())
+                == percent.snum_log() * pow10_spec(38)
+        );
+        proof_assert!(decimal.value38() * percent.den_log() == percent.snum_log() * pow10_spec(38));
+        // `d38 * K == v38 * 100`: multiply by `percent.den * a.den *
+        // factor.den`, substitute each step, and cancel.
+        #[cfg(creusot)]
+        let d38 = snapshot!(decimal.value38());
+        #[cfg(creusot)]
+        let v38 = snapshot!(rate.number_log().value38());
+        #[cfg(creusot)]
+        let k = snapshot!(U::per_one_log());
+        #[cfg(creusot)]
+        let t = snapshot!(pow10_spec(38));
+        #[cfg(creusot)]
+        let den = snapshot!(percent.den_log() * a.den_log() * factor.den_log());
+        proof_assert!(a.snum_log() * *t == *v38 * a.den_log());
+        proof_assert!(factor.snum_log() * *k == 100 * factor.den_log());
+        proof_assert!(
+            percent.snum_log() * (a.den_log() * factor.den_log())
+                == (a.snum_log() * factor.snum_log()) * percent.den_log()
+        );
+        proof_assert!(
+            (*d38 * *k) * *den == (percent.snum_log() * *t) * *k * (a.den_log() * factor.den_log())
+        );
+        proof_assert!(
+            (percent.snum_log() * *t) * *k * (a.den_log() * factor.den_log())
+                == (*t * *k) * ((a.snum_log() * factor.snum_log()) * percent.den_log())
+        );
+        proof_assert!(
+            (*t * *k) * ((a.snum_log() * factor.snum_log()) * percent.den_log())
+                == (a.snum_log() * *t) * (factor.snum_log() * *k) * percent.den_log()
+        );
+        proof_assert!(
+            (a.snum_log() * *t) * (factor.snum_log() * *k) * percent.den_log()
+                == (*v38 * a.den_log()) * (100 * factor.den_log()) * percent.den_log()
+        );
+        proof_assert!(
+            (*v38 * a.den_log()) * (100 * factor.den_log()) * percent.den_log()
+                == (*v38 * 100) * *den
+        );
+        proof_assert!(percent.den_log() * a.den_log() >= 1);
+        proof_assert!(*den >= 1);
+        proof_assert!((*d38 * *k) * *den == (*v38 * 100) * *den);
+        proof_assert!({
+            lemma_scale_cmp(*d38 * *k, *v38 * 100, *den);
+            *d38 * *k == *v38 * 100
+        });
+        let normal = decimal.normalize();
+        match Self::from_percent(Quantity::pair(normal, Percent), day_count) {
+            Ok(r) => {
+                proof_assert!(r.percent_log().value38() == *d38);
+                Ok(r)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// A rate of zero under `day_count`.

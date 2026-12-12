@@ -750,17 +750,25 @@ mod tests {
     }
 
     #[test]
-    fn money_is_a_number_a_unit_and_its_currency() {
+    fn money_is_a_number_and_a_unit() {
         // Minor units of a runtime currency.
         let f = Money::<AnyCurrency>::of_minor(CurrencyCode::USD, 150);
         let value = serde_json::to_value(f).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.50", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.50", "unit": "USD"}));
         let back: Money<AnyCurrency> = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(back, f);
         assert_eq!(back.scale(), 2);
+        // JSON written with the `currency` block money used to carry still
+        // reads, static or runtime.
+        let old = json!({"number": "1.50", "unit": "USD", "currency": usd_info()});
+        assert_eq!(
+            serde_json::from_value::<Money<AnyCurrency>>(old.clone()).unwrap(),
+            f
+        );
+        assert_eq!(
+            serde_json::from_value::<Money<Usd>>(old).unwrap(),
+            Money::<Usd>::from_minor(150)
+        );
 
         // A currency fixed by its type has the same form, and reads it.
         let typed = Money::<Usd>::from_minor(150);
@@ -781,10 +789,7 @@ mod tests {
             CurrencyCode::USD,
         );
         let value = serde_json::to_value(fine).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.500000", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.500000", "unit": "USD"}));
         assert_eq!(
             serde_json::from_value::<Money<AnyCurrency, DecimalAt<6>>>(value).unwrap(),
             fine
@@ -792,10 +797,7 @@ mod tests {
         let floating =
             Money::<AnyCurrency, Decimal>::new("1.5".parse().unwrap(), CurrencyCode::USD);
         let value = serde_json::to_value(floating).unwrap();
-        assert_eq!(
-            value,
-            json!({"number": "1.5", "unit": "USD", "currency": usd_info()})
-        );
+        assert_eq!(value, json!({"number": "1.5", "unit": "USD"}));
         // One form: what one number type wrote, another reads when it can
         // hold the value exactly.
         assert_eq!(
@@ -818,10 +820,7 @@ mod tests {
         let big = Money::<AnyCurrency>::of_minor(CurrencyCode::BTC, u128::from(u64::MAX) + 1);
         let value = serde_json::to_value(big).unwrap();
         assert_eq!(value.get("number"), Some(&json!("184467440737.09551616")));
-        assert_eq!(
-            value.get("currency"),
-            Some(&json!({"code": "BTC", "minor_units_per_major": 100_000_000, "is_iso": false}))
-        );
+        assert_eq!(value.get("currency"), None);
         assert_eq!(
             serde_json::from_value::<Money<AnyCurrency>>(value).unwrap(),
             big
@@ -838,7 +837,7 @@ mod tests {
     #[test]
     fn money_is_read_strictly() {
         type Any = Money<AnyCurrency>;
-        // `currency` is an annotation: money reads without it.
+        // Money is its number and its unit.
         let bare: Any = serde_json::from_value(json!({"number": "1.50", "unit": "USD"})).unwrap();
         assert_eq!(bare, Any::of_minor(CurrencyCode::USD, 150));
         // Fewer places than the currency's are widened.
@@ -856,11 +855,6 @@ mod tests {
             json!({"number": "1.50"}),
             json!({"number": "1.50", "unit": "usd"}),
             json!({"unit": "USD"}),
-            // `currency` about another currency, or disagreeing with the table.
-            json!({"number": "1.50", "unit": "USD", "currency":
-                {"code": "EUR", "minor_units_per_major": 100, "is_iso": true}}),
-            json!({"number": "1.50", "unit": "USD", "currency":
-                {"code": "USD", "minor_units_per_major": 1000, "is_iso": true}}),
             // The forms before this one.
             json!({"currency": "USD", "minor_units": 150, "minor_units_per_major": 100}),
             json!({"currency": "USD", "count": 150}),
@@ -942,8 +936,8 @@ mod tests {
         assert_eq!(
             value,
             json!({
-                "amount": {"number": "1.50", "unit": "USD", "currency": usd_info()},
-                "delta": {"number": "-0.05", "unit": "USD", "currency": usd_info()},
+                "amount": {"number": "1.50", "unit": "USD"},
+                "delta": {"number": "-0.05", "unit": "USD"},
             })
         );
         assert_eq!(

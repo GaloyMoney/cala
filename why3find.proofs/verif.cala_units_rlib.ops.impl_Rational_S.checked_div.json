@@ -6,7 +6,7 @@
       "vc_div_core_S": { "prover": "alt-ergo", "time": 0.006 },
       "vc_elim_Err": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_Ok": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_try_operand_F": { "prover": "alt-ergo", "time": 0.006 }
+      "vc_try_value_F": { "prover": "alt-ergo", "time": 0.005 }
     }
   }
 }

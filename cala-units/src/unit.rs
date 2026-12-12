@@ -168,20 +168,83 @@ pub trait StaticUnit: Unit {
 ///     per_one = 100;
 ///     scale = 12;
 /// }
+/// cala_units::define_unit! { pub struct Spread; name = "spread"; per_one = 100; scale = any; }
 /// cala_units::define_unit! { pub struct Days; name = "days"; scale = 0; }
-/// cala_units::define_unit! { pub struct Pieces; name = "pieces"; }
+/// cala_units::define_unit! { pub struct Weight; name = "weight"; scale = any; }
 /// ```
 ///
 /// | Field | Sets | When omitted |
 /// |---|---|---|
 /// | `name` | [`NamedUnit::NAME`] | required |
 /// | `per_one = N` | `type Numeric = PerOne<N>` ([`NumericUnit`]) | `type Numeric = NotNumeric` |
-/// | `scale = N` | `type NaturalScale = AtScale<N>` | `type NaturalScale = AnyScale` |
+/// | `scale = N` (an integer literal) | `type NaturalScale = AtScale<N>` | required |
+/// | `scale = any` | `type NaturalScale = AnyScale` | required |
 ///
 /// The fields come in this order. `name` is what is written next to the
 /// number when the quantity is stored (`{"number": "80", "unit":
 /// "ltv_percent"}`): lowercase, with `_` between words (not checked).
-/// `per_one = 0` does not compile, nor does a `scale` outside `-38..=38`.
+/// `per_one = 0` does not compile, nor does a `scale` outside `-38..=38`:
+///
+/// ```compile_fail
+/// cala_units::define_unit! { pub struct Zero; name = "zero"; per_one = 0; scale = any; }
+/// ```
+///
+/// ```compile_fail
+/// cala_units::define_unit! { pub struct Fine; name = "fine"; scale = 39; }
+/// ```
+///
+/// A missing `scale`, or any word but `any` in its place, is a compile error
+/// that names both forms:
+///
+/// ```compile_fail
+/// cala_units::define_unit! { pub struct Pieces; name = "pieces"; }
+/// ```
+///
+/// ```compile_fail
+/// cala_units::define_unit! { pub struct Pieces; name = "pieces"; scale = floating; }
+/// ```
+///
+/// Two numeric units are not added together, nor is a numeric quantity
+/// multiplied by money (multiply the money by it), nor money by money:
+///
+/// ```compile_fail
+/// # use cala_units::{Percent, BasisPoints, Rational};
+/// let ltv = Rational::from(80u64).of(Percent);
+/// let fee = Rational::from(200u64).of(BasisPoints);
+/// let _ = ltv.checked_add(fee);
+/// ```
+///
+/// ```compile_fail
+/// # use cala_units::{Money, Percent, Rational, currencies::Usd};
+/// let fee = Rational::from(2u64).of(Percent);
+/// let amount = Money::<Usd>::from_minor(1_000);
+/// let _ = fee.checked_mul(amount);
+/// ```
+///
+/// ```compile_fail
+/// # use cala_units::{Money, currencies::Usd};
+/// let amount = Money::<Usd>::from_minor(1_000);
+/// let _ = amount.checked_mul(amount);
+/// ```
+///
+/// A currency and a unit that is not numeric are never a ratio:
+///
+/// ```compile_fail
+/// # use cala_units::{Money, Rational, currencies::Usd};
+/// let amount = Money::<Usd>::from_minor(1_000);
+/// let _: Rational = amount.try_into_ratio().unwrap();
+/// ```
+///
+/// ```compile_fail
+/// # use cala_units::{Rational, currencies::Usd};
+/// let _ = Rational::from(1u64).try_with_unit::<Usd>();
+/// ```
+///
+/// ```compile_fail
+/// cala_units::define_unit! { pub struct Days; name = "days"; scale = 0; }
+/// let days = cala_units::Rational::from(30u64).of(Days);
+/// let _ = days.checked_mul(days);
+/// ```
 ///
 /// **`scale` is the resolution at which values of the unit are recorded**: a
 /// day (0), a cent (2), a loan-to-value (12). It counts decimal places of the
@@ -199,9 +262,9 @@ pub trait StaticUnit: Unit {
 /// `round` and `rescale` cross from one to the other, with the natural scale
 /// as the target when the type asks for it. A finer scale relative to the
 /// natural one is `SubUnitScale<X>` (the form for code generic over units;
-/// concrete code can write `DecimalAt<N>`). A unit with no `scale` has no
-/// natural target: `Quantity<Percent>` is a floating decimal, and rounding it
-/// takes an explicit scale. The scale does not interact with the algebra:
+/// concrete code can write `DecimalAt<N>`). A unit declared `scale = any` has
+/// no natural target: `Quantity<Percent>` is a floating decimal, and rounding
+/// it takes an explicit scale. The scale does not interact with the algebra:
 /// scaling by a numeric quantity always gives a `Rational`.
 ///
 /// A currency is declared with `define_currency!`, never with this macro:
@@ -213,7 +276,47 @@ macro_rules! define_unit {
         $vis:vis struct $name:ident;
         name = $unit_name:literal;
         $(per_one = $per_one:literal;)?
-        $(scale = $scale:literal;)?
+        scale = any;
+    ) => {
+        $crate::__define_unit_body! {
+            $(#[$attr])*
+            $vis struct $name;
+            name = $unit_name;
+            $(per_one = $per_one;)?
+            scale = ();
+        }
+    };
+    (
+        $(#[$attr:meta])*
+        $vis:vis struct $name:ident;
+        name = $unit_name:literal;
+        $(per_one = $per_one:literal;)?
+        scale = $scale:literal;
+    ) => {
+        $crate::__define_unit_body! {
+            $(#[$attr])*
+            $vis struct $name;
+            name = $unit_name;
+            $(per_one = $per_one;)?
+            scale = ($scale);
+        }
+    };
+    ($($rest:tt)*) => {
+        compile_error!("define_unit!: `scale` is required: `scale = <places>;` or `scale = any;`");
+    };
+}
+
+/// The expansion of [`define_unit!`], once `scale` is read: `()` for
+/// `scale = any`, `(N)` for `scale = N`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __define_unit_body {
+    (
+        $(#[$attr:meta])*
+        $vis:vis struct $name:ident;
+        name = $unit_name:literal;
+        $(per_one = $per_one:literal;)?
+        scale = ($($scale:literal)?);
     ) => {
         $(#[$attr])*
         #[derive(Clone, Copy, Debug)]
@@ -278,6 +381,7 @@ define_unit! {
     pub struct Percent;
     name = "percent";
     per_one = 100;
+    scale = any;
 }
 
 define_unit! {
@@ -285,6 +389,7 @@ define_unit! {
     pub struct BasisPoints;
     name = "basis_points";
     per_one = 10_000;
+    scale = any;
 }
 
 /// A unit that is a fixed number per one: `Unit::Numeric = PerOne<K>`, so

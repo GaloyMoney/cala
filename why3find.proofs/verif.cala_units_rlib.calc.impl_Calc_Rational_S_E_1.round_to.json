@@ -8,7 +8,24 @@
         "prover": "alt-ergo",
         "time": 0.006
       },
-      "vc_round_to_E": { "prover": "cvc5", "time": 0.853 },
+      "vc_round_to_E": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.012 },
+              { "prover": "z3", "time": 0.49 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.013 },
+              { "prover": "alt-ergo", "time": 0.012 },
+              { "prover": "alt-ergo", "time": 0.01 }
+            ]
+          }
+        ]
+      },
       "vc_round_to_S": { "prover": "alt-ergo", "time": 0.005 }
     }
   }

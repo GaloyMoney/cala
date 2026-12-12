@@ -174,11 +174,7 @@ fn a_sub_unit_amount_round_trips_at_full_scale() -> TestResult {
     let value = serde_json::to_value(cost)?;
     assert_eq!(
         value,
-        serde_json::json!({
-            "number": "54.940000000000",
-            "unit": "USD",
-            "currency": {"code": "USD", "minor_units_per_major": 100, "is_iso": true}
-        })
+        serde_json::json!({"number": "54.940000000000", "unit": "USD"})
     );
     let back: AnySubMinorUnits = serde_json::from_value(value)?;
     assert_eq!(back, cost);
