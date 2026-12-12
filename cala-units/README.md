@@ -204,6 +204,20 @@ let implied: Rate<Usd, Btc> = cents.rate_per(one_btc)?;
 
 `inverse`, and a division by a rate, fail only for a zero rate.
 
+`/` between two amounts is always the ratio of two amounts of one unit, a pure
+number. A rate between two units is `rate_per`, so the two never look alike,
+whether the currency is fixed by the type, a type parameter, or chosen at run
+time:
+
+```rust
+// How many times: both amounts in one currency (a mismatch at run time
+// for a runtime currency).
+let ltv = (outstanding / (collateral * spot)).with_unit::<Percent>().done()?;
+
+// A price: the collateral price at which the loan-to-value is `limit`.
+let trigger: Rate<Usd, Btc> = (outstanding.calc().rate_per(collateral) / limit).done()?;
+```
+
 ## Numeric units
 
 A numeric unit is a fixed count per one: `Percent` is 100 per one,

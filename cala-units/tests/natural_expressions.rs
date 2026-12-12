@@ -3,8 +3,8 @@
 //! computed step by step.
 
 use cala_units::{
-    CalcError, CurrencyCode, Money, Operand, Per, Percent, Quantity, Rate, Rational, Rounding,
-    Share, Unsigned,
+    CalcError, Currency, CurrencyCode, Money, Operand, Per, Percent, Quantity, Rate, Rational,
+    Rounding, Share, Unsigned,
     aliases::{AnyMinorUnits, Satoshis, UsdCents},
     currencies::{Btc, Usd},
     qty,
@@ -377,4 +377,63 @@ fn literals_take_an_explicit_scale() {
     let q: Quantity<Percent, cala_units::DecimalAt<4>> = qty!(5, Percent, scale = 4);
     assert_eq!(q.number().unscaled(), 50_000);
     let _: Money<Usd> = qty!(12.34, Usd);
+}
+
+// ------------------- generic over the currencies, as an application writes it
+//
+// `/` between two amounts is the same-unit ratio; a rate between two
+// currencies is `rate_per`. Both read as the formula in code that is generic
+// over the currency, and both take a currency chosen at run time.
+
+/// The loan-to-value of `outstanding` against `collateral` valued at `rate`.
+fn loan_to_value_at_rate<Col: Currency, Fac: Currency>(
+    collateral: Money<Col>,
+    rate: Rate<Fac, Col>,
+    outstanding: Money<Fac>,
+) -> Result<Quantity<LtvPercent, Rational>, CalcError> {
+    (outstanding / (collateral * rate)).with_unit().done()
+}
+
+/// The price of the collateral at which the loan-to-value is `limit`.
+fn trigger_rate<Base: Currency, Quote: Currency>(
+    limit: Quantity<LtvPercent, Rational>,
+    outstanding: Money<Quote>,
+    collateral: Money<Base>,
+) -> Result<Rate<Quote, Base>, CalcError> {
+    (outstanding.calc().rate_per(collateral) / limit).done()
+}
+
+#[test]
+fn generic_formulas_keep_their_units_for_static_currencies() {
+    let outstanding = UsdCents::from_minor(4_000_000);
+    let collateral = Satoshis::from_minor(100_000_000);
+    let limit = r(80, 1).of(LtvPercent);
+    assert_eq!(
+        loan_to_value_at_rate(collateral, price(50_000), outstanding).unwrap(),
+        limit
+    );
+    assert_eq!(
+        trigger_rate(limit, outstanding, collateral).unwrap(),
+        price(50_000)
+    );
+}
+
+#[test]
+fn generic_formulas_keep_their_units_for_runtime_currencies() {
+    let outstanding = AnyMinorUnits::of_minor(CurrencyCode::USD, 4_000_000);
+    let collateral = AnyMinorUnits::of_minor(CurrencyCode::Btc, 100_000_000);
+    let limit = r(80, 1).of(LtvPercent);
+    let usd_per_btc = r(50_000, 1).of(Per(CurrencyCode::USD, CurrencyCode::Btc));
+    assert_eq!(
+        loan_to_value_at_rate(collateral, usd_per_btc, outstanding).unwrap(),
+        limit
+    );
+    assert_eq!(
+        trigger_rate(limit, outstanding, collateral).unwrap(),
+        usd_per_btc
+    );
+
+    // A rate quoted in another currency is a mismatch at run time.
+    let eur_per_btc = r(50_000, 1).of(Per(CurrencyCode::Eur, CurrencyCode::Btc));
+    assert!(loan_to_value_at_rate(collateral, eur_per_btc, outstanding).is_err());
 }
