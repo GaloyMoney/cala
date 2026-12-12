@@ -1,3 +1,11 @@
+# [cala release v0.39.1](https://github.com/GaloyMoney/cala/releases/tag/0.39.1)
+
+
+
+### Bug Fixes
+
+- Operators on plain values and rounding written first (#969)
+
 # [cala release v0.39.0](https://github.com/GaloyMoney/cala/releases/tag/0.39.0)
 
 
