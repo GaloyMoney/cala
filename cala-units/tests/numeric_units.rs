@@ -30,16 +30,9 @@ cala_units::define_unit! {
 }
 
 cala_units::define_unit! {
-    /// Whole pieces: not a number.
+    /// Pieces, at any scale: not a number.
     pub struct Pieces;
     name = "pieces";
-    scale = 0;
-}
-
-cala_units::define_unit! {
-    /// A weight, at any scale: not a number.
-    pub struct Weight;
-    name = "weight";
     scale = any;
 }
 
@@ -249,17 +242,16 @@ fn define_unit_sets_the_associated_types() {
     same(P::<<LtvPercent as Unit>::NaturalScale>, P::<AtScale<12>>);
     same(P::<<Days as Unit>::Numeric>, P::<NotNumeric>);
     same(P::<<Days as Unit>::NaturalScale>, P::<AtScale<0>>);
-    // per_one × scale: present × number, present × any, absent × number,
-    // absent × any.
+    // per_one × scale: LtvPercent present × 12, Days absent × 0, Percent
+    // present × any, Pieces absent × any.
     same(
-        P::<<FeePercent as Unit>::Numeric>,
+        P::<<Percent as Unit>::Numeric>,
         P::<cala_units::PerOne<100>>,
     );
-    same(P::<<FeePercent as Unit>::NaturalScale>, P::<AnyScale>);
+    same(P::<<Percent as Unit>::NaturalScale>, P::<AnyScale>);
     same(P::<<Pieces as Unit>::Numeric>, P::<NotNumeric>);
-    same(P::<<Pieces as Unit>::NaturalScale>, P::<AtScale<0>>);
-    same(P::<<Weight as Unit>::Numeric>, P::<NotNumeric>);
-    same(P::<<Weight as Unit>::NaturalScale>, P::<AnyScale>);
+    same(P::<<Pieces as Unit>::NaturalScale>, P::<AnyScale>);
+    same(P::<<FeePercent as Unit>::NaturalScale>, P::<AnyScale>);
     assert_eq!(<LtvPercent as NumericUnit>::PER_ONE, 100);
     assert_eq!(<LtvPercent as NamedUnit>::NAME, "ltv_percent");
     assert_eq!(<Days as StaticUnit>::INSTANCE, Days);

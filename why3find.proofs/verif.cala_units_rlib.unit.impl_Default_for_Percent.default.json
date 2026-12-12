@@ -1,6 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": { "vc_default_Percent": { "prover": "alt-ergo", "time": 0.004 } }
-  }
-}

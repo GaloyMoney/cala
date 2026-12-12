@@ -70,12 +70,12 @@ macro-generated function carries a contract.
 
 | Item | Why there is no contract |
 |---|---|
-| `From<…Code> for &'static str`, 22 impls from the `errlanes::Rejection` derive: the stable code of each rejection | String content has no specification, as for `CurrencyCode::as_str`. The strings are the `code = …` literals in `error.rs`. |
-| Derived `Clone` (51 impls, on `Copy` types), `Debug` (79) and `Eq` (23 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed` and `Unsigned` | Derive output. `Debug` writes text; a zero-sized marker has one value. |
+| `From<…Code> for &'static str`, 23 impls from the `errlanes::Rejection` derive: the stable code of each rejection | String content has no specification, as for `CurrencyCode::as_str`. The strings are the `code = …` literals in `error.rs`. |
+| Derived `Clone` (54 impls, on `Copy` types), `Debug` (83) and `Eq` (24 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed` and `Unsigned` | Derive output. `Debug` writes text; a zero-sized marker has one value. |
 | `raw::POWERS_OF_TEN` | Data. `raw::pow10` reads it and is proved to return `10^k`, which checks every entry. |
 | The logic functions `gcd_log`, `pow10_spec`, `pow2`, `total_weight`, `sum_units` and `digits_value` | Definitions. The only goal is that they terminate (`variant`). |
 
-The remaining files without a postcondition of their own (288 `__refines`)
+The remaining files without a postcondition of their own (299 `__refines`)
 are not functions: each checks that a trait impl's contract implies the
 trait's.
 
@@ -102,7 +102,7 @@ are in `pg/bigint.rs`, which is always compiled and proved (P1).
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1396 files for `cala-units` (1624 with `cala-core`'s 228).
+`why3find.proofs/`: 1452 files for `cala-units` (1680 with `cala-core`'s 228).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of

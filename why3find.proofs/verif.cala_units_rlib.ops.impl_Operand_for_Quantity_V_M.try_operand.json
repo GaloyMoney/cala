@@ -1,9 +1,0 @@
-{
-  "profile": [],
-  "proofs": {
-    "Coma": {
-      "vc_try_into_ratio_V": { "prover": "alt-ergo", "time": 0.005 },
-      "vc_try_operand_Quantity_V_M": { "prover": "alt-ergo", "time": 0.011 }
-    }
-  }
-}

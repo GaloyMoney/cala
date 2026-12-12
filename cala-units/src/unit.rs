@@ -168,9 +168,9 @@ pub trait StaticUnit: Unit {
 ///     per_one = 100;
 ///     scale = 12;
 /// }
-/// cala_units::define_unit! { pub struct Spread; name = "spread"; per_one = 100; scale = any; }
-/// cala_units::define_unit! { pub struct Days; name = "days"; scale = 0; }
-/// cala_units::define_unit! { pub struct Weight; name = "weight"; scale = any; }
+/// cala_units::define_unit! { pub struct Days;    name = "days";                   scale = 0; }
+/// cala_units::define_unit! { pub struct Spread;  name = "spread"; per_one = 100;  scale = any; }
+/// cala_units::define_unit! { pub struct Pieces;  name = "pieces";                 scale = any; }
 /// ```
 ///
 /// | Field | Sets | When omitted |
