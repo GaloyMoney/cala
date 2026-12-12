@@ -411,7 +411,7 @@ checksum = "57cfe7199ce8ae32d990141e29f68d2507ee8dfcfab58c442a0112b398e46f66"
 
 [[package]]
 name = "cala-cel-interpreter"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "anyhow",
  "cached",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "anyhow",
  "bon",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger-core"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "cala-units",
  "creusot-std",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger-example-rust"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "anyhow",
  "cala-ledger",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "cala-perf"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "anyhow",
  "cala-ledger",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "cala-units"
-version = "0.39.2-dev"
+version = "0.39.2"
 dependencies = [
  "async-graphql",
  "creusot-std",

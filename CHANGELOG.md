@@ -1,3 +1,11 @@
+# [cala release v0.39.2](https://github.com/GaloyMoney/cala/releases/tag/0.39.2)
+
+
+
+### Features
+
+- Calculations that read like the formula (#970)
+
 # [cala release v0.39.1](https://github.com/GaloyMoney/cala/releases/tag/0.39.1)
 
 
