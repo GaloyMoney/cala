@@ -12,9 +12,11 @@ serde = ["dep:serde"]
 sqlx = ["dep:sqlx"]
 json-schema = ["dep:schemars"]
 strum = ["dep:strum"]
+graphql = ["dep:async-graphql", "serde"]
 
 [dependencies]
 errlanes = { workspace = true }
+async-graphql = { workspace = true, optional = true }
 strum = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
@@ -30,3 +32,4 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+futures = { workspace = true }

@@ -40,6 +40,7 @@ tracing = "0.1.41"
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 serde = { version = "1.0", features = ["derive"] }
+async-graphql = { version = "8.0.0-rc.3", default-features = false }
 serde_json = "1.0"
 strum = { version = "0.28", features = ["derive"] }
 futures = "0.3.29"

@@ -182,7 +182,9 @@ pub trait StaticUnit: Unit {
 ///
 /// The fields come in this order. `name` is what is written next to the
 /// number when the quantity is stored (`{"number": "80", "unit":
-/// "ltv_percent"}`): lowercase, with `_` between words (not checked).
+/// "ltv_percent"}`): lowercase, with `_` between words (not checked). With
+/// the `graphql` feature the name is also the GraphQL scalar of the unit, in
+/// `PascalCase` (`LtvPercent`), so it must be unique within a schema.
 /// `per_one = 0` does not compile, nor does a `scale` outside `-38..=38`:
 ///
 /// ```compile_fail

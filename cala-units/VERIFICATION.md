@@ -80,8 +80,8 @@ are not functions: each checks that a trait impl's contract implies the
 trait's.
 
 Not part of the Creusot run (behind cargo features or `cfg(test)`):
-`serde_impls.rs`, `serde_calc.rs` (`serde`), `schema.rs`, `schema_calc.rs`
-(`json-schema`), `pg/numeric.rs`, `pg/units.rs` (`sqlx`), `pg/json.rs` (`sqlx`
+`serde_impls.rs`, `serde_calc.rs` (`serde`), `graphql.rs` (`graphql`),
+`schema.rs`, `schema_calc.rs` (`json-schema`), `pg/numeric.rs`, `pg/units.rs` (`sqlx`), `pg/json.rs` (`sqlx`
 with `serde`), and `std_traits.rs` (`cfg(not(creusot))`), which holds only what
 has no specification:
 
