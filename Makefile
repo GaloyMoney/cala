@@ -71,15 +71,23 @@ fuzz:
 # `creusot-prove` searches for proofs and rewrites why3find.proofs/. The time
 # budget is 5 s per goal: the bit-level lemmas behind `mul_wide` and `div_wide`
 # and the generated precision conversions need 1 to 3 s and are not split
-# further by the tactics. Replay scales each recorded time by the measured
-# prover velocity (`time` in why3find.json). `creusot-replay` checks the
-# committed proofs and is what `nix build .#cala-units-creusot` runs. Both
-# rewrite Cargo.lock: run `git checkout Cargo.lock` before committing.
+# further by the tactics. `creusot-replay` checks the committed proofs and is
+# what `nix build .#cala-units-creusot` runs. Both rewrite Cargo.lock: run
+# `git checkout Cargo.lock` before committing.
+#
+# Replay runs each recorded prover step again with a time limit, and finds no
+# new proof. The limit is the recorded time plus 20 %, rounded up to a quarter
+# of `--time`, times the prover velocity measured on the machine. With the
+# 10 s of why3find.json a step recorded at 1.9 s has 2.5 s, which a GitHub
+# runner does not always meet, on a different step each run. At 60 s every
+# step has at least 15 s. The limit only bounds the wait for a step that no
+# longer proves. The flake uses the same value: keep the two in step.
 CREUSOT_PROVE_ARGS := --why3find-arg=--fast --why3find-arg=50ms \
 	--why3find-arg=--time --why3find-arg=5s
+CREUSOT_REPLAY_ARGS := --why3find-arg=--time --why3find-arg=60s
 
 creusot-prove:
 	nix develop .#creusot -c cargo creusot $(CREUSOT_PROVE_ARGS)
 
 creusot-replay:
-	nix develop .#creusot -c cargo creusot --replay
+	nix develop .#creusot -c cargo creusot --replay $(CREUSOT_REPLAY_ARGS)

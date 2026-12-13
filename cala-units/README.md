@@ -116,7 +116,9 @@ at the end (see [Chaining with `Calc`](#chaining-with-calc)):
 | number `/` rate | the reciprocal rate |
 
 The same holds for quantities, which keep their unit, except that a rate
-changes it. Dividing two quantities of the same unit gives a pure `Rational`.
+changes it. The rate on the right of an amount may hold a `Rational` or a
+decimal (`Rate<Usd, Btc, DecimalAt<2>>`, `Rate<Usd, Btc, Decimal>`), with the
+same result. Dividing two quantities of the same unit gives a pure `Rational`.
 A unit known only at run time (`AnyCurrency`) is checked against the rate at
 run time: `UnitMismatch`.
 
@@ -198,6 +200,10 @@ let sats: Money<Btc> =
 // The same by name.
 let cents: Money<Usd> = one_btc.convert(spot)?.round(Rounding::TowardZero)?;
 
+// A stored rate is a decimal, and converts as it is.
+let stored: Rate<Usd, Btc, DecimalAt<2>> = Quantity::new(dec!(50_000.25, scale = 2), Per(Usd, Btc));
+let cents: Money<Usd> = Rounding::TowardZero.round(one_btc * stored)?;          // 5_000_025
+
 // A rate from two amounts.
 let implied: Rate<Usd, Btc> = cents.rate_per(one_btc)?;
 ```
@@ -248,7 +254,13 @@ natural scale, `scale = any;` gives it none (a floating decimal).
 | `Rational::from(1u64).checked_add(spread)` | `Rational`: a number takes the value of a numeric quantity |
 | `ratio.try_with_unit::<LtvPercent>()` | a ratio written in a numeric unit |
 | `ltv.try_into_ratio()` | the pure ratio |
+| `ltv.value_at::<2>()` | the value as a decimal: `80 %` is `0.80` |
 | `Share::try_from(fee_rate)` | a share in `0..=1` |
+
+`number()` of a numeric quantity is the count of the unit: `25` for `25 %`.
+Its value, `0.25`, is `value_at::<P>()`, a decimal with `P` places, or
+`value_to(scale)` for a scale known at run time. Both are exact: a value with
+no exact form at that scale is rejected, never rounded.
 
 A quantity never takes a bare number in `+` or `-` (`spread.checked_add(1)`
 does not compile), money is never multiplied by money, and a currency never
@@ -257,8 +269,10 @@ converts into a ratio.
 A constant in any unit whose value is in the type is written with `qty!`,
 checked when the program is built: `qty!(5, Percent)`, `qty!(80, LtvPercent)`
 (at the unit's natural scale), `qty!(5, Percent, scale = 4)`. `dec!` and
-`sdec!` take the same `scale = N`. A literal with more places than the scale
-does not build.
+`sdec!` take the same `scale = N` and then give a decimal with the scale in
+the type: `const ONE: DecimalAt<18> = dec!(1, scale = 18);`. Without a scale
+they give a `Decimal` at the places written (`dec!(0.050000)` has scale 6). A
+literal with more places than the scale does not build.
 
 ```rust
 const fn reserve_rate(category: Category) -> Quantity<Percent> {
@@ -276,6 +290,7 @@ static and runtime currencies convert into each other:
 let eighty = Rational::try_new(80, 1)?.of(Percent);
 let bp = eighty.try_with_unit::<BasisPoints>()?;                   // 8000 bp
 let ratio: Rational = eighty.try_into_ratio()?;                    // 4/5 (number() is 80)
+let value: DecimalAt<2> = eighty.value_at::<2>()?;                 // 0.80
 let again = ratio.try_with_unit::<Percent>()?;                     // 80 %
 
 let any: Money<AnyCurrency> = Money::<Usd>::from_minor(150).to_any();
@@ -419,6 +434,15 @@ in `PascalCase`, so `name` must be unique within a schema. `Money` and
 ## Also included
 
 - `split_share` and `allocate`: divide an amount with no unit lost.
+  `allocate` divides among weights, and `Leftover` says where the units go
+  that rounding down leaves over. Equal parts are equal weights:
+
+  ```rust
+  let cents = Money::<Usd>::from_minor(100);
+  cents.allocate(&[1; 6], Leftover::ToLast)?; // 16, 16, 16, 16, 16, 20
+  cents.allocate(&[1; 6], Leftover::Spread)?; // 16, 17, 17, 16, 17, 17
+  cents.allocate(&[1, 2], Leftover::ToLast)?; // 33, 67
+  ```
 - `AnnualRate`, `DayCount` and `InterestAccrual`: interest accrued exactly
   (`accrue` a period, then `total`) and rounded once.
 - Features `serde`, `sqlx`, `json-schema` and `graphql`.

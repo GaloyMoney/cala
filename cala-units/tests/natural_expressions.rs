@@ -3,11 +3,11 @@
 //! computed step by step.
 
 use cala_units::{
-    CalcError, Currency, CurrencyCode, Money, Operand, Per, Percent, Quantity, Rate, Rational,
-    Rounding, Share, Unsigned,
+    CalcError, Currency, CurrencyCode, Decimal, DecimalAt, Money, Operand, Per, Percent, Quantity,
+    Rate, Rational, Rounding, Share, Unsigned,
     aliases::{AnyMinorUnits, Satoshis, UsdCents},
     currencies::{Btc, Usd},
-    qty,
+    dec, qty,
 };
 
 cala_units::define_unit! {
@@ -110,6 +110,94 @@ fn a_run_time_currency_is_checked_against_the_rate() {
         (fiat * wrong_base).done(),
         Err(CalcError::UnitMismatch(_))
     ));
+}
+
+// A stored rate is a decimal: it is read from a feed, persisted and shown.
+// It is the right-hand side of `*` and `/` as it is, with the result of the
+// rational form.
+
+#[test]
+fn a_decimal_rate_converts_like_the_rational_one() {
+    let stored: Rate<Usd, Btc, DecimalAt<2>> =
+        Quantity::new(dec!(50_000.25, scale = 2), Per(Usd, Btc));
+    let exact = stored.with_rational_number();
+    let sats = Satoshis::from_minor(150_000_000);
+    let usd = UsdCents::from_minor(1_000_000);
+
+    assert_eq!(
+        (sats * stored).done().unwrap(),
+        (sats * exact).done().unwrap()
+    );
+    assert_eq!(
+        (usd / stored).done().unwrap(),
+        (usd / exact).done().unwrap()
+    );
+    let cents: UsdCents = Rounding::TowardZero.round(sats * stored).unwrap();
+    assert_eq!(cents, UsdCents::from_minor(7_500_037));
+    let back: Satoshis = Rounding::TowardZero.round(usd / stored).unwrap();
+    assert_eq!(back, Satoshis::from_minor(19_999_900));
+
+    // A scale known at run time, and as a step of a calculation.
+    let run_time: Rate<Usd, Btc, Decimal> = Quantity::new(dec!(50_000.25), Per(Usd, Btc));
+    assert_eq!(
+        (sats * run_time).done().unwrap(),
+        (sats * exact).done().unwrap()
+    );
+    let step: UsdCents = sats
+        .calc()
+        .mul(run_time)
+        .round(Rounding::TowardZero)
+        .done()
+        .unwrap();
+    assert_eq!(step, cents);
+    let step: Satoshis = usd
+        .calc()
+        .div(stored)
+        .round(Rounding::TowardZero)
+        .done()
+        .unwrap();
+    assert_eq!(step, back);
+    // The plain form.
+    assert_eq!(
+        usd.checked_div(stored).unwrap(),
+        (usd / exact).done().unwrap()
+    );
+}
+
+#[test]
+fn a_decimal_rate_is_checked_like_the_rational_one() {
+    let fiat = AnyMinorUnits::of_minor(CurrencyCode::USD, 1_000_000);
+    let usd_per_btc: Rate<CurrencyCode, Btc, Decimal> =
+        Quantity::new(dec!(50_000), Per(CurrencyCode::USD, Btc));
+    let sats: Satoshis = Rounding::TowardZero.round(fiat / usd_per_btc).unwrap();
+    assert_eq!(sats, Satoshis::from_minor(20_000_000));
+
+    let eur_per_btc: Rate<CurrencyCode, Btc, Decimal> =
+        Quantity::new(dec!(50_000), Per(CurrencyCode::Eur, Btc));
+    assert!(matches!(
+        Rounding::TowardZero.round::<Satoshis>(fiat / eur_per_btc),
+        Err(CalcError::UnitMismatch(_))
+    ));
+    let wrong_base: Rate<Btc, CurrencyCode, Decimal> =
+        Quantity::new(dec!(1), Per(Btc, CurrencyCode::Eur));
+    assert!(matches!(
+        (fiat * wrong_base).done(),
+        Err(CalcError::UnitMismatch(_))
+    ));
+
+    let zero: Rate<Usd, Btc, DecimalAt<2>> = Quantity::new(dec!(0, scale = 2), Per(Usd, Btc));
+    let usd = UsdCents::from_minor(100);
+    assert!(matches!(
+        (usd / zero).done(),
+        Err(CalcError::DivisionByZero(_))
+    ));
+    assert!(
+        (Satoshis::from_minor(1) * zero)
+            .done()
+            .unwrap()
+            .number()
+            .is_zero()
+    );
 }
 
 // ----------------------------------------------------- integers on the left
@@ -370,10 +458,20 @@ fn an_application_rate_type_is_an_operand() {
 
 #[test]
 fn literals_take_an_explicit_scale() {
-    let d = cala_units::dec!(0.05, scale = 6);
+    let d: cala_units::DecimalAt<6> = cala_units::dec!(0.05, scale = 6);
     assert_eq!((d.unscaled(), d.scale()), (50_000, 6));
-    let s = cala_units::sdec!(-0.05, scale = 6);
-    assert!(s.is_negative());
+    let s: cala_units::DecimalAt<6, cala_units::Signed> = cala_units::sdec!(-0.05, scale = 6);
+    assert_eq!((s.unscaled(), s.is_negative()), (50_000, true));
+    assert!(!cala_units::sdec!(-0, scale = 2).is_negative());
+    const ONE: cala_units::DecimalAt<18> = cala_units::dec!(1, scale = 18);
+    assert_eq!(ONE.unscaled(), 1_000_000_000_000_000_000);
+    assert_eq!(
+        cala_units::dec!(1.00, scale = 2),
+        cala_units::DecimalAt::<2>::from_unscaled(100)
+    );
+    // Without a scale the result is a `Decimal` at the places written.
+    let padded: cala_units::Decimal = cala_units::dec!(0.050000);
+    assert_eq!((padded.unscaled(), padded.scale()), (50_000, 6));
     let q: Quantity<Percent, cala_units::DecimalAt<4>> = qty!(5, Percent, scale = 4);
     assert_eq!(q.number().unscaled(), 50_000);
     let _: Money<Usd> = qty!(12.34, Usd);

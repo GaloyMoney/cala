@@ -11,23 +11,25 @@
           {
             "tactic": "split_vc",
             "children": [
-              { "prover": "alt-ergo", "time": 0.007 },
-              { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.009 },
               {
                 "tactic": "split_vc",
                 "children": [
-                  { "prover": "alt-ergo", "time": 0.01 },
+                  { "prover": "alt-ergo", "time": 0.009 },
                   {
                     "tactic": "split_vc",
-                    "children": [ { "prover": "cvc5", "time": 4.7 } ]
+                    "children": [ { "prover": "cvc5", "time": 0.439 } ]
                   }
                 ]
               },
+              { "prover": "z3", "time": 0.006 },
+              { "prover": "cvc5", "time": 0.095 },
+              { "prover": "alt-ergo", "time": 0.006 },
+              { "prover": "alt-ergo", "time": 0.006 },
               { "prover": "alt-ergo", "time": 0.008 },
-              { "prover": "alt-ergo", "time": 0.007 },
-              { "prover": "alt-ergo", "time": 0.009 },
-              { "prover": "alt-ergo", "time": 0.008 }
+              { "prover": "alt-ergo", "time": 0.006 }
             ]
           }
         ]

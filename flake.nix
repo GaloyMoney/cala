@@ -501,7 +501,9 @@
               mkdir -p "$HOME" "$CARGO_HOME"
               cp ${creusotVendor}/config.toml "$CARGO_HOME/config.toml"
               export CARGO_NET_OFFLINE=true
-              cargo creusot --replay
+              # `--time 60s` gives every recorded prover step at least 15 s
+              # (the Makefile says why, at `CREUSOT_REPLAY_ARGS`).
+              cargo creusot --replay --why3find-arg=--time --why3find-arg=60s
             '';
             installPhase = ''
               mkdir -p $out
