@@ -263,8 +263,10 @@ converts into a ratio.
 A constant in any unit whose value is in the type is written with `qty!`,
 checked when the program is built: `qty!(5, Percent)`, `qty!(80, LtvPercent)`
 (at the unit's natural scale), `qty!(5, Percent, scale = 4)`. `dec!` and
-`sdec!` take the same `scale = N`. A literal with more places than the scale
-does not build.
+`sdec!` take the same `scale = N` and then give a decimal with the scale in
+the type: `const ONE: DecimalAt<18> = dec!(1, scale = 18);`. Without a scale
+they give a `Decimal` at the places written (`dec!(0.050000)` has scale 6). A
+literal with more places than the scale does not build.
 
 ```rust
 const fn reserve_rate(category: Category) -> Quantity<Percent> {

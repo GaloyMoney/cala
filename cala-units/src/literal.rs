@@ -1,5 +1,5 @@
-//! Decimal literals checked at compile time: [`dec!`](crate::dec) and
-//! [`sdec!`](crate::sdec).
+//! Decimal literals checked at compile time: [`dec!`](crate::dec),
+//! [`sdec!`](crate::sdec) and [`qty!`](crate::qty).
 //!
 //! The parser is a `const fn`, so a literal is parsed while the program is
 //! built and a bad one does not build. It accepts what `FromStr` accepts
@@ -124,23 +124,30 @@ pub(crate) const fn literal_units_at(units: u128, exponent: u8, target: i8) -> O
 /// let _ = cala_units::dec!(1e5);
 /// ```
 ///
-/// `scale = N` gives the scale explicitly; a literal with more places does
-/// not build:
+/// `scale = N` gives a decimal whose scale is in the type, a
+/// [`DecimalAt<N>`](crate::DecimalAt), as `scale = N` does in
+/// [`qty!`](crate::qty). A literal with more places does not build:
 ///
 /// ```
-/// use cala_units::{dec, Decimal};
-/// const RATE: Decimal = dec!(0.05, scale = 6);
-/// assert_eq!((RATE.unscaled(), RATE.scale()), (50_000, 6));
+/// use cala_units::{dec, DecimalAt};
+/// const ONE: DecimalAt<18> = dec!(1, scale = 18);
+/// assert_eq!(ONE.unscaled(), 1_000_000_000_000_000_000);
+/// assert_eq!(dec!(1.00, scale = 2), DecimalAt::<2>::from_unscaled(100));
 /// ```
 ///
 /// ```compile_fail
 /// let _ = cala_units::dec!(0.055, scale = 2);
 /// ```
+///
+/// A [`Decimal`](crate::Decimal) with padding is written with the padding:
+/// `dec!(0.050000)` has scale 6.
 #[macro_export]
 macro_rules! dec {
     ($value:literal, scale = $scale:literal $(,)?) => {
         const {
-            match $crate::Decimal::parse_literal_scaled(stringify!($value), $scale) {
+            match <$crate::FixedPoint<$crate::AtScale<$scale>, $crate::Unsigned>>::parse_literal_at(
+                stringify!($value),
+            ) {
                 Some(value) => value,
                 None => panic!("not a non-negative decimal literal with at most `scale` places"),
             }
@@ -171,20 +178,24 @@ macro_rules! dec {
 /// let _ = cala_units::sdec!(1.2.3);
 /// ```
 ///
-/// `scale = N` gives the scale explicitly:
+/// `scale = N` gives a signed decimal whose scale is in the type, a
+/// [`DecimalAt<N, Signed>`](crate::DecimalAt), as in [`dec!`](crate::dec):
 ///
 /// ```
-/// use cala_units::{sdec, SignedDecimal};
-/// const LOSS: SignedDecimal = sdec!(-0.05, scale = 6);
-/// assert_eq!((LOSS.unscaled(), LOSS.scale(), LOSS.is_negative()), (50_000, 6, true));
+/// use cala_units::{sdec, DecimalAt, Signed};
+/// const LOSS: DecimalAt<6, Signed> = sdec!(-0.05, scale = 6);
+/// assert_eq!((LOSS.unscaled(), LOSS.is_negative()), (50_000, true));
+/// ```
+///
+/// ```compile_fail
+/// let _ = cala_units::sdec!(-0.055, scale = 2);
 /// ```
 #[macro_export]
 macro_rules! sdec {
     (- $value:literal, scale = $scale:literal $(,)?) => {
         const {
-            match $crate::SignedDecimal::parse_literal_scaled(
+            match <$crate::FixedPoint<$crate::AtScale<$scale>, $crate::Signed>>::parse_literal_at(
                 concat!("-", stringify!($value)),
-                $scale,
             ) {
                 Some(value) => value,
                 None => panic!("not a decimal literal with at most `scale` places"),
@@ -193,7 +204,9 @@ macro_rules! sdec {
     };
     ($value:literal, scale = $scale:literal $(,)?) => {
         const {
-            match $crate::SignedDecimal::parse_literal_scaled(stringify!($value), $scale) {
+            match <$crate::FixedPoint<$crate::AtScale<$scale>, $crate::Signed>>::parse_literal_at(
+                stringify!($value),
+            ) {
                 Some(value) => value,
                 None => panic!("not a decimal literal with at most `scale` places"),
             }

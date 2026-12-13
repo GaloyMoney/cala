@@ -370,10 +370,20 @@ fn an_application_rate_type_is_an_operand() {
 
 #[test]
 fn literals_take_an_explicit_scale() {
-    let d = cala_units::dec!(0.05, scale = 6);
+    let d: cala_units::DecimalAt<6> = cala_units::dec!(0.05, scale = 6);
     assert_eq!((d.unscaled(), d.scale()), (50_000, 6));
-    let s = cala_units::sdec!(-0.05, scale = 6);
-    assert!(s.is_negative());
+    let s: cala_units::DecimalAt<6, cala_units::Signed> = cala_units::sdec!(-0.05, scale = 6);
+    assert_eq!((s.unscaled(), s.is_negative()), (50_000, true));
+    assert!(!cala_units::sdec!(-0, scale = 2).is_negative());
+    const ONE: cala_units::DecimalAt<18> = cala_units::dec!(1, scale = 18);
+    assert_eq!(ONE.unscaled(), 1_000_000_000_000_000_000);
+    assert_eq!(
+        cala_units::dec!(1.00, scale = 2),
+        cala_units::DecimalAt::<2>::from_unscaled(100)
+    );
+    // Without a scale the result is a `Decimal` at the places written.
+    let padded: cala_units::Decimal = cala_units::dec!(0.050000);
+    assert_eq!((padded.unscaled(), padded.scale()), (50_000, 6));
     let q: Quantity<Percent, cala_units::DecimalAt<4>> = qty!(5, Percent, scale = 4);
     assert_eq!(q.number().unscaled(), 50_000);
     let _: Money<Usd> = qty!(12.34, Usd);

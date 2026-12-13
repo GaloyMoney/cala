@@ -1808,7 +1808,9 @@ impl<const N: i8> FixedPoint<AtScale<N>, Unsigned> {
 
 impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
     /// The value of a decimal literal at the scale of the type, or for a
-    /// scale on the instance at the places written, for [`qty!`](crate::qty).
+    /// scale on the instance at the places written, for [`qty!`](crate::qty)
+    /// and the `scale =` form of [`dec!`](crate::dec) and
+    /// [`sdec!`](crate::sdec).
     /// `None` when `text` is not a decimal, has more places than the scale,
     /// does not fit, or is negative for an unsigned number.
     #[doc(hidden)]
@@ -1971,33 +1973,6 @@ impl<S: Sign> FixedPoint<AnyScale, S> {
                         scale: AnyScale::from_exponent(exponent),
                         sign: PhantomData,
                     })
-                }
-            }
-            None => None,
-        }
-    }
-
-    /// The value of a decimal literal at the scale `scale`, for the
-    /// `scale =` form of [`dec!`](crate::dec) and [`sdec!`](crate::sdec).
-    /// `None` when `text` is not a decimal, has more places than `scale`,
-    /// does not fit, or is negative for an unsigned number.
-    #[doc(hidden)]
-    #[cfg_attr(creusot, trusted)]
-    pub const fn parse_literal_scaled(text: &str, scale: i8) -> Option<Self> {
-        match crate::literal::parse_literal(text) {
-            Some((negative, units, exponent)) => {
-                match crate::literal::literal_units_at(units, exponent, scale) {
-                    Some(units) if !(negative && units != 0 && !S::SIGNED) => {
-                        let exponent = stored_exponent(scale);
-                        Some(Self {
-                            units,
-                            exponent,
-                            negative: negative && units != 0,
-                            scale: AnyScale::from_exponent(exponent),
-                            sign: PhantomData,
-                        })
-                    }
-                    _ => None,
                 }
             }
             None => None,
