@@ -116,7 +116,9 @@ at the end (see [Chaining with `Calc`](#chaining-with-calc)):
 | number `/` rate | the reciprocal rate |
 
 The same holds for quantities, which keep their unit, except that a rate
-changes it. Dividing two quantities of the same unit gives a pure `Rational`.
+changes it. The rate on the right of an amount may hold a `Rational` or a
+decimal (`Rate<Usd, Btc, DecimalAt<2>>`, `Rate<Usd, Btc, Decimal>`), with the
+same result. Dividing two quantities of the same unit gives a pure `Rational`.
 A unit known only at run time (`AnyCurrency`) is checked against the rate at
 run time: `UnitMismatch`.
 
@@ -197,6 +199,10 @@ let sats: Money<Btc> =
 
 // The same by name.
 let cents: Money<Usd> = one_btc.convert(spot)?.round(Rounding::TowardZero)?;
+
+// A stored rate is a decimal, and converts as it is.
+let stored: Rate<Usd, Btc, DecimalAt<2>> = Quantity::new(dec!(50_000.25, scale = 2), Per(Usd, Btc));
+let cents: Money<Usd> = Rounding::TowardZero.round(one_btc * stored)?;          // 5_000_025
 
 // A rate from two amounts.
 let implied: Rate<Usd, Btc> = cents.rate_per(one_btc)?;

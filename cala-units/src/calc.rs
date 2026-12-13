@@ -417,6 +417,48 @@ impl<C: Unit, D: Unit, S: Sign, N: Number<S>> QuantityTimes<Per<D, C>, NotNumeri
     }
 }
 
+// An amount times a rate whose number is a decimal, as a stored rate is:
+// the same conversion on the exact value of the rate.
+impl<C: Unit, D: Unit, S: Sign, N: Number<S>, Sc: Scale>
+    QuantityTimes<Per<D, C>, NotNumeric, FixedPoint<Sc, S>> for Quantity<C, N>
+{
+    type Output = Quantity<D, Rational<S>>;
+    type Rejection = QuantityRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn times_log(
+        self,
+        rhs: Quantity<Per<D, C>, FixedPoint<Sc, S>>,
+        result: Result<Quantity<D, Rational<S>>, QuantityRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => rhs.unit_log().1.same_log(self.unit_log())
+                    && r.unit_log() == rhs.unit_log().0
+                    && exists<a: Rational<S>, b: Rational<S>> self.number_log().is_value_log(a)
+                        && rhs.number_log().is_value_log(b)
+                        && r.number_log().snum_log() * (a.den_log() * b.den_log())
+                            == (a.snum_log() * b.snum_log()) * r.number_log().den_log(),
+                Err(QuantityRejection::UnitMismatch(_)) =>
+                    !rhs.unit_log().1.same_log(self.unit_log()),
+                Err(QuantityRejection::Overflow(_)) => rhs.unit_log().1.same_log(self.unit_log()),
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(self.times_log(rhs, result)))]
+    fn times(
+        self,
+        rhs: Quantity<Per<D, C>, FixedPoint<Sc, S>>,
+    ) -> Result<Quantity<D, Rational<S>>, QuantityRejection> {
+        let rate = rhs.with_rational_number();
+        proof_assert!(rate.unit_log() == rhs.unit_log());
+        proof_assert!(rhs.number_log().is_value_log(rate.number_log()));
+        <Self as QuantityTimes<Per<D, C>, NotNumeric, Rational<S>>>::times(self, rate)
+    }
+}
+
 // Division.
 
 // A pure number divided by a pure number. Listed by type, as for `*`.

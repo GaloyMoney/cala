@@ -1,0 +1,13 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_times_Quantity_C_N": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_times_Quantity_C_N'0": { "prover": "cvc5", "time": 0.011 },
+      "vc_with_rational_number_Per_D_C": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      }
+    }
+  }
+}

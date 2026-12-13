@@ -566,6 +566,63 @@ impl<Q: Unit, B: Unit, S: Sign, N: Number<S>> DividedBy<Per<Q, B>, NotNumeric, N
     }
 }
 
+// The divisor is a rate whose number is a decimal, as a stored rate is: the
+// same division on the exact value of the rate.
+impl<Q: Unit, B: Unit, S: Sign, N: Number<S>, Sc: Scale>
+    DividedBy<Per<Q, B>, NotNumeric, N, FixedPoint<Sc, S>, S> for Q
+{
+    type Output = Quantity<B, Rational<S>>;
+    type Rejection = QuantityDivRejection;
+
+    #[cfg(creusot)]
+    #[logic(open)]
+    fn quotient_log(
+        dividend: Quantity<Q, N>,
+        divisor: Quantity<Per<Q, B>, FixedPoint<Sc, S>>,
+        result: Result<Quantity<B, Rational<S>>, QuantityDivRejection>,
+    ) -> bool {
+        pearlite! {
+            match result {
+                Ok(r) => divisor.unit_log().0.same_log(dividend.unit_log())
+                    && r.unit_log() == divisor.unit_log().1
+                    && exists<a: Rational<S>, b: Rational<S>>
+                        dividend.number_log().is_value_log(a)
+                        && divisor.number_log().is_value_log(b)
+                        && r.number_log().snum_log() * (a.den_log() * b.snum_log())
+                            == (a.snum_log() * b.den_log()) * r.number_log().den_log(),
+                Err(QuantityDivRejection::UnitMismatch(_)) =>
+                    !divisor.unit_log().0.same_log(dividend.unit_log()),
+                Err(QuantityDivRejection::DivisionByZero(_)) =>
+                    divisor.unit_log().0.same_log(dividend.unit_log())
+                    && divisor.number_log().value38() == 0,
+                Err(QuantityDivRejection::Overflow(_)) =>
+                    divisor.unit_log().0.same_log(dividend.unit_log())
+                    && divisor.number_log().value38() != 0,
+            }
+        }
+    }
+
+    #[cfg_attr(creusot, ensures(Self::quotient_log(dividend, divisor, result)))]
+    fn divide_by(
+        dividend: Quantity<Q, N>,
+        divisor: Quantity<Per<Q, B>, FixedPoint<Sc, S>>,
+    ) -> Result<Quantity<B, Rational<S>>, QuantityDivRejection> {
+        let rate = divisor.with_rational_number();
+        proof_assert!(rate.unit_log() == divisor.unit_log());
+        proof_assert!(divisor.number_log().is_value_log(rate.number_log()));
+        // The rate is zero exactly when its decimal is.
+        #[cfg(creusot)]
+        let b = rate.number();
+        proof_assert!({
+            b.lemma_invariant();
+            b == rate.number_log() && b.den_log() >= 1
+        });
+        proof_assert!(pow10_spec(38) > 0);
+        proof_assert!((rate.number_log().num_log() == 0) == (divisor.number_log().value38() == 0));
+        <Q as DividedBy<Per<Q, B>, NotNumeric, N, Rational<S>, S>>::divide_by(dividend, rate)
+    }
+}
+
 impl<U, V, S: Sign, N: Number<S>, M: Number<S>> Divisor<U, N, S> for Quantity<V, M>
 where
     U: Unit + DividedBy<V, <V as Unit>::Numeric, N, M, S>,
