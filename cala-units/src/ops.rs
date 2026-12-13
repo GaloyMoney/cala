@@ -1635,7 +1635,17 @@ impl<Sc: Scale, S: Sign, V: NumericUnit, M: Number<S>> Multiplier<FixedPoint<Sc,
         match self.try_value() {
             Ok(b) => {
                 let a = Number::<S>::to_rational(number);
-                a.mul_core(b)
+                let product = a.mul_core(b);
+                // The two values are the witnesses of `product_log`.
+                proof_assert!(number.is_value_log(a) && self.pure_value_log(b));
+                proof_assert!(match product {
+                    Ok(r) =>
+                        r.snum_log() * (a.den_log() * b.den_log())
+                            == (a.snum_log() * b.snum_log()) * r.den_log(),
+                    Err(_) =>
+                        crate::mul_overflows(a.num_log(), a.den_log(), b.num_log(), b.den_log()),
+                });
+                product
             }
             Err(e) => Err(e),
         }
@@ -1668,7 +1678,26 @@ impl<Sc: Scale, S: Sign, V: NumericUnit, M: Number<S>> Addend<Sc, S> for Quantit
     #[cfg_attr(creusot, ensures(self.sum_log(lhs, result)))]
     fn add_to(self, lhs: FixedPoint<Sc, S>) -> Result<Rational<S>, Overflow> {
         match self.try_value() {
-            Ok(b) => Rational::from(lhs).add_core(b),
+            Ok(b) => {
+                let a = Rational::from(lhs);
+                let sum = a.add_core(b);
+                // The two values are the witnesses of `sum_log`.
+                proof_assert!(lhs.is_value_log(a) && self.pure_value_log(b));
+                proof_assert!(match sum {
+                    Ok(r) =>
+                        r.snum_log() * (a.den_log() * b.den_log())
+                            == (a.snum_log() * b.den_log() + b.snum_log() * a.den_log())
+                                * r.den_log(),
+                    Err(_) => crate::sum_overflows(
+                        a.num_log(),
+                        a.den_log(),
+                        b.num_log(),
+                        b.den_log(),
+                        a.negative_log() == b.negative_log()
+                    ),
+                });
+                sum
+            }
             Err(e) => Err(e),
         }
     }
@@ -1709,7 +1738,27 @@ impl<Sc: Scale, V: NumericUnit, M: Number<Unsigned>> Subtrahend<Sc, Unsigned> fo
     #[cfg_attr(creusot, ensures(self.difference_log(lhs, result)))]
     fn sub_from(self, lhs: FixedPoint<Sc, Unsigned>) -> Result<Rational<Unsigned>, SubRejection> {
         match self.try_value() {
-            Ok(b) => Rational::from(lhs).sub_core(b),
+            Ok(b) => {
+                let a = Rational::from(lhs);
+                let difference = a.sub_core(b);
+                // The two values are the witnesses of `difference_log`.
+                proof_assert!(lhs.is_value_log(a) && self.pure_value_log(b));
+                proof_assert!(match difference {
+                    Ok(r) =>
+                        r.num_log() * (a.den_log() * b.den_log())
+                            == (a.num_log() * b.den_log() - b.num_log() * a.den_log()) * r.den_log(),
+                    Err(SubRejection::Overflow(_)) => crate::sum_overflows(
+                        a.num_log(),
+                        a.den_log(),
+                        b.num_log(),
+                        b.den_log(),
+                        false
+                    ),
+                    Err(SubRejection::Negative(_)) =>
+                        a.num_log() * b.den_log() < b.num_log() * a.den_log(),
+                });
+                difference
+            }
             Err(e) => Err(SubRejection::Overflow(e)),
         }
     }
@@ -1747,7 +1796,26 @@ impl<Sc: Scale, V: NumericUnit, M: Number<Signed>> Subtrahend<Sc, Signed> for Qu
     #[cfg_attr(creusot, ensures(self.difference_log(lhs, result)))]
     fn sub_from(self, lhs: FixedPoint<Sc, Signed>) -> Result<Rational<Signed>, Overflow> {
         match self.try_value() {
-            Ok(b) => Rational::from(lhs).sub_signed_core(b),
+            Ok(b) => {
+                let a = Rational::from(lhs);
+                let difference = a.sub_signed_core(b);
+                // The two values are the witnesses of `difference_log`.
+                proof_assert!(lhs.is_value_log(a) && self.pure_value_log(b));
+                proof_assert!(match difference {
+                    Ok(r) =>
+                        r.snum_log() * (a.den_log() * b.den_log())
+                            == (a.snum_log() * b.den_log() - b.snum_log() * a.den_log())
+                                * r.den_log(),
+                    Err(_) => crate::sum_overflows(
+                        a.num_log(),
+                        a.den_log(),
+                        b.num_log(),
+                        b.den_log(),
+                        a.negative_log() == (!b.negative_log() && b.num_log() != 0)
+                    ),
+                });
+                difference
+            }
             Err(e) => Err(e),
         }
     }
