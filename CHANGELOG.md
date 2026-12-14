@@ -1,3 +1,11 @@
+# [cala release v0.39.4](https://github.com/GaloyMoney/cala/releases/tag/0.39.4)
+
+
+
+### Features
+
+- Add find_latest_for_accounts(_in_op) with EntryTypeFilter (#972)
+
 # [cala release v0.39.3](https://github.com/GaloyMoney/cala/releases/tag/0.39.3)
 
 
