@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::error::CalaFault;
 use crate::primitives::{AccountId, AccountSetId, EntryId, JournalId, TransactionId};
 use es_entity::*;
@@ -220,5 +222,129 @@ impl EntryRepo {
             end_cursor,
             first,
         ))
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "entry.find_latest_for_accounts",
+        skip_all
+    )]
+    pub(super) async fn find_latest_for_accounts(
+        &self,
+        journal_id: JournalId,
+        account_ids: &[AccountId],
+        filter: EntryTypeFilter<'_>,
+    ) -> Result<HashMap<AccountId, Entry>, CalaFault> {
+        self.find_latest_for_accounts_in_op(&self.pool, journal_id, account_ids, filter)
+            .await
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "entry.find_latest_for_accounts_in_op",
+        skip_all
+    )]
+    pub(super) async fn find_latest_for_accounts_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        journal_id: JournalId,
+        account_ids: &[AccountId],
+        filter: EntryTypeFilter<'_>,
+    ) -> Result<HashMap<AccountId, Entry>, CalaFault> {
+        if account_ids.is_empty() || matches!(filter, EntryTypeFilter::Include(&[])) {
+            return Ok(HashMap::new());
+        }
+
+        let mut ids: Vec<uuid::Uuid> = account_ids.iter().map(uuid::Uuid::from).collect();
+        ids.sort_unstable();
+        ids.dedup();
+
+        let (entries, _) = match filter {
+            EntryTypeFilter::Any | EntryTypeFilter::Exclude(&[]) => {
+                es_entity::es_query!(
+                    entity = Entry,
+                    r#"
+                    SELECT created_at, id
+                    FROM cala_entries
+                    WHERE id IN (
+                        SELECT latest.id
+                        FROM UNNEST($1::uuid[]) AS a(account_id)
+                        CROSS JOIN LATERAL (
+                            SELECT e.id
+                            FROM cala_entries e
+                            WHERE e.account_id = a.account_id
+                              AND e.journal_id = $2
+                            ORDER BY e.created_at DESC, e.id DESC
+                            LIMIT 1
+                        ) latest
+                    )"#,
+                    &ids as &[uuid::Uuid],
+                    journal_id as JournalId,
+                )
+                .fetch_n(op, usize::MAX)
+                .await?
+            }
+            EntryTypeFilter::Include(entry_types) => {
+                es_entity::es_query!(
+                    entity = Entry,
+                    r#"
+                    SELECT created_at, id
+                    FROM cala_entries
+                    WHERE id IN (
+                        SELECT latest.id
+                        FROM UNNEST($1::uuid[]) AS a(account_id)
+                        CROSS JOIN LATERAL (
+                            SELECT e.id
+                            FROM cala_entries e
+                            JOIN cala_entry_events ev
+                              ON ev.id = e.id AND ev.sequence = 1
+                            WHERE e.account_id = a.account_id
+                              AND e.journal_id = $2
+                              AND (ev.event->'values'->>'entry_type') = ANY($3::text[])
+                            ORDER BY e.created_at DESC, e.id DESC
+                            LIMIT 1
+                        ) latest
+                    )"#,
+                    &ids as &[uuid::Uuid],
+                    journal_id as JournalId,
+                    entry_types as &[&str],
+                )
+                .fetch_n(op, usize::MAX)
+                .await?
+            }
+            EntryTypeFilter::Exclude(entry_types) => {
+                es_entity::es_query!(
+                    entity = Entry,
+                    r#"
+                    SELECT created_at, id
+                    FROM cala_entries
+                    WHERE id IN (
+                        SELECT latest.id
+                        FROM UNNEST($1::uuid[]) AS a(account_id)
+                        CROSS JOIN LATERAL (
+                            SELECT e.id
+                            FROM cala_entries e
+                            JOIN cala_entry_events ev
+                              ON ev.id = e.id AND ev.sequence = 1
+                            WHERE e.account_id = a.account_id
+                              AND e.journal_id = $2
+                              AND COALESCE(ev.event->'values'->>'entry_type', '') <> ALL($3::text[])
+                            ORDER BY e.created_at DESC, e.id DESC
+                            LIMIT 1
+                        ) latest
+                    )"#,
+                    &ids as &[uuid::Uuid],
+                    journal_id as JournalId,
+                    entry_types as &[&str],
+                )
+                .fetch_n(op, usize::MAX)
+                .await?
+            }
+        };
+
+        Ok(entries
+            .into_iter()
+            .map(|entry| (entry.values().account_id, entry))
+            .collect())
     }
 }

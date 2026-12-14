@@ -53,6 +53,49 @@ impl Entries {
         self.repo.find_all_in_op(op, entry_ids).await
     }
 
+    /// Find the latest entry (ordered by `(created_at DESC, id DESC)`) matching
+    /// `filter` for each account in `account_ids` within `journal_id`.
+    ///
+    /// Accounts with no matching entries are omitted from the returned map.
+    /// Duplicate `AccountId`s in `account_ids` are deduplicated.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.entries.find_latest_for_accounts",
+        skip(self, account_ids, filter),
+        fields(journal_id = %journal_id, account_ids_count = account_ids.len())
+    )]
+    pub async fn find_latest_for_accounts(
+        &self,
+        journal_id: JournalId,
+        account_ids: &[AccountId],
+        filter: EntryTypeFilter<'_>,
+    ) -> Result<HashMap<AccountId, Entry>, CalaFault> {
+        self.repo
+            .find_latest_for_accounts(journal_id, account_ids, filter)
+            .await
+    }
+
+    /// Transactional variant of [`Self::find_latest_for_accounts`] executing on
+    /// `op` so uncommitted entries written earlier in the same transaction are
+    /// visible.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.entries.find_latest_for_accounts_in_op",
+        skip(self, op, account_ids, filter),
+        fields(journal_id = %journal_id, account_ids_count = account_ids.len())
+    )]
+    pub async fn find_latest_for_accounts_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        journal_id: JournalId,
+        account_ids: &[AccountId],
+        filter: EntryTypeFilter<'_>,
+    ) -> Result<HashMap<AccountId, Entry>, CalaFault> {
+        self.repo
+            .find_latest_for_accounts_in_op(op, journal_id, account_ids, filter)
+            .await
+    }
+
     #[es_entity::errlanes::instrument(
         level = "debug",
         name = "cala_ledger.entries.list_for_account_id",
