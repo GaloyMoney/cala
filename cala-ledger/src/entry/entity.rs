@@ -19,6 +19,20 @@ pub struct EntriesFilter {
     pub effective_to: Option<chrono::NaiveDate>,
 }
 
+/// Filter on [`EntryValues::entry_type`] when querying entries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EntryTypeFilter<'a> {
+    /// Match entries of any `entry_type`.
+    #[default]
+    Any,
+    /// Match only entries whose `entry_type` is present in the slice.
+    /// An empty slice matches no entries.
+    Include(&'a [&'a str]),
+    /// Match only entries whose `entry_type` is not present in the slice.
+    /// An empty slice matches all entries.
+    Exclude(&'a [&'a str]),
+}
+
 #[derive(EsEvent, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
