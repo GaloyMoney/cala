@@ -1,3 +1,11 @@
+# [cala release v0.40.0](https://github.com/GaloyMoney/cala/releases/tag/0.40.0)
+
+
+
+### Miscellaneous Tasks
+
+- [**breaking**] Introduce own migrator (#943)
+
 # [cala release v0.39.4](https://github.com/GaloyMoney/cala/releases/tag/0.39.4)
 
 
