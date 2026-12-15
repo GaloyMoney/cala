@@ -110,6 +110,7 @@
         process-compose
         bc
         jq
+        python3
       ];
 
       pgPort = 5432;
@@ -334,6 +335,7 @@
       perf-runner = pkgs.writeShellScriptBin "perf-runner" ''
         set -e
 
+        export SQLX_OFFLINE=true
         export PATH="${pkgs.lib.makeBinPath [
           pkgs.sqlx-cli
           pkgs.coreutils
@@ -442,6 +444,7 @@
       nextest-runner = pkgs.writeShellScriptBin "nextest-runner" ''
         set -e
 
+        export SQLX_OFFLINE=true
         export PATH="${pkgs.lib.makeBinPath [
           pkgs.sqlx-cli
           pkgs.cargo-nextest
