@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                WITH RECURSIVE balance_ids AS (\n                    SELECT DISTINCT journal_id, account_id, currency\n                    FROM UNNEST($1::uuid[], $2::uuid[], $3::text[])\n                        AS v(journal_id, account_id, currency)\n                ),\n                targets AS (\n                    SELECT\n                        b.journal_id,\n                        b.account_id,\n                        b.currency,\n                        a.normal_balance_type,\n                        a.eventually_consistent,\n                        a.is_account_set,\n                        c.latest_values\n                    FROM balance_ids b\n                    JOIN cala_accounts a\n                      ON a.id = b.account_id\n                    LEFT JOIN cala_current_balances c\n                      ON c.journal_id = b.journal_id\n                     AND c.account_id = b.account_id\n                     AND c.currency = b.currency\n                ),\n                set_journals AS (\n                    SELECT DISTINCT t.journal_id, t.currency\n                    FROM targets t\n                    WHERE t.eventually_consistent = TRUE\n                      AND t.is_account_set = TRUE\n                ),\n                distinct_leaves AS (\n                    SELECT DISTINCT p.journal_id, p.currency, p.account_id\n                    FROM set_journals sj\n                    JOIN cala_ec_pending_entries p\n                      ON p.journal_id = sj.journal_id\n                     AND p.currency = sj.currency\n                ),\n                ancestors AS (\n                    SELECT d.journal_id, d.currency, m.member_account_id AS leaf_id, m.account_set_id\n                    FROM distinct_leaves d\n                    JOIN cala_account_set_member_accounts m\n                      ON m.member_account_id = d.account_id\n                    UNION\n                    SELECT a.journal_id, a.currency, a.leaf_id, e.account_set_id\n                    FROM ancestors a\n                    JOIN cala_account_set_member_account_sets e\n                      ON e.member_account_set_id = a.account_set_id\n                ),\n                set_pending_leaves AS (\n                    SELECT DISTINCT a.journal_id, a.currency, a.account_set_id, a.leaf_id\n                    FROM ancestors a\n                    JOIN targets t\n                      ON t.eventually_consistent = TRUE\n                     AND t.is_account_set = TRUE\n                     AND t.journal_id = a.journal_id\n                     AND t.currency = a.currency\n                     AND t.account_id = a.account_set_id\n                    JOIN cala_account_sets s\n                      ON s.id = a.account_set_id\n                     AND s.journal_id = a.journal_id\n                ),\n                pending_by_target AS (\n                    SELECT t.journal_id, t.account_id, t.currency, p.entry_id, p.created_at\n                    FROM targets t\n                    JOIN cala_ec_pending_entries p\n                      ON t.eventually_consistent = TRUE\n                     AND t.is_account_set = FALSE\n                     AND p.journal_id = t.journal_id\n                     AND p.currency = t.currency\n                     AND p.account_id = t.account_id\n                    UNION ALL\n                    SELECT l.journal_id, l.account_set_id AS account_id, l.currency, p.entry_id, p.created_at\n                    FROM set_pending_leaves l\n                    JOIN cala_ec_pending_entries p\n                      ON p.journal_id = l.journal_id\n                     AND p.currency = l.currency\n                     AND p.account_id = l.leaf_id\n                )\n                SELECT\n                    t.account_id AS \"account_id!: AccountId\",\n                    t.normal_balance_type AS \"normal_balance_type!: DebitOrCredit\",\n                    t.latest_values AS \"latest_values?: serde_json::Value\",\n                    (\n                        SELECT jsonb_agg(\n                            jsonb_build_array(pe.created_at, ev.event -> 'values')\n                            ORDER BY pe.created_at ASC, pe.entry_id ASC\n                        )\n                        FROM pending_by_target pe\n                        JOIN cala_entry_events ev\n                          ON ev.id = pe.entry_id\n                         AND ev.sequence = 1\n                        WHERE pe.journal_id = t.journal_id\n                          AND pe.account_id = t.account_id\n                          AND pe.currency = t.currency\n                    ) AS \"pending_entries\"\n                FROM targets t\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id!: AccountId",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "normal_balance_type!: DebitOrCredit",
+        "type_info": {
+          "Custom": {
+            "name": "debitorcredit",
+            "kind": {
+              "Enum": [
+                "debit",
+                "credit"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "cala_accounts",
+            "name": "normal_balance_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "latest_values?: serde_json::Value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "cala_current_balances",
+            "name": "latest_values"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pending_entries",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "94606565b4557203ba315186c4924f456324486283994767949dadf5b38087d3"
+}
