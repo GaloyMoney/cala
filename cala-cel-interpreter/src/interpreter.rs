@@ -96,27 +96,41 @@ impl CelExpression {
         })?)
     }
 
-    #[instrument(name = "cel.evaluate", level = "debug", skip_all, fields(expression = %self.source, context = tracing::field::Empty, result = tracing::field::Empty), err(level = tracing::Level::WARN))]
     pub fn evaluate(&self, ctx: &CelContext) -> Result<CelValue, CelConversionRejection> {
-        let span = tracing::Span::current();
-        if !span.is_disabled() {
+        let span = tracing::debug_span!(
+            "cel.evaluate",
+            expression = %self.source,
+            context = tracing::field::Empty,
+            result = tracing::field::Empty,
+        );
+        let _enter = span.enter();
+        let enabled = !span.is_disabled();
+        if enabled {
             let context_debug = ctx.debug_context();
             if !context_debug.is_empty() {
                 span.record("context", &context_debug);
             }
         }
 
-        let value = self
-            .program
-            .execute(ctx.inner())
-            .map_err(|e| CelConversionRejection::from_execution(e, &self.source))?;
-        let result = CelValue::from_cel_value(value, &self.source)?;
+        let outcome = (|| {
+            let value = self
+                .program
+                .execute(ctx.inner())
+                .map_err(|e| CelConversionRejection::from_execution(e, &self.source))?;
+            CelValue::from_cel_value(value, &self.source)
+        })();
 
-        if !span.is_disabled() {
-            span.record("result", format!("{:?}", result));
+        match &outcome {
+            Ok(result) if enabled => {
+                span.record("result", format!("{:?}", result));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error);
+            }
         }
 
-        Ok(result)
+        outcome
     }
 }
 
@@ -518,6 +532,12 @@ mod tests {
         context.add_variable("x", 41i64);
 
         let result = tracing::subscriber::with_default(subscriber, || {
+            let parent = tracing::info_span!(
+                "caller.parent",
+                context = tracing::field::Empty,
+                result = tracing::field::Empty,
+            );
+            let _enter = parent.enter();
             expression.evaluate(&context).unwrap()
         });
         assert_eq!(result, CelValue::Int(42));
@@ -529,6 +549,16 @@ mod tests {
                 .iter()
                 .any(|(_, span)| span.name == "cel.evaluate"),
             "expected no cel.evaluate span at INFO level"
+        );
+        let (_, parent) = telemetry
+            .spans
+            .iter()
+            .find(|(_, span)| span.name == "caller.parent")
+            .expect("expected caller.parent span at INFO level");
+        assert!(
+            !parent.fields.contains_key("context") && !parent.fields.contains_key("result"),
+            "expected disabled cel.evaluate not to record into parent span, got {:?}",
+            parent.fields
         );
     }
 
