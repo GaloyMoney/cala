@@ -815,7 +815,7 @@ impl AccountSets {
     ) -> Result<AccountSet, Fail<AccountSetExternalIdNotFound, lanes!(Transient, Fatal)>> {
         Ok(self
             .repo
-            .maybe_find_by_external_id(Some(external_id.clone()))
+            .maybe_find_by_external_id(&external_id)
             .await?
             .ok_or(AccountSetExternalIdNotFound(external_id))?)
     }
