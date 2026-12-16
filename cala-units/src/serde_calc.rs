@@ -5,7 +5,8 @@
 //! | `Rounding` | `"toward_zero"`, `"away_from_zero"`, `"half_away_from_zero"`, `"ceiling"` or `"floor"` |
 //! | `RoundingSpec` | `{"scale": 6, "rounding": "toward_zero"}` |
 //! | `AnnualRate` | `{"percent": "<Decimal>", "day_count": "<DayCount>"}` |
-//! | `DayCount` | `"actual_365_fixed"` or `"actual_360"` |
+//! | `DayCount` | `"actual_365_fixed"`, `"actual_360"` or `"actual_actual_isda"` |
+//! | `InterestAccrual<C, Sc>` | as its total, `Money<C, FixedPoint<Sc>>` |
 //! | `NonZero<Q>` | as `Q` |
 //!
 //! A [`Share`](crate::Share) has no stored form: like [`Rational`](crate::Rational)
@@ -21,8 +22,8 @@ use serde::de::{self, Deserialize, Deserializer};
 use serde::ser::{Serialize, Serializer};
 
 use crate::{
-    AnnualRate, DayCount, Decimal, FixedPoint, NonZero, Percent, Quantity, Rounding, RoundingSpec,
-    Scale, Sign, Unit,
+    AccrualScale, AnnualRate, Currency, DayCount, Decimal, FixedPoint, InterestAccrual, Money,
+    NonZero, Percent, Quantity, Rounding, RoundingSpec, Scale, Sign, Unit,
 };
 
 impl Serialize for Rounding {
@@ -106,6 +107,7 @@ impl Serialize for DayCount {
         serializer.serialize_str(match self {
             DayCount::Actual365Fixed => "actual_365_fixed",
             DayCount::Actual360 => "actual_360",
+            DayCount::ActualActualIsda => "actual_actual_isda",
         })
     }
 }
@@ -115,8 +117,31 @@ impl<'de> Deserialize<'de> for DayCount {
         match String::deserialize(deserializer)?.as_str() {
             "actual_365_fixed" => Ok(DayCount::Actual365Fixed),
             "actual_360" => Ok(DayCount::Actual360),
-            _ => Err(de::Error::custom("expected actual_365_fixed or actual_360")),
+            "actual_actual_isda" => Ok(DayCount::ActualActualIsda),
+            _ => Err(de::Error::custom(
+                "expected actual_365_fixed, actual_360 or actual_actual_isda",
+            )),
         }
+    }
+}
+
+impl<C: Currency, Sc: AccrualScale> Serialize for InterestAccrual<C, Sc>
+where
+    Money<C, FixedPoint<Sc>>: Serialize,
+{
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.amount().serialize(serializer)
+    }
+}
+
+impl<'de, C: Currency, Sc: AccrualScale> Deserialize<'de> for InterestAccrual<C, Sc>
+where
+    Money<C, FixedPoint<Sc>>: Deserialize<'de>,
+{
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(InterestAccrual::from_amount(Money::deserialize(
+            deserializer,
+        )?))
     }
 }
 
@@ -194,7 +219,7 @@ pub mod signed_decimal_number {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Money, SignedDecimal, currencies::Usd};
+    use crate::{SignedDecimal, currencies::Usd};
     use serde_json::json;
 
     #[test]

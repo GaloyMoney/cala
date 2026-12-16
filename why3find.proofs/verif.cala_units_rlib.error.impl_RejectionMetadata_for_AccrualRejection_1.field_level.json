@@ -6,7 +6,7 @@
         "prover": "alt-ergo",
         "time": 0.005
       },
-      "vc_level_Overflow": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_level_PeriodTooLong": { "prover": "alt-ergo", "time": 0.006 }
     }
   }
 }

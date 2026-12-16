@@ -2,8 +2,8 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_days_in_year": { "prover": "alt-ergo", "time": 0.003 },
-      "vc_eq_DayCount": { "prover": "alt-ergo", "time": 0.004 }
+      "vc_eq_DayCount": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_tag": { "prover": "alt-ergo", "time": 0.007 }
     }
   }
 }

@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 
 use crate::{
-    AnnualRate, DayCount, Decimal, FixedPoint, NonZero, Quantity, Rounding, RoundingSpec, Scale,
-    Sign, Unit,
+    AccrualScale, AnnualRate, Currency, DayCount, Decimal, FixedPoint, InterestAccrual, Money,
+    NonZero, Quantity, Rounding, RoundingSpec, Scale, Sign, Unit,
 };
 
 impl JsonSchema for Rounding {
@@ -65,8 +65,29 @@ impl JsonSchema for DayCount {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
             "type": "string",
-            "enum": ["actual_365_fixed", "actual_360"]
+            "enum": ["actual_365_fixed", "actual_360", "actual_actual_isda"]
         })
+    }
+}
+
+impl<C: Currency, Sc: AccrualScale> JsonSchema for InterestAccrual<C, Sc>
+where
+    Money<C, FixedPoint<Sc>>: JsonSchema,
+{
+    fn inline_schema() -> bool {
+        <Money<C, FixedPoint<Sc>>>::inline_schema()
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        <Money<C, FixedPoint<Sc>>>::schema_name()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        <Money<C, FixedPoint<Sc>>>::schema_id()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        <Money<C, FixedPoint<Sc>>>::json_schema(generator)
     }
 }
 
@@ -95,7 +116,7 @@ where
 mod tests {
     use super::*;
     use crate::{
-        AnyCurrency, Money, Rate,
+        AnyCurrency, AnyScale, AtScale, Rate, SubUnitScale,
         currencies::{Btc, Usd},
     };
 
@@ -164,6 +185,22 @@ mod tests {
         );
         let day = schemars::schema_for!(DayCount);
         assert_eq!(day.get("type").and_then(|t| t.as_str()), Some("string"));
+        assert_eq!(
+            day.get("enum").and_then(|e| e.as_array()).map(|e| e.len()),
+            Some(3)
+        );
+        assert_eq!(
+            schemars::schema_for!(InterestAccrual<AnyCurrency, AnyScale>),
+            schemars::schema_for!(Money<AnyCurrency, FixedPoint<AnyScale>>)
+        );
+        assert_eq!(
+            schemars::schema_for!(InterestAccrual<AnyCurrency, AtScale<6>>),
+            schemars::schema_for!(Money<AnyCurrency, FixedPoint<AtScale<6>>>)
+        );
+        assert_eq!(
+            schemars::schema_for!(InterestAccrual<AnyCurrency, SubUnitScale<4>>),
+            schemars::schema_for!(Money<AnyCurrency, FixedPoint<SubUnitScale<4>>>)
+        );
         let annual = schemars::schema_for!(AnnualRate);
         assert!(annual.get("properties").unwrap().get("percent").is_some());
         let non_zero = schemars::schema_for!(NonZero<Money<Usd>>);

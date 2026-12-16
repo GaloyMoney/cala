@@ -689,6 +689,13 @@ impl<Sc: Scale, S: Sign> FixedPoint<Sc, S> {
         self.exponent
     }
 
+    /// The scale marker, for any scale. Crate-private: outside the crate a
+    /// marker is handed out only for an open scale (`scale_marker`).
+    #[cfg_attr(creusot, ensures(result == self.scale_value_log()))]
+    pub(crate) fn stored_scale(self) -> Sc {
+        self.scale
+    }
+
     /// The stored sign.
     #[cfg_attr(creusot, ensures(result == self.negative_log()))]
     pub(crate) fn stored_negative(self) -> bool {

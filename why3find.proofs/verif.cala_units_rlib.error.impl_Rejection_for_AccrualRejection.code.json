@@ -4,10 +4,12 @@
     "Coma": {
       "vc_code_AccrualRejection": { "prover": "alt-ergo", "time": 0.005 },
       "vc_code_Overflow": { "prover": "alt-ergo", "time": 0.002 },
-      "vc_code_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_code_PeriodTooLong": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_code_ScaleTooCoarse": { "prover": "alt-ergo", "time": 0.006 },
       "vc_code_UnitMismatch": { "prover": "alt-ergo", "time": 0.002 },
       "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.002 },
-      "vc_elim_ScaleOutOfRange": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_PeriodTooLong": { "prover": "alt-ergo", "time": 0.005 },
+      "vc_elim_ScaleTooCoarse": { "prover": "alt-ergo", "time": 0.004 },
       "vc_elim_UnitMismatch": { "prover": "alt-ergo", "time": 0.002 }
     }
   }

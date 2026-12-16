@@ -7,7 +7,24 @@
       "vc_from_Rational_Signed": { "prover": "alt-ergo", "time": 0.004 },
       "vc_signed_sub_F": {
         "tactic": "compute_specified",
-        "children": [ { "prover": "cvc5", "time": 1.4 } ]
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.007 },
+              { "prover": "alt-ergo", "time": 0.015 },
+              { "prover": "alt-ergo", "time": 0.043 },
+              { "prover": "alt-ergo", "time": 0.01 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.028 },
+              { "prover": "alt-ergo", "time": 0.009 },
+              { "prover": "alt-ergo", "time": 0.011 },
+              { "prover": "alt-ergo", "time": 0.008 },
+              { "prover": "alt-ergo", "time": 0.008 }
+            ]
+          }
+        ]
       },
       "vc_sub_signed_core": { "prover": "alt-ergo", "time": 0.004 },
       "vc_try_value_F": { "prover": "alt-ergo", "time": 0.005 }

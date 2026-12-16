@@ -20,7 +20,7 @@
                   { "prover": "alt-ergo", "time": 0.009 },
                   {
                     "tactic": "split_vc",
-                    "children": [ { "prover": "cvc5", "time": 0.439 } ]
+                    "children": [ { "prover": "alt-ergo", "time": 0.018 } ]
                   }
                 ]
               },
