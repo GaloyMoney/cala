@@ -6,9 +6,9 @@ use async_graphql::{
 };
 use cala_units::graphql::{Money, MoneyInput};
 use cala_units::{
-    AnyCurrency, CurrencyCode, DecimalAt, FixedPoint, Money as Minor, Quantity, Rounding, Signed,
-    SignedDecimal, SubUnitScale,
-    currencies::{Btc, Usd},
+    AnyCurrency, CurrencyCode, CurrencyInfo, DecimalAt, FixedPoint, Money as Minor, Quantity,
+    Rounding, Signed, SignedDecimal, SubUnitScale,
+    currencies::{Btc, Jpy, Usd, Usdc},
     define_unit,
 };
 use serde_json::json;
@@ -57,7 +57,15 @@ impl Query {
             (-Minor::<AnyCurrency, FixedPoint<_, Signed>>::of_minor(CurrencyCode::USD, 5)).into(),
             Minor::<Usd>::from_minor(u64::MAX.into()).into(),
             sub_unit.into(),
+            Minor::<AnyCurrency>::of_minor(CurrencyCode::Eur, 123_456).into(),
+            Minor::<Jpy>::from_minor(1_500).into(),
+            Minor::<Usdc>::from_minor(15_000_000).into(),
         ]
+    }
+
+    /// A currency standing alone, next to `Money`, which holds one too.
+    async fn currency(&self) -> CurrencyInfo {
+        CurrencyCode::Eur.into()
     }
 
     async fn echo_money(&self, input: MoneyInput) -> Money {
@@ -115,25 +123,56 @@ fn the_schema_builds_with_a_unit_and_its_signed_form() {
         assert!(sdl.contains(expected), "missing {expected} in\n{sdl}");
     }
     assert!(sdl.contains("number: Decimal!"));
+    assert!(sdl.contains("currency: Currency!"));
+    assert!(sdl.contains("formatted: String!"));
+    assert!(!sdl.contains("display"), "{sdl}");
+    assert!(sdl.contains("type Currency {"), "{sdl}");
+    assert!(sdl.contains("decimalPlaces: Int!"));
+    assert!(sdl.contains("isIso: Boolean!"));
+    // The input still takes a bare code.
     assert!(sdl.contains("currency: CurrencyCode!"));
-    assert!(sdl.contains("display: String!"));
 }
 
 #[test]
-fn money_rows_are_number_currency_and_display() {
-    let response = run("{ rows { number currency display } }");
+fn money_rows_are_number_currency_and_formatted() {
+    let response = run("{ rows { number currency { code decimalPlaces isIso } formatted } }");
     assert!(response.errors.is_empty(), "{:?}", response.errors);
     let data = response.data.into_json().unwrap();
+    let row = |number, code, places, iso, formatted| {
+        json!({"number": number,
+               "currency": {"code": code, "decimalPlaces": places, "isIso": iso},
+               "formatted": formatted})
+    };
     assert_eq!(
         data["rows"],
         json!([
-            {"number": "2500.00", "currency": "USD", "display": "2500.00 USD"},
-            {"number": "0.00000001", "currency": "BTC", "display": "0.00000001 BTC"},
-            {"number": "-0.05", "currency": "USD", "display": "-0.05 USD"},
-            {"number": "184467440737095516.15", "currency": "USD",
-             "display": "184467440737095516.15 USD"},
-            {"number": "54.945000000000", "currency": "USD", "display": "54.945000000000 USD"},
+            row("2500.00", "USD", 2, true, "$2,500.00"),
+            row("0.00000001", "BTC", 8, false, "₿0.00000001"),
+            row("-0.05", "USD", 2, true, "-$0.05"),
+            row(
+                "184467440737095516.15",
+                "USD",
+                2,
+                true,
+                "$184,467,440,737,095,516.15"
+            ),
+            row("54.945000000000", "USD", 2, true, "$54.945000000000"),
+            row("1234.56", "EUR", 2, true, "€1.234,56"),
+            row("1500", "JPY", 0, true, "¥1,500"),
+            row("15.000000", "USDC", 6, false, "15.000000USDC"),
+            // No symbol: the code follows the amount with no space. Whether
+            // that stays is pending a decision; see the PR description.
         ])
+    );
+}
+
+#[test]
+fn a_currency_stands_alone_next_to_money() {
+    let response = run("{ currency { code decimalPlaces isIso } }");
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data.into_json().unwrap(),
+        json!({"currency": {"code": "EUR", "decimalPlaces": 2, "isIso": true}})
     );
 }
 
@@ -282,13 +321,18 @@ fn values_pass_through_a_query() {
         json!({"ltv": "80.000000000000", "signedLtv": "-1.500000000000", "days": "30"})
     );
     let response = run_with(
-        "query($m: MoneyInput!) { echoMoney(input: $m) { number currency display } }",
+        "query($m: MoneyInput!) { echoMoney(input: $m) \
+         { number currency { code decimalPlaces isIso } formatted } }",
         json!({"m": {"number": "-1.5", "currency": "USD"}}),
     );
     assert!(response.errors.is_empty(), "{:?}", response.errors);
     assert_eq!(
         response.data.into_json().unwrap(),
-        json!({"echoMoney": {"number": "-1.50", "currency": "USD", "display": "-1.50 USD"}})
+        json!({"echoMoney": {
+            "number": "-1.50",
+            "currency": {"code": "USD", "decimalPlaces": 2, "isIso": true},
+            "formatted": "-$1.50"
+        }})
     );
     // A float literal is rejected.
     assert!(!run("{ ltv(value: 80.5) }").errors.is_empty());

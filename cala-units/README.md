@@ -420,7 +420,8 @@ With the `graphql` feature (which turns on `serde`; `async-graphql` 8):
 |---|---|---|
 | `scalar Decimal` | `SignedDecimal` only | `"1234.56"` |
 | `scalar CurrencyCode` | `CurrencyCode` | `"USD"` |
-| `type Money { number, currency, display }` | `cala_units::graphql::Money`, from any stored quantity of a currency | `number` in major units, exact: `"2500.00"`, `display`: `2500.00 USD` |
+| `type Money { number, currency, formatted }` | `cala_units::graphql::Money`, from any stored quantity of a currency | `number` in major units, exact: `"2500.00"`; `formatted`, for a person and following the currency, not the viewer: `$2,500.00` |
+| `type Currency { code, decimalPlaces, isIso }` | `CurrencyInfo` | `code`: `"USD"`; `decimalPlaces`: `2`; `isIso`: on the ISO 4217 list, which is not the same as fiat |
 | `input MoneyInput { number, currency }` | `cala_units::graphql::MoneyInput`, `TryFrom` into a quantity of a currency | |
 | `scalar LtvPercent` | `Quantity<LtvPercent>` for a unit declared `name = "ltv_percent"; scale = 12;` | `"80.000000000000"` |
 | `scalar SignedLtvPercent` | `Quantity<LtvPercent, DecimalAt<12, Signed>>` | `"-1.500000000000"` |

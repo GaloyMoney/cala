@@ -4,7 +4,8 @@
 //! |---|---|---|---|
 //! | `scalar Decimal` | [`SignedDecimal`] and nothing else | the decimal text, `"1234.56"`; trailing zeros are kept | a string, or an integer; never a float |
 //! | `scalar CurrencyCode` | [`CurrencyCode`] | the code, `"USD"` | a string holding a known code |
-//! | `type Money` | [`Money`], built `From` any stored quantity of a currency | `number` (major units, exact), `currency`, `display` | |
+//! | `type Money` | [`Money`], built `From` any stored quantity of a currency | `number` (major units, exact), `currency` (a `Currency`), `formatted` (text for a person) | |
+//! | `type Currency` | [`CurrencyInfo`] and nothing else | `code`, `decimalPlaces` (2 for USD), `isIso` | |
 //! | `input MoneyInput` | [`MoneyInput`], read `TryFrom` into a quantity of a currency | | `number` and `currency` |
 //! | one scalar per declared unit | `Quantity<U, DecimalAt<N>>` for a [`NamedUnit`] `U` declared `scale = N` | the number at the unit's scale, `"80.000000000000"` | a string, or an integer; never a float |
 //! | `Signed…` scalar of a unit | `Quantity<U, DecimalAt<N, Signed>>` | `"-1.500000000000"` | as above, negative allowed |
@@ -90,14 +91,14 @@ use std::borrow::Cow;
 use std::fmt;
 
 use async_graphql::{
-    InputObject, InputValueError, InputValueResult, Scalar, ScalarType, SimpleObject, TypeName,
-    Value,
+    InputObject, InputValueError, InputValueResult, Object, Scalar, ScalarType, SimpleObject,
+    TypeName, Value,
 };
 
 use crate::serde_impls::{DecimalText, FromDecimalInput};
 use crate::{
-    AnyScale, AtScale, Currency, CurrencyCode, FixedPoint, FormatMoney, NamedUnit, NumberWire,
-    Quantity, Scale, Sign, Signed, SignedDecimal, SubUnitScale, UnitScale, UnitWire,
+    AnyScale, AtScale, Currency, CurrencyCode, CurrencyInfo, FixedPoint, FormatMoney, NamedUnit,
+    NumberWire, Quantity, Scale, Sign, Signed, SignedDecimal, SubUnitScale, UnitScale, UnitWire,
 };
 
 /// Reads a decimal from a GraphQL string or integer. A float is not read.
@@ -245,6 +246,30 @@ where
 
 // ------------------------------------------------------------------- Money
 
+/// A currency, with what a reader without the currency table needs to know
+/// about it.
+#[Object(name = "Currency")]
+impl CurrencyInfo {
+    /// The code, such as "USD".
+    #[graphql(name = "code")]
+    async fn field_code(&self) -> CurrencyCode {
+        self.code()
+    }
+
+    /// How many decimal places an amount in this currency has: 2 for USD, 8
+    /// for BTC, 0 for JPY.
+    async fn decimal_places(&self) -> i32 {
+        i32::from(self.code().minor_scale())
+    }
+
+    /// Whether the code is on the ISO 4217 list. That list also holds metals,
+    /// fund units and test codes, so this is not the same as fiat.
+    #[graphql(name = "isIso")]
+    async fn field_is_iso(&self) -> bool {
+        self.is_iso()
+    }
+}
+
 /// An amount of a currency.
 #[derive(SimpleObject, Clone, Debug, PartialEq, Eq)]
 pub struct Money {
@@ -252,9 +277,10 @@ pub struct Money {
     /// "1234.56".
     pub number: SignedDecimal,
     /// The currency of the amount.
-    pub currency: CurrencyCode,
-    /// The amount and the code, e.g. `1234.56 USD`. No grouping and no symbol.
-    pub display: String,
+    pub currency: CurrencyInfo,
+    /// The amount for a person to read, written as is usual for its currency:
+    /// `$1,234.56`, `€1.234,56`. Not for a program to read; use `number`.
+    pub formatted: String,
 }
 
 impl<C: Currency, Sc: Scale, S: Sign> From<Quantity<C, FixedPoint<Sc, S>>> for Money {
@@ -267,8 +293,8 @@ impl<C: Currency, Sc: Scale, S: Sign> From<Quantity<C, FixedPoint<Sc, S>>> for M
                 n.is_negative(),
                 AnyScale::from_raw(n.scale()),
             ),
-            currency: money.currency(),
-            display: money.canonical(),
+            currency: money.currency().into(),
+            formatted: money.formatted(),
         }
     }
 }
