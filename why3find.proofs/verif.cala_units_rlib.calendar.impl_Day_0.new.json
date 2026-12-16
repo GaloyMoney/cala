@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_days": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_from_i64": { "prover": "alt-ergo", "time": 0.009 },
+      "vc_from_u32": { "prover": "alt-ergo", "time": 0.008 },
+      "vc_new": { "prover": "z3", "time": 0.019 },
+      "vc_of_year": { "prover": "alt-ergo", "time": 0.01 }
+    }
+  }
+}

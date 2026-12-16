@@ -65,7 +65,7 @@ impl JsonSchema for DayCount {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
             "type": "string",
-            "enum": ["actual_365_fixed", "actual_360", "actual_actual"]
+            "enum": ["actual_365_fixed", "actual_360", "actual_actual_isda"]
         })
     }
 }

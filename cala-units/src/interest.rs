@@ -1,11 +1,13 @@
 //! Simple interest, exact, and an accrual that rounds each day.
 //!
-//! An [`AnnualRate`] carries its day-count convention, and each computation
-//! is given the length of the calendar year its days fall in
-//! ([`YearLength`]). Interest over a number of days is `principal * rate *
-//! days / (100 * days_in_year)`. [`Quantity::simple_interest`] is that formula,
-//! exact: the primitive. An [`InterestAccrual`] is built on it: each day's
-//! interest is rounded to a scale the caller chooses ([`AtScale`],
+//! An [`AnnualRate`] carries its day-count convention ([`DayCount`]), and each
+//! computation is given the days it covers as a first [`Day`] and a number of
+//! days. A day earns the annual rate over the divisor of its convention: 360,
+//! 365, or, under [`DayCount::ActualActualIsda`], the days in the calendar
+//! year the day falls in. That length follows from the `Day`; no function
+//! takes it from the caller. [`Quantity::simple_interest`] is the interest of
+//! a period, exact: the primitive. An [`InterestAccrual`] is built on it: each
+//! day's interest is rounded to a scale the caller chooses ([`AtScale`],
 //! [`SubUnitScale`] or [`AnyScale`]) and added to a running total. To post
 //! what is still due, round the total to minor units
 //! ([`InterestAccrual::to_minor`]) and compare it with what was posted before
@@ -13,15 +15,17 @@
 #![allow(clippy::manual_map, clippy::question_mark)]
 
 use crate::{
-    AccrualRejection, AccrualScale, AnnualRateRejection, AnyScale, AtScale, Currency, FixedPoint,
-    Money, Number, NumericUnit, Overflow, Percent, Polarity, Quantity, QuantityRejection, Rational,
-    RescaleRejection, Rounding, Scale, ScaleOutOfRange, ScaleTooCoarse, StaticScale, SubUnitScale,
-    Unit, UnitMismatch, Unsigned, raw,
+    AccrualRejection, AccrualScale, AnnualRateRejection, AnyScale, AtScale, Currency, Day,
+    FixedPoint, InterestRejection, Money, Number, NumericUnit, Overflow, Percent, PeriodTooLong,
+    Polarity, Quantity, QuantityRejection, Rational, RescaleRejection, Rounding, Scale,
+    ScaleOutOfRange, ScaleTooCoarse, StaticScale, SubUnitScale, Unit, UnitMismatch, Unsigned,
+    calendar::YearLength, raw,
 };
 
 #[cfg(creusot)]
 use crate::{
-    Addend, Remainder, ScaleFor, rescale_overflows, rescaled_magnitude, rounded_to, spec::*,
+    Addend, Remainder, ScaleFor, calendar::year_length_days, rescale_overflows, rescaled_magnitude,
+    rounded_to, spec::*, year_length_log,
 };
 #[cfg(creusot)]
 use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel};
@@ -29,75 +33,69 @@ use creusot_std::{invariant::Invariant, logic::Int, macros::*, model::DeepModel}
 /// The longest year a day count uses, in days.
 const LONGEST_YEAR: u128 = 366;
 
-/// The number of days in a calendar year.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
-pub enum YearLength {
-    /// 365 days.
-    Common,
-    /// 366 days.
-    Leap,
-}
+/// The most days one computation covers under a day count that follows the
+/// calendar year. Such a period touches at most two calendar years.
+const LONGEST_CALENDAR_PERIOD: u32 = 366;
 
-/// The days in a year of length `year`, in logic.
-#[cfg(creusot)]
-#[logic(open)]
-pub fn year_length_days(year: YearLength) -> Int {
-    match year {
-        YearLength::Common => 365,
-        YearLength::Leap => 366,
-    }
-}
-
-impl YearLength {
-    /// 365 or 366.
-    #[cfg_attr(creusot, ensures(result@ == year_length_days(self)))]
-    pub fn days(self) -> u32 {
-        match self {
-            YearLength::Common => 365,
-            YearLength::Leap => 366,
-        }
-    }
-
-    /// The length of the Gregorian calendar year `year`: `Leap` when `year` is
-    /// divisible by 4 and not by 100, or divisible by 400.
-    #[cfg_attr(creusot, ensures((result == YearLength::Leap)
-        == ((year@ % 4 == 0 && year@ % 100 != 0) || year@ % 400 == 0)))]
-    pub fn of_year(year: i32) -> Self {
-        if year % 400 == 0 {
-            YearLength::Leap
-        } else if year % 100 == 0 {
-            YearLength::Common
-        } else if year % 4 == 0 {
-            YearLength::Leap
-        } else {
-            YearLength::Common
-        }
-    }
-}
-
-/// How days are counted into a fraction of a year.
+/// How days are counted into a fraction of a year: what one day earns of the
+/// annual rate.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 pub enum DayCount {
-    /// Actual days over a year of 365 days.
+    /// Each day earns 1/365 of the annual rate, in leap years too.
     Actual365Fixed,
-    /// Actual days over a year of 360 days.
+    /// Each day earns 1/360 of the annual rate.
     Actual360,
-    /// Actual days over the days in the calendar year each day falls in: 365,
-    /// or 366 in a leap year.
-    ActualActual,
+    /// Each day earns 1/365 of the annual rate, or 1/366 when it falls in a
+    /// leap year, so a full calendar year earns exactly the annual rate
+    /// (ISDA Actual/Actual). Which of the two follows from the [`Day`] the
+    /// period starts on. One computation covers at most 366 days.
+    ActualActualIsda,
 }
 
 /// The days in a year of length `year` under `day_count`, in logic.
 #[cfg(creusot)]
-#[logic(open)]
-pub fn year_days(day_count: DayCount, year: YearLength) -> Int {
+#[logic(open(crate))]
+pub(crate) fn year_days(day_count: DayCount, year: YearLength) -> Int {
     match day_count {
         DayCount::Actual365Fixed => 365,
         DayCount::Actual360 => 360,
-        DayCount::ActualActual => year_length_days(year),
+        DayCount::ActualActualIsda => year_length_days(year),
     }
+}
+
+/// What a day in the calendar year `year` divides the annual rate by under
+/// `day_count`, in logic: 365, 360, or the days in `year`.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn divisor_log(day_count: DayCount, year: Int) -> Int {
+    match day_count {
+        DayCount::Actual365Fixed => 365,
+        DayCount::Actual360 => 360,
+        DayCount::ActualActualIsda => year_length_log(year),
+    }
+}
+
+/// The days of a period of `days` days from `first` that are counted in the
+/// calendar year of `first`, in logic: under a day count that follows the
+/// calendar year, those up to 31 December; under a fixed one, all of them.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn days_in_first_year_log(day_count: DayCount, first: Day, days: Int) -> Int {
+    pearlite! {
+        if day_count == DayCount::ActualActualIsda && days > first.days_left_log() {
+            first.days_left_log()
+        } else {
+            days
+        }
+    }
+}
+
+/// Whether a period of `days` days is too long for `day_count`, in logic.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn period_too_long_log(day_count: DayCount, days: Int) -> bool {
+    pearlite! { day_count == DayCount::ActualActualIsda && days > 366 }
 }
 
 /// The tag of a day count, in logic: one per convention.
@@ -107,18 +105,28 @@ pub fn day_count_tag(day_count: DayCount) -> Int {
     match day_count {
         DayCount::Actual365Fixed => 0,
         DayCount::Actual360 => 1,
-        DayCount::ActualActual => 2,
+        DayCount::ActualActualIsda => 2,
     }
 }
 
 impl DayCount {
     /// The divisor for a day in a year of length `year`.
     #[cfg_attr(creusot, ensures(result@ == year_days(self, year)))]
-    pub fn days_in_year(self, year: YearLength) -> u32 {
+    fn days_in_year(self, year: YearLength) -> u32 {
         match self {
             DayCount::Actual365Fixed => 365,
             DayCount::Actual360 => 360,
-            DayCount::ActualActual => year.days(),
+            DayCount::ActualActualIsda => year.days(),
+        }
+    }
+
+    /// Whether the divisor depends on the calendar year.
+    #[cfg_attr(creusot, ensures(result == (self == DayCount::ActualActualIsda)))]
+    fn follows_calendar(self) -> bool {
+        match self {
+            DayCount::Actual365Fixed => false,
+            DayCount::Actual360 => false,
+            DayCount::ActualActualIsda => true,
         }
     }
 
@@ -129,7 +137,7 @@ impl DayCount {
         match self {
             DayCount::Actual365Fixed => 0,
             DayCount::Actual360 => 1,
-            DayCount::ActualActual => 2,
+            DayCount::ActualActualIsda => 2,
         }
     }
 }
@@ -466,9 +474,225 @@ impl AnnualRate {
             == (self.units_log() * days@) * result.den_log()
             && !result.negative_log()
     ))]
-    pub fn factor(self, days: u32, year: YearLength) -> Rational<Unsigned> {
+    fn factor_in(self, days: u32, year: YearLength) -> Rational<Unsigned> {
         let (num, den) = interest_ratio(self, days, year);
         Rational::from_parts(false, num, den)
+    }
+
+    /// The fraction of a principal this rate gives over the `days` days from
+    /// `first_day`, exact, in lowest terms. With `n1` of the days counted in
+    /// the calendar year of `first_day` and `n2` in the year after, and `y1`
+    /// and `y2` the divisors of those two years, it is
+    /// `units / scale * (n1 / y1 + n2 / y2)`. Under a fixed day count every
+    /// day is counted in the first year and the date changes nothing.
+    ///
+    /// `PeriodTooLong` exactly when the day count follows the calendar year
+    /// and `days` is above 366. `Overflow` when the sum of the two years'
+    /// fractions does not fit, which a period within one calendar year never
+    /// does.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(f) => !f.negative_log()
+            && !period_too_long_log(self.day_count_log(), days@)
+            && f.num_log() * factor_den_log(self, first_day)
+                == factor_num_log(self, first_day, days@) * f.den_log(),
+        Err(InterestRejection::PeriodTooLong(_)) =>
+            period_too_long_log(self.day_count_log(), days@),
+        Err(InterestRejection::Overflow(_)) =>
+            !period_too_long_log(self.day_count_log(), days@)
+            && days@ > days_in_first_year_log(self.day_count_log(), first_day, days@),
+    }))]
+    #[allow(clippy::manual_unwrap_or_default)]
+    pub fn factor(
+        self,
+        first_day: Day,
+        days: u32,
+    ) -> Result<Rational<Unsigned>, InterestRejection> {
+        let year = first_day.year_length();
+        #[cfg(creusot)]
+        let y1 = snapshot!(divisor_log(self.day_count_log(), first_day.year_log()));
+        #[cfg(creusot)]
+        let y2 = snapshot!(divisor_log(self.day_count_log(), first_day.year_log() + 1));
+        proof_assert!(year_days(self.day_count_log(), year) == *y1);
+        let left = first_day.days_left();
+        let calendar = self.day_count.follows_calendar();
+        if calendar && days > LONGEST_CALENDAR_PERIOD {
+            proof_assert!(period_too_long_log(self.day_count_log(), days@));
+            return Err(InterestRejection::PeriodTooLong(PeriodTooLong));
+        }
+        proof_assert!(!period_too_long_log(self.day_count_log(), days@));
+        if !calendar || days <= left {
+            // Every day is counted in the first year.
+            let f = self.factor_in(days, year);
+            proof_assert!(!f.negative_log());
+            proof_assert!(days_in_first_year_log(self.day_count_log(), first_day, days@) == days@);
+            // `f == u * n / (s * y1)`, restated over `s * (y1 * y2)`.
+            #[cfg(creusot)]
+            let fnm = snapshot!(f.num_log());
+            #[cfg(creusot)]
+            let fd = snapshot!(f.den_log());
+            #[cfg(creusot)]
+            let s = snapshot!(self.scale_log());
+            #[cfg(creusot)]
+            let u = snapshot!(self.units_log());
+            #[cfg(creusot)]
+            let n = snapshot!(days@);
+            proof_assert!(*fnm * (*s * *y1) == (*u * *n) * *fd);
+            proof_assert!(*fnm * (*s * (*y1 * *y2)) == (*fnm * (*s * *y1)) * *y2);
+            proof_assert!((*fnm * (*s * *y1)) * *y2 == ((*u * *n) * *fd) * *y2);
+            proof_assert!(((*u * *n) * *fd) * *y2 == (*u * (*n * *y2)) * *fd);
+            proof_assert!(*n * *y2 + (*n - *n) * *y1 == *n * *y2);
+            proof_assert!(*fnm * (*s * (*y1 * *y2)) == (*u * (*n * *y2 + (*n - *n) * *y1)) * *fd);
+            proof_assert!(factor_den_log(self, first_day) == self.scale_log() * (*y1 * *y2));
+            proof_assert!(
+                factor_num_log(self, first_day, days@)
+                    == self.units_log() * (days@ * *y2 + (days@ - days@) * *y1)
+            );
+            proof_assert!(
+                f.num_log() * factor_den_log(self, first_day)
+                    == factor_num_log(self, first_day, days@) * f.den_log()
+            );
+            return Ok(f);
+        }
+        let rest = match days.checked_sub(left) {
+            Some(rest) => rest,
+            // Proved unreachable: `days > left`.
+            None => {
+                proof_assert!(false);
+                0
+            }
+        };
+        proof_assert!(days_in_first_year_log(self.day_count_log(), first_day, days@) == left@);
+        let next = first_day.next_year_length();
+        proof_assert!(year_days(self.day_count_log(), next) == *y2);
+        let a = self.factor_in(left, year);
+        let b = self.factor_in(rest, next);
+        proof_assert!(
+            days@ > days_in_first_year_log(self.day_count_log(), first_day, days@)
+        );
+        match a.add_core(b) {
+            Ok(f) => {
+                proof_assert!({
+                    a.lemma_invariant();
+                    b.lemma_invariant();
+                    f.lemma_invariant();
+                    a.den_log() >= 1 && b.den_log() >= 1 && !f.negative_log()
+                });
+                proof_assert!(
+                    a.snum_log() == a.num_log()
+                        && b.snum_log() == b.num_log()
+                        && f.snum_log() == f.num_log()
+                );
+                // With `a == u * n1 / (s * y1)`, `b == u * n2 / (s * y2)` and
+                // `f` their sum, `f == u * (n1 * y2 + n2 * y1) / (s * (y1 *
+                // y2))`: both sides times `ad * bd`, then cancel.
+                #[cfg(creusot)]
+                let an = snapshot!(a.num_log());
+                #[cfg(creusot)]
+                let ad = snapshot!(a.den_log());
+                #[cfg(creusot)]
+                let bn = snapshot!(b.num_log());
+                #[cfg(creusot)]
+                let bd = snapshot!(b.den_log());
+                #[cfg(creusot)]
+                let fnm = snapshot!(f.num_log());
+                #[cfg(creusot)]
+                let fd = snapshot!(f.den_log());
+                #[cfg(creusot)]
+                let s = snapshot!(self.scale_log());
+                #[cfg(creusot)]
+                let u = snapshot!(self.units_log());
+                #[cfg(creusot)]
+                let n1 = snapshot!(left@);
+                #[cfg(creusot)]
+                let n2 = snapshot!(rest@);
+                proof_assert!(*ad > 0 && *bd > 0);
+                proof_assert!(*an * (*s * *y1) == (*u * *n1) * *ad);
+                proof_assert!(*bn * (*s * *y2) == (*u * *n2) * *bd);
+                proof_assert!(*fnm * (*ad * *bd) == (*an * *bd + *bn * *ad) * *fd);
+                proof_assert!(
+                    (*fnm * (*s * (*y1 * *y2))) * (*ad * *bd)
+                        == (*fnm * (*ad * *bd)) * (*s * (*y1 * *y2))
+                );
+                proof_assert!(
+                    (*fnm * (*ad * *bd)) * (*s * (*y1 * *y2))
+                        == ((*an * *bd + *bn * *ad) * *fd) * (*s * (*y1 * *y2))
+                );
+                proof_assert!(
+                    ((*an * *bd + *bn * *ad) * *fd) * (*s * (*y1 * *y2))
+                        == ((*an * *bd) * (*s * (*y1 * *y2)) + (*bn * *ad) * (*s * (*y1 * *y2)))
+                            * *fd
+                );
+                proof_assert!((*an * *bd) * (*s * (*y1 * *y2)) == (*an * (*s * *y1)) * (*bd * *y2));
+                proof_assert!((*an * (*s * *y1)) * (*bd * *y2) == ((*u * *n1) * *ad) * (*bd * *y2));
+                proof_assert!(((*u * *n1) * *ad) * (*bd * *y2) == (*u * (*n1 * *y2)) * (*ad * *bd));
+                proof_assert!((*bn * *ad) * (*s * (*y1 * *y2)) == (*bn * (*s * *y2)) * (*ad * *y1));
+                proof_assert!((*bn * (*s * *y2)) * (*ad * *y1) == ((*u * *n2) * *bd) * (*ad * *y1));
+                proof_assert!(((*u * *n2) * *bd) * (*ad * *y1) == (*u * (*n2 * *y1)) * (*ad * *bd));
+                proof_assert!(
+                    (*u * (*n1 * *y2)) * (*ad * *bd) + (*u * (*n2 * *y1)) * (*ad * *bd)
+                        == (*u * (*n1 * *y2 + *n2 * *y1)) * (*ad * *bd)
+                );
+                proof_assert!(
+                    (*fnm * (*s * (*y1 * *y2))) * (*ad * *bd)
+                        == ((*u * (*n1 * *y2 + *n2 * *y1)) * (*ad * *bd)) * *fd
+                );
+                proof_assert!(
+                    ((*u * (*n1 * *y2 + *n2 * *y1)) * (*ad * *bd)) * *fd
+                        == ((*u * (*n1 * *y2 + *n2 * *y1)) * *fd) * (*ad * *bd)
+                );
+                proof_assert!(*ad * *bd > 0);
+                proof_assert!({
+                    lemma_scale_cmp(
+                        *fnm * (*s * (*y1 * *y2)),
+                        (*u * (*n1 * *y2 + *n2 * *y1)) * *fd,
+                        *ad * *bd,
+                    );
+                    *fnm * (*s * (*y1 * *y2)) == (*u * (*n1 * *y2 + *n2 * *y1)) * *fd
+                });
+                proof_assert!(factor_den_log(self, first_day) == self.scale_log() * (*y1 * *y2));
+                proof_assert!(rest@ == days@ - left@);
+                proof_assert!(
+                    factor_num_log(self, first_day, days@)
+                        == self.units_log() * (left@ * *y2 + rest@ * *y1)
+                );
+                proof_assert!(
+                    f.num_log() * factor_den_log(self, first_day)
+                        == factor_num_log(self, first_day, days@) * f.den_log()
+                );
+                Ok(f)
+            }
+            Err(e) => Err(InterestRejection::Overflow(e)),
+        }
+    }
+}
+
+/// The denominator of the interest factor of a period from `first`, in logic:
+/// `scale * (y1 * y2)`, with `y1` and `y2` the divisors of the calendar year
+/// of `first` and of the year after.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn factor_den_log(rate: AnnualRate, first: Day) -> Int {
+    pearlite! {
+        rate.scale_log()
+            * (divisor_log(rate.day_count_log(), first.year_log())
+                * divisor_log(rate.day_count_log(), first.year_log() + 1))
+    }
+}
+
+/// The numerator of the interest factor of `days` days from `first`, in
+/// logic: `units * (n1 * y2 + n2 * y1)`, with `n1` the days counted in the
+/// calendar year of `first`, `n2` the rest, and `y1` and `y2` the divisors of
+/// the two years. Over [`factor_den_log`] it is
+/// `units / scale * (n1 / y1 + n2 / y2)`.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn factor_num_log(rate: AnnualRate, first: Day, days: Int) -> Int {
+    pearlite! {
+        rate.units_log()
+            * (days_in_first_year_log(rate.day_count_log(), first, days)
+                    * divisor_log(rate.day_count_log(), first.year_log() + 1)
+                + (days - days_in_first_year_log(rate.day_count_log(), first, days))
+                    * divisor_log(rate.day_count_log(), first.year_log()))
     }
 }
 
@@ -481,7 +705,7 @@ fn fnum(rate: AnnualRate, days: u32) -> Int {
 
 /// The denominator of the interest factor, `scale * days_in_year`, in logic.
 #[cfg(creusot)]
-#[logic(open)]
+#[logic(open(crate))]
 fn fden(rate: AnnualRate, days: u32, year: YearLength) -> Int {
     pearlite! { rate.scale_log() * year_days(rate.day_count_log(), year) }
 }
@@ -531,10 +755,101 @@ fn interest_ratio(rate: AnnualRate, days: u32, year: YearLength) -> (u128, u128)
 }
 
 impl<U: Unit, Sc: Scale> Quantity<U, FixedPoint<Sc, Unsigned>> {
-    /// Simple interest on this principal at `rate` for `days` days, exact, in
-    /// lowest terms, in the same unit: the principal times
-    /// [`AnnualRate::factor`], cancelled first as [`Rational::checked_mul`].
-    /// `Overflow` when that product overflows; the contract is
+    /// Simple interest on this principal at `rate` for the `days` days from
+    /// `first_day`, exact, in lowest terms, in the same unit: the principal
+    /// times [`AnnualRate::factor`], cancelled first as
+    /// [`Rational::checked_mul`].
+    ///
+    /// `PeriodTooLong` exactly when the day count follows the calendar year
+    /// and `days` is above 366. `Overflow` when the factor or the product
+    /// overflows; that side of the contract is one-directional.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(r) => r.unit_log() == self.unit_log()
+            && (r.number_log().snum_log() * pow10_spec(38)) * factor_den_log(rate, first_day)
+                == (self.number_log().value38() * factor_num_log(rate, first_day, days@))
+                    * r.number_log().den_log(),
+        Err(InterestRejection::PeriodTooLong(_)) =>
+            period_too_long_log(rate.day_count_log(), days@),
+        Err(InterestRejection::Overflow(_)) =>
+            !period_too_long_log(rate.day_count_log(), days@),
+    }))]
+    pub fn simple_interest(
+        self,
+        rate: AnnualRate,
+        first_day: Day,
+        days: u32,
+    ) -> Result<Quantity<U, Rational<Unsigned>>, InterestRejection> {
+        let factor = match rate.factor(first_day, days) {
+            Ok(factor) => factor,
+            Err(e) => {
+                proof_assert!(match e {
+                    InterestRejection::PeriodTooLong(_) =>
+                        period_too_long_log(rate.day_count_log(), days@),
+                    InterestRejection::Overflow(_) =>
+                        !period_too_long_log(rate.day_count_log(), days@),
+                });
+                return Err(e);
+            }
+        };
+        proof_assert!(!period_too_long_log(rate.day_count_log(), days@));
+        // Read through a program value, whose invariant holds. Only the proof
+        // reads it.
+        #[allow(unused_variables)]
+        let factor_number = factor;
+        proof_assert!({
+            factor_number.lemma_invariant();
+            factor_number.den_log() >= 1 && factor_number.snum_log() == factor_number.num_log()
+        });
+        let principal = self.number();
+        proof_assert!(principal == self.number_log());
+        match principal.mul_exact_by(factor_number) {
+            Ok(number) => {
+                let r = Quantity::pair(number, self.unit());
+                proof_assert!(r.number_log() == number && factor_number == factor);
+                // With `factor == num / den` and `r == v * factor`,
+                // `r == v * num / den`: both sides times `fd`, then cancel.
+                #[cfg(creusot)]
+                let x = snapshot!(r.number_log().snum_log() * pow10_spec(38));
+                #[cfg(creusot)]
+                let v = snapshot!(self.number_log().value38());
+                #[cfg(creusot)]
+                let rd = snapshot!(r.number_log().den_log());
+                #[cfg(creusot)]
+                let fnm = snapshot!(factor.num_log());
+                #[cfg(creusot)]
+                let fd = snapshot!(factor.den_log());
+                #[cfg(creusot)]
+                let num = snapshot!(factor_num_log(rate, first_day, days@));
+                #[cfg(creusot)]
+                let den = snapshot!(factor_den_log(rate, first_day));
+                proof_assert!(*fd > 0);
+                proof_assert!(*fnm * *den == *num * *fd);
+                proof_assert!(*x * *fd == (*v * *fnm) * *rd);
+                proof_assert!((*x * *den) * *fd == (*x * *fd) * *den);
+                proof_assert!((*x * *fd) * *den == ((*v * *fnm) * *rd) * *den);
+                proof_assert!(((*v * *fnm) * *rd) * *den == (*v * *rd) * (*fnm * *den));
+                proof_assert!((*v * *rd) * (*fnm * *den) == (*v * *rd) * (*num * *fd));
+                proof_assert!((*v * *rd) * (*num * *fd) == ((*v * *num) * *rd) * *fd);
+                proof_assert!((*x * *den) * *fd == ((*v * *num) * *rd) * *fd);
+                proof_assert!({
+                    lemma_scale_cmp(*x * *den, (*v * *num) * *rd, *fd);
+                    *x * *den == (*v * *num) * *rd
+                });
+                proof_assert!(
+                    (r.number_log().snum_log() * pow10_spec(38)) * factor_den_log(rate, first_day)
+                        == (self.number_log().value38() * factor_num_log(rate, first_day, days@))
+                            * r.number_log().den_log()
+                );
+                proof_assert!(r.unit_log() == self.unit_log());
+                Ok(r)
+            }
+            Err(e) => Err(InterestRejection::Overflow(e)),
+        }
+    }
+
+    /// Simple interest on this principal at `rate` for `days` days that all
+    /// fall in a calendar year of length `year`, exact, in lowest terms, in
+    /// the same unit. `Overflow` when the product overflows; the contract is
     /// one-directional.
     #[cfg_attr(creusot, ensures(match result {
         Ok(r) => r.unit_log() == self.unit_log()
@@ -544,13 +859,13 @@ impl<U: Unit, Sc: Scale> Quantity<U, FixedPoint<Sc, Unsigned>> {
                     * r.number_log().den_log(),
         Err(_) => true,
     }))]
-    pub fn simple_interest(
+    fn simple_interest_in(
         self,
         rate: AnnualRate,
         days: u32,
         year: YearLength,
     ) -> Result<Quantity<U, Rational<Unsigned>>, Overflow> {
-        let factor = rate.factor(days, year);
+        let factor = rate.factor_in(days, year);
         // Read through a program value, whose invariant holds. Only the proof
         // reads it.
         #[allow(unused_variables)]
@@ -665,7 +980,9 @@ impl<U: Unit, Sc: Scale> Quantity<U, FixedPoint<Sc, Unsigned>> {
 ///   from text has as many places as the text, so the caller keeps the scale
 ///   consistent.
 ///
-/// A run of days passed to one call must lie within one calendar year.
+/// The days of one call are a first [`Day`] and a number of days. Under
+/// [`DayCount::ActualActualIsda`] a call that runs past 31 December rounds a
+/// day of each year on its own, and covers at most 366 days.
 #[derive(Debug)]
 #[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
 pub struct InterestAccrual<C: Currency, Sc: AccrualScale> {
@@ -755,13 +1072,20 @@ impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
 }
 
 impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
-    /// Accrues `days` days at `balance` and `rate`, all in a calendar year of
-    /// length `year`: one day's interest, rounded with `rounding` to the
-    /// accrual's scale, times `days`.
+    /// Accrues the `days` days from `first_day` at `balance` and `rate`: one
+    /// day's interest, rounded with `rounding` to the accrual's scale, times
+    /// `days`.
+    ///
+    /// Under [`DayCount::ActualActualIsda`] the day of each calendar year is
+    /// rounded on its own: the days up to 31 December earn the day of the
+    /// year of `first_day`, and the days after it the day of the next year.
+    /// Under a fixed day count the date changes nothing.
     ///
     /// `UnitMismatch` exactly when `balance` is in another currency.
     /// `ScaleTooCoarse` exactly when the currencies agree and the accrual's
     /// scale is below the currency's minor scale.
+    /// `PeriodTooLong` exactly when neither holds, the day count follows the
+    /// calendar year and `days` is above 366.
     /// `Overflow` when a step does not fit.
     #[cfg_attr(creusot, ensures(match result {
         Ok(a) => a.unit_log() == self.unit_log()
@@ -770,56 +1094,134 @@ impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
                 >= self.unit_log().minor_scale_log()
             && a.total_log().number_log().scale_value_log()
                 == self.total_log().number_log().scale_value_log()
-            && exists<r: Quantity<C, Rational<Unsigned>>, d: FixedPoint<Sc, Unsigned>, rest: Remainder<Sc>>
-                (r.number_log().snum_log() * pow10_spec(38))
-                    * (rate.scale_log() * year_days(rate.day_count_log(), year))
-                    == (balance.number_log().value38() * (rate.units_log() * 1))
-                        * r.number_log().den_log()
-                && rounded_to(r.number_log().negative_log(), r.number_log().num_log(),
-                    r.number_log().den_log(),
-                    self.total_log().number_log().scale_value_log(), rounding, d, rest)
+            && exists<d1: FixedPoint<Sc, Unsigned>, d2: FixedPoint<Sc, Unsigned>>
+                rounded_day_log(balance, rate,
+                    divisor_log(rate.day_count_log(), first_day.year_log()),
+                    self.total_log().number_log().scale_value_log(), rounding, d1)
+                && (days@ > days_in_first_year_log(rate.day_count_log(), first_day, days@)
+                    ==> rounded_day_log(balance, rate,
+                        divisor_log(rate.day_count_log(), first_day.year_log() + 1),
+                        self.total_log().number_log().scale_value_log(), rounding, d2))
                 && a.total_log().number_log().value38()
-                    == self.total_log().number_log().value38() + d.value38() * days@,
+                    == self.total_log().number_log().value38()
+                        + d1.value38()
+                            * days_in_first_year_log(rate.day_count_log(), first_day, days@)
+                        + d2.value38()
+                            * (days@
+                                - days_in_first_year_log(rate.day_count_log(), first_day, days@)),
         Err(AccrualRejection::UnitMismatch(_)) =>
             !balance.unit_log().same_log(self.unit_log()),
         Err(AccrualRejection::ScaleTooCoarse(_)) =>
             balance.unit_log().same_log(self.unit_log())
             && self.total_log().number_log().scale_value_log().scale_log()
                 < self.unit_log().minor_scale_log(),
+        Err(AccrualRejection::PeriodTooLong(_)) =>
+            balance.unit_log().same_log(self.unit_log())
+            && self.total_log().number_log().scale_value_log().scale_log()
+                >= self.unit_log().minor_scale_log()
+            && period_too_long_log(rate.day_count_log(), days@),
         Err(AccrualRejection::Overflow(_)) =>
             balance.unit_log().same_log(self.unit_log())
             && self.total_log().number_log().scale_value_log().scale_log()
-                >= self.unit_log().minor_scale_log(),
+                >= self.unit_log().minor_scale_log()
+            && !period_too_long_log(rate.day_count_log(), days@),
     }))]
+    #[allow(clippy::manual_unwrap_or_default)]
     pub fn accrue(
         self,
         balance: Money<C>,
         rate: AnnualRate,
+        first_day: Day,
         days: u32,
-        year: YearLength,
         rounding: Rounding,
     ) -> Result<Self, AccrualRejection> {
         let currency = self.total.unit();
         if !balance.unit().same_unit(currency) {
             return Err(AccrualRejection::UnitMismatch(UnitMismatch));
         }
-        let total = self.total.number();
-        let marker = total.stored_scale();
-        if marker.scale() < currency.minor_scale() {
+        if self.total.number().stored_scale().scale() < currency.minor_scale() {
             return Err(AccrualRejection::ScaleTooCoarse(ScaleTooCoarse));
         }
-        let exact = match balance.simple_interest(rate, 1, year) {
-            Ok(exact) => exact,
+        let year = first_day.year_length();
+        let left = first_day.days_left();
+        let calendar = rate.day_count().follows_calendar();
+        if calendar && days > LONGEST_CALENDAR_PERIOD {
+            return Err(AccrualRejection::PeriodTooLong(PeriodTooLong));
+        }
+        proof_assert!(
+            year_days(rate.day_count_log(), year)
+                == divisor_log(rate.day_count_log(), first_day.year_log())
+        );
+        if !calendar || days <= left {
+            // Every day is counted in the first year.
+            proof_assert!(days_in_first_year_log(rate.day_count_log(), first_day, days@) == days@);
+            return match self.add_run(balance, rate, days, year, rounding) {
+                Ok(a) => Ok(a),
+                Err(e) => Err(AccrualRejection::Overflow(e)),
+            };
+        }
+        let rest = match days.checked_sub(left) {
+            Some(rest) => rest,
+            // Proved unreachable: `days > left`.
+            None => {
+                proof_assert!(false);
+                0
+            }
+        };
+        proof_assert!(days_in_first_year_log(rate.day_count_log(), first_day, days@) == left@);
+        let next = first_day.next_year_length();
+        proof_assert!(
+            year_days(rate.day_count_log(), next)
+                == divisor_log(rate.day_count_log(), first_day.year_log() + 1)
+        );
+        let first = match self.add_run(balance, rate, left, year, rounding) {
+            Ok(first) => first,
             Err(e) => return Err(AccrualRejection::Overflow(e)),
+        };
+        match first.add_run(balance, rate, rest, next, rounding) {
+            Ok(a) => Ok(a),
+            Err(e) => Err(AccrualRejection::Overflow(e)),
+        }
+    }
+
+    /// Adds a run of `days` days that all fall in a calendar year of length
+    /// `year`: one day's interest, rounded with `rounding` to the accrual's
+    /// scale, times `days`. `Overflow` when a step does not fit; the contract
+    /// is one-directional.
+    #[cfg_attr(creusot, ensures(match result {
+        Ok(a) => a.unit_log() == self.unit_log()
+            && a.total_log().number_log().scale_value_log()
+                == self.total_log().number_log().scale_value_log()
+            && exists<d: FixedPoint<Sc, Unsigned>>
+                rounded_day_log(balance, rate, year_days(rate.day_count_log(), year),
+                    self.total_log().number_log().scale_value_log(), rounding, d)
+                && a.total_log().number_log().value38()
+                    == self.total_log().number_log().value38() + d.value38() * days@,
+        Err(_) => true,
+    }))]
+    fn add_run(
+        self,
+        balance: Money<C>,
+        rate: AnnualRate,
+        days: u32,
+        year: YearLength,
+        rounding: Rounding,
+    ) -> Result<Self, Overflow> {
+        let currency = self.total.unit();
+        let total = self.total.number();
+        let marker = total.stored_scale();
+        let exact = match balance.simple_interest_in(rate, 1, year) {
+            Ok(exact) => exact,
+            Err(e) => return Err(e),
         };
         #[allow(unused_variables)]
         let (day, rest) = match exact.round_parts(marker, rounding) {
             Ok(parts) => parts,
-            Err(e) => return Err(AccrualRejection::Overflow(e)),
+            Err(e) => return Err(e),
         };
         let period = match day.number().mul_int(u128::from(days)) {
             Ok(period) => period,
-            Err(e) => return Err(AccrualRejection::Overflow(e)),
+            Err(e) => return Err(e),
         };
         match total.checked_add(period) {
             Ok(sum) => {
@@ -830,6 +1232,12 @@ impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
                     Sc::same_scale_same_marker(sum.scale_value_log(), marker);
                     sum.scale_value_log() == marker
                 });
+                proof_assert!(
+                    (exact.number_log().snum_log() * pow10_spec(38))
+                        * (rate.scale_log() * year_days(rate.day_count_log(), year))
+                        == (balance.number_log().value38() * rate.units_log())
+                            * exact.number_log().den_log()
+                );
                 proof_assert!(rounded_to(
                     exact.number_log().negative_log(),
                     exact.number_log().num_log(),
@@ -839,11 +1247,19 @@ impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
                     day.number_log(),
                     rest
                 ));
+                proof_assert!(rounded_day_log(
+                    balance,
+                    rate,
+                    year_days(rate.day_count_log(), year),
+                    marker,
+                    rounding,
+                    day.number_log()
+                ));
                 Ok(Self {
                     total: Quantity::pair(sum, currency),
                 })
             }
-            Err(e) => Err(AccrualRejection::Overflow(e)),
+            Err(e) => Err(e),
         }
     }
 
@@ -958,6 +1374,27 @@ impl<C: Currency, Sc: AccrualScale> InterestAccrual<C, Sc> {
     }
 }
 
+/// `day` is one day's interest on `balance` at `rate`, the annual rate over
+/// `divisor`, rounded with `rounding` to `scale`: some exact value `r` is
+/// `balance * units / (scale * divisor)` and `day` is `r` rounded.
+#[cfg(creusot)]
+#[logic(open)]
+pub fn rounded_day_log<C: Currency, Sc: Scale>(
+    balance: Money<C>,
+    rate: AnnualRate,
+    divisor: Int,
+    scale: Sc,
+    rounding: Rounding,
+    day: FixedPoint<Sc, Unsigned>,
+) -> bool {
+    pearlite! {
+        exists<r: Rational<Unsigned>, rest: Remainder<Sc>>
+            (r.snum_log() * pow10_spec(38)) * (rate.scale_log() * divisor)
+                == (balance.number_log().value38() * rate.units_log()) * r.den_log()
+            && rounded_to(r.negative_log(), r.num_log(), r.den_log(), scale, rounding, day, rest)
+    }
+}
+
 /// `minor` is `total` rounded to the currency's minor unit with `rounding`.
 #[cfg(creusot)]
 #[logic(open)]
@@ -1035,10 +1472,15 @@ mod tests {
         Rounding::HalfAwayFromZero,
     ];
 
+    /// 1 January of a year that is not a leap year.
+    fn new_year() -> Day {
+        Day::new(2027, 1).unwrap()
+    }
+
     /// Exact interest, then one explicit rounding to cents.
     fn round(principal: Cents, rate: AnnualRate, days: u32, rounding: Rounding) -> u128 {
         let cents: Cents = principal
-            .simple_interest(rate, days, YearLength::Common)
+            .simple_interest(rate, new_year(), days)
             .unwrap()
             .round(rounding)
             .unwrap();
@@ -1083,7 +1525,7 @@ mod tests {
         assert_eq!(round(principal, rate, 30, Rounding::AwayFromZero), 411);
         assert_eq!(round(principal, rate, 30, Rounding::HalfAwayFromZero), 411);
         let (_, rest): (Cents, _) = principal
-            .simple_interest(rate, 30, YearLength::Common)
+            .simple_interest(rate, new_year(), 30)
             .unwrap()
             .round_with_remainder(Rounding::TowardZero)
             .unwrap();
@@ -1102,9 +1544,7 @@ mod tests {
         // 1,000.00 at 5 % for 30 days is 4.109589041...
         let principal = Cents::from_minor(100_000);
         let rate = AnnualRate::from_percent(pct(5, 0), DayCount::Actual365Fixed).unwrap();
-        let exact = principal
-            .simple_interest(rate, 30, YearLength::Common)
-            .unwrap();
+        let exact = principal.simple_interest(rate, new_year(), 30).unwrap();
         let six: Quantity<Usd, DecimalAt<6>> = exact.round(Rounding::TowardZero).unwrap();
         assert_eq!(six.number().unscaled(), 4_109_589);
         let spec = crate::RoundingSpec::try_new(2, Rounding::HalfAwayFromZero).unwrap();
@@ -1117,7 +1557,7 @@ mod tests {
         let rate =
             AnnualRate::from_percent(pct(u128::from(u64::MAX), 0), DayCount::Actual360).unwrap();
         let rounded = Cents::from_minor(u128::MAX)
-            .simple_interest(rate, u32::MAX, YearLength::Common)
+            .simple_interest(rate, new_year(), u32::MAX)
             .map(|exact| exact.round::<AtScale<2>>(Rounding::TowardZero));
         assert!(!matches!(rounded, Ok(Ok(_))));
     }
@@ -1132,7 +1572,7 @@ mod tests {
             let mut posted = Cents::zero();
             for days in [1u32, 2, 3, 30, 31, 59, 90, 365, 366, 1000] {
                 let total: Cents = principal
-                    .simple_interest(rate, days, YearLength::Common)
+                    .simple_interest(rate, new_year(), days)
                     .unwrap()
                     .round(rounding)
                     .unwrap();
@@ -1152,41 +1592,18 @@ mod tests {
         let rate = AnnualRate::from_percent(pct(5, 0), DayCount::Actual365Fixed).unwrap();
         let principal = Cents::from_minor(100_000);
         let mut accrual = InterestAccrual::<Usd, AtScale<2>>::zero(Usd);
-        for _ in 0..30 {
+        for ordinal in 1..=30 {
             accrual = accrual
                 .accrue(
                     principal,
                     rate,
+                    Day::new(2027, ordinal).unwrap(),
                     1,
-                    YearLength::Common,
                     Rounding::HalfAwayFromZero,
                 )
                 .unwrap();
         }
         let total: DecimalAt<2> = accrual.amount().number();
         assert_eq!(total.unscaled(), 420);
-    }
-
-    #[test]
-    fn the_year_length_follows_the_gregorian_rule() {
-        for (year, leap) in [
-            (1900, false),
-            (2000, true),
-            (2024, true),
-            (2026, false),
-            (2028, true),
-            (2100, false),
-            (-4, true),
-            (0, true),
-        ] {
-            let expected = if leap {
-                YearLength::Leap
-            } else {
-                YearLength::Common
-            };
-            assert_eq!(YearLength::of_year(year), expected);
-        }
-        assert_eq!(YearLength::Common.days(), 365);
-        assert_eq!(YearLength::Leap.days(), 366);
     }
 }

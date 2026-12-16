@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_days_before_month_log": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

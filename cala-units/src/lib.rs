@@ -108,6 +108,7 @@ pub mod spec;
 pub mod aliases;
 mod allocate;
 mod calc;
+mod calendar;
 mod currency;
 // No arithmetic, and the derives it needs are not in the Creusot build.
 #[cfg(not(creusot))]
@@ -159,6 +160,9 @@ pub use allocate::Leftover;
 #[cfg(creusot)]
 pub use allocate::{is_last_weight, running_share, sum_units, total_weight};
 pub use calc::*;
+pub use calendar::Day;
+#[cfg(creusot)]
+pub use calendar::{days_before_month_log, leap_year_log, month_length_log, year_length_log};
 pub use currency::*;
 #[cfg(not(creusot))]
 pub use currency_info::CurrencyInfo;

@@ -3,10 +3,12 @@
   "proofs": {
     "Coma": {
       "vc_elim_Overflow": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_elim_PeriodTooLong": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_ScaleTooCoarse": { "prover": "alt-ergo", "time": 0.005 },
       "vc_elim_UnitMismatch": { "prover": "alt-ergo", "time": 0.002 },
       "vc_level_AccrualRejection": { "prover": "alt-ergo", "time": 0.007 },
       "vc_level_Overflow": { "prover": "alt-ergo", "time": 0.002 },
+      "vc_level_PeriodTooLong": { "prover": "alt-ergo", "time": 0.005 },
       "vc_level_ScaleTooCoarse": { "prover": "alt-ergo", "time": 0.005 },
       "vc_level_UnitMismatch": { "prover": "alt-ergo", "time": 0.002 }
     }

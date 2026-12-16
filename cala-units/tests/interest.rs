@@ -1,12 +1,13 @@
 //! Interest: exact simple interest under a day count, and an accrual that
 //! rounds each day at a scale the caller chooses (`AtScale`, `SubUnitScale` or
 //! `AnyScale`), with its total rounded to minor units and compared with what
-//! was posted.
+//! was posted. The days are a first calendar day and a number of days; the
+//! length of a year follows from the day.
 
 use cala_units::{
     AccrualRejection, AccrualScale, AnnualRate, AnyCurrency, AnyScale, AtScale, Currency,
-    CurrencyCode, DayCount, Decimal, InterestAccrual, Money, Percent, PostingDelta, Quantity,
-    QuantityRejection, Rounding, SubUnitScale, YearLength,
+    CurrencyCode, Day, DayCount, Decimal, InterestAccrual, InterestRejection, Money, Percent,
+    PostingDelta, Quantity, QuantityRejection, Rounding, SubUnitScale,
     currencies::{Btc, Usd},
 };
 
@@ -21,11 +22,35 @@ fn rate(percent: &str, day_count: DayCount) -> AnnualRate {
     AnnualRate::from_percent(Quantity::new(percent, Percent), day_count).unwrap()
 }
 
+/// Day `ordinal` of `year`.
+fn day(year: i32, ordinal: u16) -> Day {
+    Day::new(year, ordinal).unwrap()
+}
+
+/// The calendar year a vector's days fall in, by its length.
+#[derive(Clone, Copy)]
+enum Year {
+    /// 2027: 365 days.
+    Common,
+    /// 2028: 366 days.
+    Leap,
+}
+
+impl Year {
+    /// 1 January of the year.
+    fn first_day(self) -> Day {
+        match self {
+            Year::Common => day(2027, 1),
+            Year::Leap => day(2028, 1),
+        }
+    }
+}
+
 struct Vector {
     balance: u128,
     percent: &'static str,
     day_count: DayCount,
-    year: YearLength,
+    year: Year,
     days: u32,
     rounding: Rounding,
     amount: &'static str,
@@ -37,7 +62,7 @@ const fn v(
     balance: u128,
     percent: &'static str,
     day_count: DayCount,
-    year: YearLength,
+    year: Year,
     days: u32,
     rounding: Rounding,
     amount: &'static str,
@@ -55,8 +80,8 @@ const fn v(
     }
 }
 
-use DayCount::{Actual360, Actual365Fixed, ActualActual};
-use YearLength::{Common, Leap};
+use DayCount::{Actual360, Actual365Fixed, ActualActualIsda};
+use Year::{Common, Leap};
 
 const USD_VECTORS: [Vector; 10] = [
     v(
@@ -82,7 +107,7 @@ const USD_VECTORS: [Vector; 10] = [
     v(
         100_000,
         "12",
-        ActualActual,
+        ActualActualIsda,
         Leap,
         1,
         HALF_UP,
@@ -92,7 +117,7 @@ const USD_VECTORS: [Vector; 10] = [
     v(
         100_000,
         "12",
-        ActualActual,
+        ActualActualIsda,
         Common,
         1,
         HALF_UP,
@@ -140,8 +165,8 @@ fn run_usd_vectors<Sc: AccrualScale>(zero: InterestAccrual<Usd, Sc>) {
             .accrue(
                 Cents::from_minor(vector.balance),
                 rate(vector.percent, vector.day_count),
+                vector.year.first_day(),
                 vector.days,
-                vector.year,
                 vector.rounding,
             )
             .unwrap();
@@ -210,8 +235,8 @@ fn other_currencies_at_a_sub_unit_scale() {
             .accrue(
                 AnyMoney::of_minor(code, balance),
                 rate(percent, Actual365Fixed),
+                Common.first_day(),
                 days,
-                Common,
                 HALF_UP,
             )
             .unwrap();
@@ -231,8 +256,8 @@ fn day_of(accrual: InterestAccrual<Usd, SubUnitScale<4>>, v: &Vector) -> String 
         .accrue(
             Cents::from_minor(v.balance),
             rate(v.percent, v.day_count),
+            v.year.first_day(),
             v.days,
-            v.year,
             v.rounding,
         )
         .unwrap()
@@ -244,26 +269,163 @@ fn day_of(accrual: InterestAccrual<Usd, SubUnitScale<4>>, v: &Vector) -> String 
 #[test]
 fn the_year_boundary() {
     let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
+    let balance = Cents::from_minor(100_000);
+    let twelve = rate("12", ActualActualIsda);
+    let new_years_eve = Day::from_ymd(2027, 12, 31).unwrap();
+    let new_years_day = Day::from_ymd(2028, 1, 1).unwrap();
     let december = zero
-        .accrue(
-            Cents::from_minor(100_000),
-            rate("12", ActualActual),
-            1,
-            Common,
-            HALF_UP,
-        )
+        .accrue(balance, twelve, new_years_eve, 1, HALF_UP)
         .unwrap();
+    assert_eq!(december.amount().number().to_string(), "0.328767");
     assert_eq!(day_of(zero, &USD_VECTORS[3]), "0.328767");
     let january = december
-        .accrue(
-            Cents::from_minor(100_000),
-            rate("12", ActualActual),
-            1,
-            Leap,
-            HALF_UP,
-        )
+        .accrue(balance, twelve, new_years_day, 1, HALF_UP)
         .unwrap();
     assert_eq!(january.amount().number().to_string(), "0.656636");
+    // One call over the two days is the same: the days are split at
+    // 1 January and each year's day is rounded on its own.
+    let both = zero
+        .accrue(balance, twelve, new_years_eve, 2, HALF_UP)
+        .unwrap();
+    assert_eq!(both, january);
+}
+
+#[test]
+fn a_period_over_new_year_is_split_at_1_january() {
+    let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
+    let balance = Cents::from_minor(100_000);
+    let twelve = rate("12", ActualActualIsda);
+    // 22 December 2027 and the 29 days after it: ten days of 2027 at
+    // 0.328767 and twenty of 2028, a leap year, at 0.327869.
+    let first = Day::from_ymd(2027, 12, 22).unwrap();
+    let run = zero.accrue(balance, twelve, first, 30, HALF_UP).unwrap();
+    assert_eq!(run.amount().number().to_string(), "9.845050");
+    let by_year = zero
+        .accrue(balance, twelve, first, 10, HALF_UP)
+        .unwrap()
+        .accrue(balance, twelve, day(2028, 1), 20, HALF_UP)
+        .unwrap();
+    assert_eq!(run, by_year);
+
+    // Out of a leap year: 31 December 2028 is its day 366.
+    let leaving = zero
+        .accrue(balance, twelve, day(2028, 366), 2, HALF_UP)
+        .unwrap();
+    assert_eq!(leaving.amount().number().to_string(), "0.656636");
+
+    // Under a fixed day count the same thirty days are thirty equal days.
+    let fixed = zero
+        .accrue(balance, rate("12", Actual365Fixed), first, 30, HALF_UP)
+        .unwrap();
+    assert_eq!(fixed.amount().number().to_string(), "9.863010");
+}
+
+#[test]
+fn the_length_of_a_year_follows_from_the_day() {
+    let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
+    let balance = Cents::from_minor(100_000);
+    let one_day = |day_count, first| {
+        zero.accrue(balance, rate("12", day_count), first, 1, HALF_UP)
+            .unwrap()
+            .amount()
+            .number()
+            .to_string()
+    };
+    // Every day of 2028 is a day of a leap year, and no day of 2027 is.
+    for first in [day(2028, 1), day(2028, 60), day(2028, 366)] {
+        assert_eq!(one_day(ActualActualIsda, first), "0.327869");
+        assert_eq!(one_day(Actual365Fixed, first), "0.328767");
+        assert_eq!(one_day(Actual360, first), "0.333333");
+    }
+    for first in [day(2027, 1), day(2027, 59), day(2027, 365)] {
+        assert_eq!(one_day(ActualActualIsda, first), "0.328767");
+        assert_eq!(one_day(Actual365Fixed, first), "0.328767");
+        assert_eq!(one_day(Actual360, first), "0.333333");
+    }
+    // A full calendar year: 366 days of a leap year, or 365 days of a common
+    // year and the first of the next.
+    let year = |first| {
+        zero.accrue(balance, rate("12", ActualActualIsda), first, 366, HALF_UP)
+            .unwrap()
+            .amount()
+            .number()
+            .to_string()
+    };
+    assert_eq!(year(day(2028, 1)), "120.000054");
+    assert_eq!(year(day(2027, 1)), "120.327824");
+}
+
+#[test]
+fn a_calendar_period_is_at_most_366_days() {
+    let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
+    let balance = Cents::from_minor(100_000);
+    let calendar = rate("12", ActualActualIsda);
+    let first = day(2027, 1);
+    assert!(zero.accrue(balance, calendar, first, 366, HALF_UP).is_ok());
+    for days in [367, 1000, u32::MAX] {
+        assert!(matches!(
+            zero.accrue(balance, calendar, first, days, HALF_UP),
+            Err(AccrualRejection::PeriodTooLong(_))
+        ));
+        assert!(matches!(
+            balance.simple_interest(calendar, first, days),
+            Err(InterestRejection::PeriodTooLong(_))
+        ));
+        assert!(matches!(
+            calendar.factor(first, days),
+            Err(InterestRejection::PeriodTooLong(_))
+        ));
+    }
+    // A fixed day count has no such limit.
+    let fixed = zero
+        .accrue(balance, rate("12", Actual365Fixed), first, 1000, HALF_UP)
+        .unwrap();
+    assert_eq!(fixed.amount().number().to_string(), "328.767000");
+    assert!(
+        balance
+            .simple_interest(rate("12", Actual360), first, 1000)
+            .is_ok()
+    );
+
+    // The currency and the scale are checked first.
+    let eur = AnyMoney::of_minor(CurrencyCode::Eur, 1);
+    assert!(matches!(
+        InterestAccrual::<AnyCurrency, SubUnitScale<4>>::zero(CurrencyCode::USD)
+            .accrue(eur, calendar, first, 367, HALF_UP),
+        Err(AccrualRejection::UnitMismatch(_))
+    ));
+    assert!(matches!(
+        InterestAccrual::<Usd, AtScale<1>>::zero(Usd)
+            .accrue(balance, calendar, first, 367, HALF_UP),
+        Err(AccrualRejection::ScaleTooCoarse(_))
+    ));
+}
+
+#[test]
+fn exact_interest_over_new_year() -> TestResult {
+    // 1,000.00 at 12 % for 31 December 2027 and 1 January 2028:
+    // 1000 * 0.12 * (1/365 + 1/366) = 2924/4453.
+    let balance = Cents::from_minor(100_000);
+    let twelve = rate("12", ActualActualIsda);
+    let new_years_eve = Day::from_ymd(2027, 12, 31)?;
+    let exact = balance.simple_interest(twelve, new_years_eve, 2)?;
+    assert_eq!(exact.number().num(), 2924);
+    assert_eq!(exact.number().den(), 4453);
+    let factor = twelve.factor(new_years_eve, 2)?;
+    assert_eq!((factor.num(), factor.den()), (731, 1_113_250));
+
+    // Within one year the factor is days over the year's length.
+    let june = twelve.factor(Day::from_ymd(2027, 6, 1)?, 73)?;
+    assert_eq!((june.num(), june.den()), (3, 125));
+    let leap_june = twelve.factor(Day::from_ymd(2028, 6, 1)?, 61)?;
+    assert_eq!((leap_june.num(), leap_june.den()), (1, 50));
+    // A fixed day count gives the same factor on any day.
+    let fixed = rate("12", Actual365Fixed);
+    assert_eq!(
+        fixed.factor(new_years_eve, 73)?,
+        fixed.factor(day(2028, 100), 73)?
+    );
+    Ok(())
 }
 
 #[test]
@@ -280,8 +442,8 @@ fn changing_balances_and_rates() {
             .accrue(
                 Cents::from_minor(balance),
                 rate(percent, Actual365Fixed),
+                Common.first_day(),
                 days,
-                Common,
                 HALF_UP,
             )
             .unwrap();
@@ -301,14 +463,20 @@ fn a_run_equals_its_days() {
     ];
     for (balance, percent) in pairs {
         let balance = Cents::from_minor(balance);
-        let r = rate(percent, Actual365Fixed);
-        let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
-        let run = zero.accrue(balance, r, 30, Common, HALF_UP).unwrap();
-        let mut each = zero;
-        for _ in 0..30 {
-            each = each.accrue(balance, r, 1, Common, HALF_UP).unwrap();
+        for day_count in [Actual365Fixed, ActualActualIsda] {
+            let r = rate(percent, day_count);
+            let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
+            let run = zero
+                .accrue(balance, r, Common.first_day(), 30, HALF_UP)
+                .unwrap();
+            let mut each = zero;
+            for ordinal in 1..=30 {
+                each = each
+                    .accrue(balance, r, day(2027, ordinal), 1, HALF_UP)
+                    .unwrap();
+            }
+            assert_eq!(run, each);
         }
-        assert_eq!(run, each);
     }
 }
 
@@ -319,12 +487,12 @@ fn a_run_is_not_rounded_once() {
     let dollar = Cents::from_minor(100);
     let ten = rate("10", Actual365Fixed);
     let accrual = InterestAccrual::<Usd, SubUnitScale<0>>::zero(Usd)
-        .accrue(dollar, ten, 365, Common, HALF_UP)
+        .accrue(dollar, ten, Common.first_day(), 365, HALF_UP)
         .unwrap();
     assert!(accrual.is_zero());
     assert_eq!(accrual.amount().number().to_string(), "0.00");
     let once: Cents = dollar
-        .simple_interest(ten, 365, Common)
+        .simple_interest(ten, Common.first_day(), 365)
         .unwrap()
         .round(HALF_UP)
         .unwrap();
@@ -357,8 +525,8 @@ fn a_static_and_a_runtime_currency_agree() {
         .accrue(
             AnyMoney::of_minor(CurrencyCode::USD, vector.balance),
             rate(vector.percent, vector.day_count),
+            vector.year.first_day(),
             vector.days,
-            vector.year,
             vector.rounding,
         )
         .unwrap();
@@ -375,8 +543,8 @@ fn a_static_scale_equal_to_the_minor_scale() {
         .accrue(
             Money::<Btc>::from_minor(100_000_000),
             rate("5", Actual365Fixed),
+            Common.first_day(),
             1,
-            Common,
             HALF_UP,
         )
         .unwrap();
@@ -390,7 +558,7 @@ fn a_scale_coarser_than_the_minor_unit_is_rejected() {
     let coarse = InterestAccrual::<Btc, AtScale<6>>::zero(Btc);
     for days in [0, 1] {
         assert!(matches!(
-            coarse.accrue(btc, five, days, Common, HALF_UP),
+            coarse.accrue(btc, five, Common.first_day(), days, HALF_UP),
             Err(AccrualRejection::ScaleTooCoarse(_))
         ));
     }
@@ -398,8 +566,8 @@ fn a_scale_coarser_than_the_minor_unit_is_rejected() {
         InterestAccrual::<Usd, AtScale<1>>::zero(Usd).accrue(
             Cents::from_minor(1),
             five,
+            Common.first_day(),
             1,
-            Common,
             HALF_UP
         ),
         Err(AccrualRejection::ScaleTooCoarse(_))
@@ -418,8 +586,8 @@ fn a_floating_scale_is_the_scale_of_the_total() -> TestResult {
         zero.accrue(
             any_usd(v.balance),
             rate(v.percent, v.day_count),
+            v.year.first_day(),
             v.days,
-            v.year,
             v.rounding,
         )
     };
@@ -432,8 +600,8 @@ fn a_floating_scale_is_the_scale_of_the_total() -> TestResult {
     .accrue(
         AnyMoney::of_minor(CurrencyCode::BTC, 100_000_000),
         rate("5", Actual365Fixed),
+        Common.first_day(),
         1,
-        Common,
         HALF_UP,
     )?;
     assert_eq!(btc.amount().number().to_string(), "0.000136986301");
@@ -452,8 +620,8 @@ fn a_floating_scale_is_the_scale_of_the_total() -> TestResult {
         at(CurrencyCode::BTC, 6).accrue(
             AnyMoney::of_minor(CurrencyCode::BTC, 1),
             rate("5", Actual365Fixed),
+            Common.first_day(),
             1,
-            Common,
             HALF_UP
         ),
         Err(AccrualRejection::ScaleTooCoarse(_))
@@ -478,19 +646,20 @@ fn a_currency_mismatch_wins() {
         CurrencyCode::USD,
         AnyScale::try_new(1).unwrap(),
     );
+    let first = Common.first_day();
     for days in [0, 1] {
         assert!(matches!(
-            usd_coarse.accrue(eur, five, days, Common, HALF_UP),
+            usd_coarse.accrue(eur, five, first, days, HALF_UP),
             Err(AccrualRejection::UnitMismatch(_))
         ));
         assert!(matches!(
             InterestAccrual::<AnyCurrency, SubUnitScale<4>>::zero(CurrencyCode::USD)
-                .accrue(eur, five, days, Common, HALF_UP),
+                .accrue(eur, five, first, days, HALF_UP),
             Err(AccrualRejection::UnitMismatch(_))
         ));
         assert!(matches!(
             InterestAccrual::<AnyCurrency, AtScale<6>>::zero(CurrencyCode::USD)
-                .accrue(eur, five, days, Common, HALF_UP),
+                .accrue(eur, five, first, days, HALF_UP),
             Err(AccrualRejection::UnitMismatch(_))
         ));
     }
@@ -504,8 +673,8 @@ fn vector_two() -> InterestAccrual<Usd, SubUnitScale<4>> {
         .accrue(
             Cents::from_minor(v.balance),
             rate(v.percent, v.day_count),
+            v.year.first_day(),
             v.days,
-            v.year,
             v.rounding,
         )
         .unwrap()
@@ -536,8 +705,8 @@ fn the_posting_delta_against_what_was_posted() -> TestResult {
     let btc = InterestAccrual::<Btc, SubUnitScale<4>>::zero(Btc).accrue(
         Money::<Btc>::from_minor(1_000_000),
         rate("5", Actual365Fixed),
+        Common.first_day(),
         365,
-        Common,
         HALF_UP,
     )?;
     assert_eq!(
@@ -555,24 +724,35 @@ fn nothing_to_accrue_changes_nothing() {
     let balance = Cents::from_minor(100_000);
     let twelve = rate("12", Actual365Fixed);
     let big = Cents::from_minor(u128::MAX);
+    let first = Common.first_day();
     assert!(zero.is_zero());
     for accrual in [
-        zero.accrue(balance, twelve, 0, Common, HALF_UP).unwrap(),
-        zero.accrue(Cents::zero(), twelve, 30, Common, HALF_UP)
+        zero.accrue(balance, twelve, first, 0, HALF_UP).unwrap(),
+        zero.accrue(Cents::zero(), twelve, first, 30, HALF_UP)
             .unwrap(),
         zero.accrue(
             balance,
             AnnualRate::zero(Actual365Fixed),
+            first,
             30,
-            Common,
             HALF_UP,
         )
         .unwrap(),
         zero.accrue(
             big,
             AnnualRate::zero(Actual365Fixed),
+            first,
             u32::MAX,
-            Common,
+            HALF_UP,
+        )
+        .unwrap(),
+        zero.accrue(balance, rate("12", ActualActualIsda), first, 0, HALF_UP)
+            .unwrap(),
+        zero.accrue(
+            balance,
+            rate("12", ActualActualIsda),
+            day(2027, 365),
+            0,
             HALF_UP,
         )
         .unwrap(),
@@ -585,18 +765,18 @@ fn nothing_to_accrue_changes_nothing() {
 #[test]
 fn accruals_add() {
     let zero = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd);
-    let day = |year, day_count| {
+    let one_day = |year: Year, day_count| {
         zero.accrue(
             Cents::from_minor(100_000),
             rate("12", day_count),
+            year.first_day(),
             1,
-            year,
             HALF_UP,
         )
         .unwrap()
     };
-    let sum = day(Common, ActualActual)
-        .checked_add(day(Leap, ActualActual))
+    let sum = one_day(Common, ActualActualIsda)
+        .checked_add(one_day(Leap, ActualActualIsda))
         .unwrap();
     assert_eq!(sum.amount().number().to_string(), "0.656636");
 
@@ -615,8 +795,8 @@ fn an_overflow_is_a_rejection() {
         zero.accrue(
             Cents::from_minor(u128::MAX),
             rate("100", Actual365Fixed),
+            Common.first_day(),
             1,
-            Common,
             HALF_UP
         ),
         Err(AccrualRejection::Overflow(_))
@@ -627,8 +807,8 @@ fn an_overflow_is_a_rejection() {
         zero.accrue(
             Cents::from_minor(u128::MAX),
             rate("12", Actual365Fixed),
+            Common.first_day(),
             0,
-            Common,
             HALF_UP
         ),
         Err(AccrualRejection::Overflow(_))
@@ -637,16 +817,80 @@ fn an_overflow_is_a_rejection() {
 
 #[test]
 fn the_year_length_of_a_calendar_year() {
-    for (year, expected) in [
-        (1900, Common),
-        (2000, Leap),
-        (2024, Leap),
-        (2026, Common),
-        (2028, Leap),
-        (2100, Common),
+    // A year has a day 366 exactly when it is a leap year.
+    for (year, leap) in [
+        (1900, false),
+        (2000, true),
+        (2024, true),
+        (2026, false),
+        (2028, true),
+        (2100, false),
     ] {
-        assert_eq!(YearLength::of_year(year), expected, "{year}");
+        assert!(Day::new(year, 365).is_ok(), "{year}");
+        assert_eq!(Day::new(year, 366).is_ok(), leap, "{year}");
+        assert_eq!(Day::from_ymd(year, 2, 29).is_ok(), leap, "{year}");
+        assert!(Day::new(year, 367).is_err(), "{year}");
     }
+}
+
+#[test]
+fn a_day_is_a_day_that_exists() -> TestResult {
+    assert!(Day::new(2027, 0).is_err());
+    let first = Day::new(2027, 1)?;
+    assert_eq!((first.year(), first.ordinal()), (2027, 1));
+    assert_eq!(first, Day::from_ymd(2027, 1, 1)?);
+
+    // The day of the year of a month and a day, in a common and a leap year.
+    for (month, day_of_month, common, leap) in [
+        (1, 31, 31, 31),
+        (2, 1, 32, 32),
+        (2, 28, 59, 59),
+        (3, 1, 60, 61),
+        (4, 30, 120, 121),
+        (5, 31, 151, 152),
+        (6, 30, 181, 182),
+        (7, 31, 212, 213),
+        (8, 31, 243, 244),
+        (9, 30, 273, 274),
+        (10, 31, 304, 305),
+        (11, 30, 334, 335),
+        (12, 31, 365, 366),
+    ] {
+        assert_eq!(
+            Day::from_ymd(2027, month, day_of_month)?.ordinal(),
+            common,
+            "{month}"
+        );
+        assert_eq!(
+            Day::from_ymd(2028, month, day_of_month)?.ordinal(),
+            leap,
+            "{month}"
+        );
+    }
+    assert_eq!(Day::from_ymd(2028, 2, 29)?.ordinal(), 60);
+
+    for (year, month, day_of_month) in [
+        (2027, 2, 29),
+        (2028, 2, 30),
+        (2027, 0, 1),
+        (2027, 13, 1),
+        (2027, 1, 0),
+        (2027, 1, 32),
+        (2027, 4, 31),
+        (2027, 6, 31),
+        (2027, 9, 31),
+        (2027, 11, 31),
+    ] {
+        assert!(
+            Day::from_ymd(year, month, day_of_month).is_err(),
+            "{year}-{month}-{day_of_month}"
+        );
+    }
+
+    // Days are in calendar order.
+    assert!(Day::from_ymd(2027, 12, 31)? < Day::from_ymd(2028, 1, 1)?);
+    assert!(Day::from_ymd(2028, 2, 29)? < Day::from_ymd(2028, 3, 1)?);
+    Ok(())
 }
 
 #[test]
@@ -667,8 +911,8 @@ mod wire {
         zero.accrue(
             any_usd(v.balance),
             rate(v.percent, v.day_count),
+            v.year.first_day(),
             v.days,
-            v.year,
             v.rounding,
         )
         .unwrap()
@@ -717,8 +961,8 @@ mod wire {
         let btc = InterestAccrual::<AnyCurrency, SubUnitScale<4>>::zero(CurrencyCode::BTC).accrue(
             AnyMoney::of_minor(CurrencyCode::BTC, 100_000_000),
             rate("5", Actual365Fixed),
+            Common.first_day(),
             1,
-            Common,
             HALF_UP,
         )?;
         assert_eq!(
@@ -744,8 +988,8 @@ mod wire {
             a.accrue(
                 any_usd(v1.balance),
                 rate(v1.percent, v1.day_count),
+                v1.year.first_day(),
                 v1.days,
-                v1.year,
                 v1.rounding,
             )
             .unwrap()
@@ -763,19 +1007,23 @@ mod wire {
 
     #[test]
     fn the_day_count_wire_forms() -> TestResult {
-        assert_eq!(serde_json::to_value(ActualActual)?, json!("actual_actual"));
         assert_eq!(
-            serde_json::from_value::<DayCount>(json!("actual_actual"))?,
-            ActualActual
+            serde_json::to_value(ActualActualIsda)?,
+            json!("actual_actual_isda")
         );
-        let r = rate("5.25", ActualActual);
+        assert_eq!(
+            serde_json::from_value::<DayCount>(json!("actual_actual_isda"))?,
+            ActualActualIsda
+        );
+        let r = rate("5.25", ActualActualIsda);
         let value = serde_json::to_value(r)?;
         assert_eq!(
             value,
-            json!({"percent": "5.25", "day_count": "actual_actual"})
+            json!({"percent": "5.25", "day_count": "actual_actual_isda"})
         );
         assert_eq!(serde_json::from_value::<AnnualRate>(value)?, r);
         assert!(serde_json::from_value::<DayCount>(json!("actual_366")).is_err());
+        assert!(serde_json::from_value::<DayCount>(json!("actual_actual")).is_err());
         Ok(())
     }
 }

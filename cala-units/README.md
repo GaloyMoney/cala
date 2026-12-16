@@ -443,22 +443,23 @@ in `PascalCase`, so `name` must be unique within a schema. `Money` and
   cents.allocate(&[1; 6], Leftover::Spread)?; // 16, 17, 17, 16, 17, 17
   cents.allocate(&[1, 2], Leftover::ToLast)?; // 33, 67
   ```
-- `AnnualRate`, `DayCount` and `InterestAccrual`: exact simple interest under
-  a day count, including a calendar-year one (`DayCount::ActualActual`, with
-  the length of the year the days fall in as a `YearLength`); an accrual that
-  rounds each day's interest at a scale the caller chooses (`AtScale<N>`, a
-  scale relative to the minor unit `SubUnitScale<X>`, or a floating `AnyScale`)
-  and adds it to a total; and that total rounded to minor units and compared
-  with what was posted. The rounding mode is always an argument:
+- `AnnualRate`, `DayCount`, `Day` and `InterestAccrual`: exact simple interest
+  under a day count; an accrual that rounds each day's interest at a scale the
+  caller chooses (`AtScale<N>`, a scale relative to the minor unit
+  `SubUnitScale<X>`, or a floating `AnyScale`) and adds it to a total; and that
+  total rounded to minor units and compared with what was posted. The rounding
+  mode is always an argument:
 
   ```rust
   let rate = AnnualRate::from_percent(Quantity::new(dec!(12), Percent), DayCount::Actual365Fixed)?;
   let balance = Money::<Usd>::from_minor(100_000); // 1,000.00
   let rounding = Rounding::HalfAwayFromZero;
 
-  // Six places for dollars: the minor scale plus four.
+  // Six places for dollars: the minor scale plus four. Thirty days from
+  // 1 June 2027.
+  let first_day = Day::from_ymd(2027, 6, 1)?;
   let accrual = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd)
-      .accrue(balance, rate, 30, YearLength::Common, rounding)?;
+      .accrue(balance, rate, first_day, 30, rounding)?;
   accrual.amount().number().to_string(); // "9.863010"
   accrual.to_minor(rounding)?;           // 9.86
 
@@ -466,4 +467,15 @@ in `PascalCase`, so `name` must be unique within a schema. `Money` and
   accrual.posting_delta(Money::<Usd>::from_minor(900), rounding)?;
   // Accrue(0.86)
   ```
+
+  The day count says what one day earns of the annual rate: 1/360
+  (`Actual360`), 1/365 (`Actual365Fixed`), or 1/365 and 1/366 in a leap year
+  (`ActualActualIsda`). The days of a computation are a first `Day` and a
+  number of days, and the length of each calendar year follows from the `Day`:
+  no function takes it from the caller, so a leap year cannot be passed off as
+  a common one. A `Day` is a year and a day of it (`Day::new(2028, 60)`) or a
+  year, a month and a day (`Day::from_ymd(2028, 2, 29)`), and one that does
+  not exist is rejected. Under `ActualActualIsda` a period that runs past
+  31 December is split at 1 January, and one call covers at most 366 days;
+  under the two fixed day counts the date changes nothing.
 - Features `serde`, `sqlx`, `json-schema` and `graphql`.

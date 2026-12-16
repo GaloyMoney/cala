@@ -5,7 +5,7 @@
 //! | `Rounding` | `"toward_zero"`, `"away_from_zero"`, `"half_away_from_zero"`, `"ceiling"` or `"floor"` |
 //! | `RoundingSpec` | `{"scale": 6, "rounding": "toward_zero"}` |
 //! | `AnnualRate` | `{"percent": "<Decimal>", "day_count": "<DayCount>"}` |
-//! | `DayCount` | `"actual_365_fixed"`, `"actual_360"` or `"actual_actual"` |
+//! | `DayCount` | `"actual_365_fixed"`, `"actual_360"` or `"actual_actual_isda"` |
 //! | `InterestAccrual<C, Sc>` | as its total, `Money<C, FixedPoint<Sc>>` |
 //! | `NonZero<Q>` | as `Q` |
 //!
@@ -107,7 +107,7 @@ impl Serialize for DayCount {
         serializer.serialize_str(match self {
             DayCount::Actual365Fixed => "actual_365_fixed",
             DayCount::Actual360 => "actual_360",
-            DayCount::ActualActual => "actual_actual",
+            DayCount::ActualActualIsda => "actual_actual_isda",
         })
     }
 }
@@ -117,9 +117,9 @@ impl<'de> Deserialize<'de> for DayCount {
         match String::deserialize(deserializer)?.as_str() {
             "actual_365_fixed" => Ok(DayCount::Actual365Fixed),
             "actual_360" => Ok(DayCount::Actual360),
-            "actual_actual" => Ok(DayCount::ActualActual),
+            "actual_actual_isda" => Ok(DayCount::ActualActualIsda),
             _ => Err(de::Error::custom(
-                "expected actual_365_fixed, actual_360 or actual_actual",
+                "expected actual_365_fixed, actual_360 or actual_actual_isda",
             )),
         }
     }

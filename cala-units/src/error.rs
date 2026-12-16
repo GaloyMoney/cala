@@ -49,6 +49,20 @@ pub struct ScaleOutOfRange;
 #[error("the scale is coarser than the currency's minor unit")]
 pub struct ScaleTooCoarse;
 
+/// A year and a day of it, or a year, a month and a day of it, name no
+/// calendar day.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot, code = "UNITS_INVALID_DAY")]
+#[error("no such calendar day")]
+pub struct InvalidDay;
+
+/// A period under a day count that follows the calendar year is longer than
+/// 366 days.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot, code = "UNITS_PERIOD_TOO_LONG")]
+#[error("a period under a calendar-year day count is longer than 366 days")]
+pub struct PeriodTooLong;
+
 /// Two runtime units differ (for money: two currencies), or a runtime unit is
 /// not the static one.
 #[derive(Debug, errlanes::Rejection)]
@@ -260,6 +274,18 @@ pub enum AnnualRateRejection {
     Inexact(Inexact),
 }
 
+/// Why the interest of a period could not be computed.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot)]
+pub enum InterestRejection {
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PeriodTooLong(PeriodTooLong),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    Overflow(Overflow),
+}
+
 /// Why a period could not be added to an interest accrual.
 #[derive(Debug, errlanes::Rejection)]
 #[rejection(creusot)]
@@ -270,6 +296,9 @@ pub enum AccrualRejection {
     #[error("{0}")]
     #[rejection(delegate, from)]
     ScaleTooCoarse(ScaleTooCoarse),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PeriodTooLong(PeriodTooLong),
     #[error("{0}")]
     #[rejection(delegate, from)]
     Overflow(Overflow),
@@ -320,6 +349,12 @@ pub enum CalcError {
     #[error("{0}")]
     #[rejection(delegate, from)]
     ScaleTooCoarse(ScaleTooCoarse),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    InvalidDay(InvalidDay),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    PeriodTooLong(PeriodTooLong),
 }
 
 // Every rejection made of those leaves widens into `CalcError`, variant by
@@ -391,8 +426,13 @@ calc_error_from!(AnnualRateRejection {
     Overflow,
     Inexact
 });
+calc_error_from!(InterestRejection {
+    PeriodTooLong,
+    Overflow
+});
 calc_error_from!(AccrualRejection {
     UnitMismatch,
     ScaleTooCoarse,
+    PeriodTooLong,
     Overflow
 });
