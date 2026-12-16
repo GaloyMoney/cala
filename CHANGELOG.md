@@ -1,3 +1,15 @@
+# [cala release v0.40.1](https://github.com/GaloyMoney/cala/releases/tag/0.40.1)
+
+
+
+### Bug Fixes
+
+- One interest accrual, quantised per day at a chosen scale (#975)
+
+### Features
+
+- Graphql money carries its currency as an object and a formatted text (#976)
+
 # [cala release v0.40.0](https://github.com/GaloyMoney/cala/releases/tag/0.40.0)
 
 
