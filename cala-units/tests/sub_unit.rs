@@ -2,10 +2,13 @@
 //! explicit rounding to a declared type.
 
 use cala_units::{
-    AnyCurrency, CurrencyCode, FixedPoint, Money, Quantity, Rational, Rounding, Share, Signed,
+    AnyCurrency, CurrencyCode, FixedPoint, Money, Quantity, Rational, Rounding, Share,
     SubUnitScale, Unsigned,
     currencies::{Eur, Usd},
 };
+
+#[cfg(feature = "serde")]
+use cala_units::Signed;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
