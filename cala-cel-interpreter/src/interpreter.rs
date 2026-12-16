@@ -96,20 +96,15 @@ impl CelExpression {
         })?)
     }
 
-    #[instrument(name = "cel.evaluate", skip_all, fields(expression = %self.source, context = tracing::field::Empty, result = tracing::field::Empty), err(level = tracing::Level::WARN))]
+    #[instrument(name = "cel.evaluate", level = "debug", skip_all, fields(expression = %self.source, context = %ctx.debug_context(), result = tracing::field::Empty), err(level = tracing::Level::WARN))]
     pub fn evaluate(&self, ctx: &CelContext) -> Result<CelValue, CelConversionRejection> {
-        let context_debug = ctx.debug_context();
-        if !context_debug.is_empty() {
-            tracing::Span::current().record("context", &context_debug);
-        }
-
         let value = self
             .program
             .execute(ctx.inner())
             .map_err(|e| CelConversionRejection::from_execution(e, &self.source))?;
         let result = CelValue::from_cel_value(value, &self.source)?;
 
-        tracing::Span::current().record("result", format!("{:?}", result));
+        tracing::Span::current().record("result", tracing::field::debug(&result));
 
         Ok(result)
     }
