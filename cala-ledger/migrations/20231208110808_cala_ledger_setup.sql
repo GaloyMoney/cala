@@ -222,6 +222,23 @@ CREATE TABLE cala_balance_history (
 -- idx_cala_entries_created_at_id.
 CREATE INDEX idx_cala_balance_history_account_id_latest_entry_id ON cala_balance_history (account_id, latest_entry_id);
 
+-- Entries whose leaf or an ancestor set is eventually consistent and that the
+-- streaming rollup (`cala.ec_balance_rollup`) has not yet folded into
+-- `cala_current_balances`. Inserted inline by posting and deleted in the same
+-- transaction that commits the rollup snapshots, so a single-statement
+-- consistent read observes every entry exactly once under READ COMMITTED.
+CREATE TABLE cala_ec_pending_entries (
+  entry_id UUID PRIMARY KEY REFERENCES cala_entries(id),
+  journal_id UUID NOT NULL,
+  account_id UUID NOT NULL,
+  currency VARCHAR NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+-- Leading (journal_id, currency) serves EC account-set reads; the full
+-- (journal_id, currency, account_id) prefix serves EC leaf reads directly.
+CREATE INDEX idx_cala_ec_pending_entries_lookup
+  ON cala_ec_pending_entries (journal_id, currency, account_id);
+
 CREATE TABLE cala_cumulative_effective_balances (
   journal_id UUID NOT NULL,
   account_id UUID NOT NULL,

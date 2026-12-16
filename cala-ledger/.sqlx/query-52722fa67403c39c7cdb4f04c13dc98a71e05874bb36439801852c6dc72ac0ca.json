@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            DELETE FROM cala_ec_pending_entries\n            WHERE entry_id = ANY($1::uuid[])\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52722fa67403c39c7cdb4f04c13dc98a71e05874bb36439801852c6dc72ac0ca"
+}

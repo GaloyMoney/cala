@@ -1,11 +1,13 @@
 use crate::error::CalaFault;
+use chrono::{DateTime, Utc};
 use es_entity::errlanes::{lanes, Fail, Fault, ResultExt};
 use sqlx::PgPool;
 
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    balance::BalanceSnapshot,
+    balance::{BalanceSnapshot, FoldFail, Snapshots},
+    entry::EntryValues,
     primitives::{
         AccountId, AccountSetId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId, Status,
     },
@@ -79,6 +81,322 @@ impl BalanceRepo {
         } else {
             Err(BalanceNotFound(journal_id, account_id, currency).into())
         }
+    }
+
+    pub async fn find_consistent(
+        &self,
+        journal_id: JournalId,
+        account_id: AccountId,
+        currency: Currency,
+    ) -> Result<AccountBalance, Fail<BalanceNotFound, lanes!(Transient, Fatal)>> {
+        self.find_consistent_in_op(&self.pool, journal_id, account_id, currency)
+            .await
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "balance.find_consistent_in_op",
+        skip_all
+    )]
+    pub async fn find_consistent_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        journal_id: JournalId,
+        account_id: AccountId,
+        currency: Currency,
+    ) -> Result<AccountBalance, Fail<BalanceNotFound, lanes!(Transient, Fatal)>> {
+        let row = op
+            .into_executor()
+            .fetch_optional(sqlx::query!(
+                r#"
+                WITH RECURSIVE target AS (
+                    SELECT
+                        a.id,
+                        a.normal_balance_type,
+                        a.eventually_consistent,
+                        a.is_account_set,
+                        c.latest_values
+                    FROM cala_accounts a
+                    LEFT JOIN cala_current_balances c
+                      ON c.journal_id = $1
+                     AND c.account_id = a.id
+                     AND c.currency = $3
+                    WHERE a.id = $2
+                ),
+                distinct_leaves AS (
+                    SELECT DISTINCT p.account_id
+                    FROM cala_ec_pending_entries p
+                    JOIN target t
+                      ON t.eventually_consistent = TRUE
+                     AND t.is_account_set = TRUE
+                    WHERE p.journal_id = $1
+                      AND p.currency = $3
+                ),
+                ancestors AS (
+                    SELECT m.member_account_id AS leaf_id, m.account_set_id
+                    FROM cala_account_set_member_accounts m
+                    JOIN distinct_leaves d ON d.account_id = m.member_account_id
+                    UNION
+                    SELECT a.leaf_id, e.account_set_id
+                    FROM ancestors a
+                    JOIN cala_account_set_member_account_sets e
+                      ON e.member_account_set_id = a.account_set_id
+                ),
+                set_pending_leaves AS (
+                    SELECT DISTINCT a.leaf_id
+                    FROM ancestors a
+                    JOIN cala_account_sets s
+                      ON s.id = a.account_set_id
+                     AND s.journal_id = $1
+                    WHERE a.account_set_id = $2
+                ),
+                pending_entries AS (
+                    SELECT p.entry_id, p.created_at
+                    FROM target t
+                    JOIN cala_ec_pending_entries p
+                      ON t.eventually_consistent = TRUE
+                     AND t.is_account_set = FALSE
+                     AND p.journal_id = $1
+                     AND p.currency = $3
+                     AND p.account_id = t.id
+                    UNION ALL
+                    SELECT p.entry_id, p.created_at
+                    FROM set_pending_leaves l
+                    JOIN cala_ec_pending_entries p
+                      ON p.journal_id = $1
+                     AND p.currency = $3
+                     AND p.account_id = l.leaf_id
+                )
+                SELECT
+                    t.normal_balance_type AS "normal_balance_type!: DebitOrCredit",
+                    t.latest_values AS "latest_values?: serde_json::Value",
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_array(pe.created_at, ev.event -> 'values')
+                            ORDER BY pe.created_at ASC, pe.entry_id ASC
+                        )
+                        FROM pending_entries pe
+                        JOIN cala_entry_events ev
+                          ON ev.id = pe.entry_id
+                         AND ev.sequence = 1
+                    ) AS "pending_entries"
+                FROM target t
+                "#,
+                journal_id as JournalId,
+                account_id as AccountId,
+                currency.as_str(),
+            ))
+            .await?;
+
+        let Some(row) = row else {
+            return Err(BalanceNotFound(journal_id, account_id, currency).into());
+        };
+        let base = row
+            .latest_values
+            .map(|v| {
+                serde_json::from_value::<BalanceSnapshot>(v)
+                    .classify::<crate::error::CouldNotDecodeStored>()
+            })
+            .transpose()?;
+        let pending = Self::decode_pending_entries(row.pending_entries)?;
+        let Some(snapshot) =
+            Self::fold_pending_entries(account_id, base, pending).narrow_rejected()?
+        else {
+            return Err(BalanceNotFound(journal_id, account_id, currency).into());
+        };
+        Ok(AccountBalance::new(row.normal_balance_type, snapshot))
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "balance.find_all_consistent",
+        skip_all
+    )]
+    pub(super) async fn find_all_consistent(
+        &self,
+        ids: &[BalanceId],
+    ) -> Result<HashMap<BalanceId, AccountBalance>, CalaFault> {
+        self.find_all_consistent_in_op(&self.pool, ids).await
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "balance.find_all_consistent_in_op",
+        skip_all
+    )]
+    pub(super) async fn find_all_consistent_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        ids: &[BalanceId],
+    ) -> Result<HashMap<BalanceId, AccountBalance>, CalaFault> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut journal_ids = Vec::with_capacity(ids.len());
+        let mut account_ids = Vec::with_capacity(ids.len());
+        let mut currencies = Vec::with_capacity(ids.len());
+        for (journal_id, account_id, currency) in ids {
+            journal_ids.push(uuid::Uuid::from(journal_id));
+            account_ids.push(uuid::Uuid::from(account_id));
+            currencies.push(currency.as_str().to_string());
+        }
+
+        let rows = op
+            .into_executor()
+            .fetch_all(sqlx::query!(
+                r#"
+                WITH RECURSIVE balance_ids AS (
+                    SELECT DISTINCT journal_id, account_id, currency
+                    FROM UNNEST($1::uuid[], $2::uuid[], $3::text[])
+                        AS v(journal_id, account_id, currency)
+                ),
+                targets AS (
+                    SELECT
+                        b.journal_id,
+                        b.account_id,
+                        b.currency,
+                        a.normal_balance_type,
+                        a.eventually_consistent,
+                        a.is_account_set,
+                        c.latest_values
+                    FROM balance_ids b
+                    JOIN cala_accounts a
+                      ON a.id = b.account_id
+                    LEFT JOIN cala_current_balances c
+                      ON c.journal_id = b.journal_id
+                     AND c.account_id = b.account_id
+                     AND c.currency = b.currency
+                ),
+                set_journals AS (
+                    SELECT DISTINCT t.journal_id, t.currency
+                    FROM targets t
+                    WHERE t.eventually_consistent = TRUE
+                      AND t.is_account_set = TRUE
+                ),
+                distinct_leaves AS (
+                    SELECT DISTINCT p.journal_id, p.currency, p.account_id
+                    FROM set_journals sj
+                    JOIN cala_ec_pending_entries p
+                      ON p.journal_id = sj.journal_id
+                     AND p.currency = sj.currency
+                ),
+                ancestors AS (
+                    SELECT d.journal_id, d.currency, m.member_account_id AS leaf_id, m.account_set_id
+                    FROM distinct_leaves d
+                    JOIN cala_account_set_member_accounts m
+                      ON m.member_account_id = d.account_id
+                    UNION
+                    SELECT a.journal_id, a.currency, a.leaf_id, e.account_set_id
+                    FROM ancestors a
+                    JOIN cala_account_set_member_account_sets e
+                      ON e.member_account_set_id = a.account_set_id
+                ),
+                set_pending_leaves AS (
+                    SELECT DISTINCT a.journal_id, a.currency, a.account_set_id, a.leaf_id
+                    FROM ancestors a
+                    JOIN targets t
+                      ON t.eventually_consistent = TRUE
+                     AND t.is_account_set = TRUE
+                     AND t.journal_id = a.journal_id
+                     AND t.currency = a.currency
+                     AND t.account_id = a.account_set_id
+                    JOIN cala_account_sets s
+                      ON s.id = a.account_set_id
+                     AND s.journal_id = a.journal_id
+                ),
+                pending_by_target AS (
+                    SELECT t.journal_id, t.account_id, t.currency, p.entry_id, p.created_at
+                    FROM targets t
+                    JOIN cala_ec_pending_entries p
+                      ON t.eventually_consistent = TRUE
+                     AND t.is_account_set = FALSE
+                     AND p.journal_id = t.journal_id
+                     AND p.currency = t.currency
+                     AND p.account_id = t.account_id
+                    UNION ALL
+                    SELECT l.journal_id, l.account_set_id AS account_id, l.currency, p.entry_id, p.created_at
+                    FROM set_pending_leaves l
+                    JOIN cala_ec_pending_entries p
+                      ON p.journal_id = l.journal_id
+                     AND p.currency = l.currency
+                     AND p.account_id = l.leaf_id
+                )
+                SELECT
+                    t.account_id AS "account_id!: AccountId",
+                    t.normal_balance_type AS "normal_balance_type!: DebitOrCredit",
+                    t.latest_values AS "latest_values?: serde_json::Value",
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_array(pe.created_at, ev.event -> 'values')
+                            ORDER BY pe.created_at ASC, pe.entry_id ASC
+                        )
+                        FROM pending_by_target pe
+                        JOIN cala_entry_events ev
+                          ON ev.id = pe.entry_id
+                         AND ev.sequence = 1
+                        WHERE pe.journal_id = t.journal_id
+                          AND pe.account_id = t.account_id
+                          AND pe.currency = t.currency
+                    ) AS "pending_entries"
+                FROM targets t
+                "#,
+                &journal_ids[..],
+                &account_ids[..],
+                &currencies[..]
+            ))
+            .await?;
+
+        let mut ret = HashMap::new();
+        for row in rows {
+            let base = row
+                .latest_values
+                .map(|v| {
+                    serde_json::from_value::<BalanceSnapshot>(v)
+                        .classify::<crate::error::CouldNotDecodeStored>()
+                })
+                .transpose()?;
+            let pending = Self::decode_pending_entries(row.pending_entries)?;
+            let Some(snapshot) =
+                Self::fold_pending_entries(row.account_id, base, pending).narrow_rejected()?
+            else {
+                continue;
+            };
+            let balance = AccountBalance::new(row.normal_balance_type, snapshot);
+            ret.insert(balance.id(), balance);
+        }
+        Ok(ret)
+    }
+
+    fn decode_pending_entries(
+        value: Option<serde_json::Value>,
+    ) -> Result<Vec<(DateTime<Utc>, EntryValues)>, crate::error::CouldNotDecodeStored> {
+        match value {
+            Some(serde_json::Value::Null) | None => Ok(Vec::new()),
+            Some(value) => {
+                serde_json::from_value(value).classify::<crate::error::CouldNotDecodeStored>()
+            }
+        }
+    }
+
+    fn fold_pending_entries(
+        account_id: AccountId,
+        base: Option<BalanceSnapshot>,
+        mut pending: Vec<(DateTime<Utc>, EntryValues)>,
+    ) -> Result<Option<BalanceSnapshot>, FoldFail> {
+        if pending.is_empty() {
+            return Ok(base);
+        }
+        pending.sort_by_key(|(created_at, entry)| {
+            (*created_at, entry.transaction_id, entry.sequence, entry.id)
+        });
+        let mut snapshot = base;
+        for (created_at, entry) in pending {
+            snapshot = Some(match snapshot {
+                Some(prev) => Snapshots::update_snapshot(created_at, prev, &entry)?,
+                None => Snapshots::new_snapshot(created_at, account_id, &entry)?,
+            });
+        }
+        Ok(snapshot)
     }
 
     #[es_entity::errlanes::instrument(level = "debug", name = "balance.find_all", skip_all)]
@@ -532,6 +850,29 @@ impl BalanceRepo {
             .await?;
         }
 
+        Ok(())
+    }
+
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balances.delete_ec_pending_entries",
+        skip_all,
+        fields(count = entry_ids.len())
+    )]
+    pub(crate) async fn delete_ec_pending_entries(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        entry_ids: &[EntryId],
+    ) -> Result<(), CalaFault> {
+        sqlx::query!(
+            r#"
+            DELETE FROM cala_ec_pending_entries
+            WHERE entry_id = ANY($1::uuid[])
+            "#,
+            entry_ids as &[EntryId],
+        )
+        .execute(op.as_executor())
+        .await?;
         Ok(())
     }
 

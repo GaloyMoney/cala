@@ -255,6 +255,16 @@ struct EntryRows {
     transaction_ids: Vec<TransactionId>,
 }
 
+/// Entries targeting an eventually-consistent leaf or ancestor set, staged for
+/// single-statement consistent reads until `cala.ec_balance_rollup` folds them.
+#[derive(Default)]
+struct EcPendingEntryRows {
+    entry_ids: Vec<EntryId>,
+    journal_ids: Vec<JournalId>,
+    account_ids: Vec<AccountId>,
+    currencies: Vec<String>,
+}
+
 /// Every row [`PostingRepo::insert_postings_and_balances_in_op`] writes, accumulated per posting.
 ///
 /// The push methods hydrate exactly as the entity repos would — serialize the
@@ -266,6 +276,7 @@ pub(super) struct PostingRows {
     tx_events: EventRows,
     entries: EntryRows,
     entry_events: EventRows,
+    ec_pending_entries: EcPendingEntryRows,
 }
 
 impl PostingRows {
@@ -317,6 +328,15 @@ impl PostingRows {
         self.entry_events
             .push_initial(values.id.into(), types, serialized)?;
         Ok(entry)
+    }
+
+    pub(super) fn push_ec_pending_entry(&mut self, values: &crate::entry::EntryValues) {
+        self.ec_pending_entries.entry_ids.push(values.id);
+        self.ec_pending_entries.journal_ids.push(values.journal_id);
+        self.ec_pending_entries.account_ids.push(values.account_id);
+        self.ec_pending_entries
+            .currencies
+            .push(values.currency.as_str().to_owned());
     }
 }
 
@@ -669,6 +689,12 @@ impl PostingRepo {
                     $16::uuid[], $17::int4[], $18::text[], $19::jsonb[]
                 )
             ),
+            ec_pending AS (
+                INSERT INTO cala_ec_pending_entries (entry_id, journal_id, account_id, currency, created_at)
+                SELECT *, $7::timestamptz FROM UNNEST(
+                    $26::uuid[], $27::uuid[], $28::uuid[], $29::text[]
+                )
+            ),
             new_snapshots AS (
                 INSERT INTO cala_balance_history
                     (journal_id, account_id, currency, version, latest_entry_id, values)
@@ -721,6 +747,10 @@ impl PostingRepo {
             &balances.versions,
             &balances.entry_ids as &[EntryId],
             &balances.values,
+            &rows.ec_pending_entries.entry_ids as &[EntryId],
+            &rows.ec_pending_entries.journal_ids as &[JournalId],
+            &rows.ec_pending_entries.account_ids as &[AccountId],
+            &rows.ec_pending_entries.currencies as &[String],
         )
         .execute(op.as_executor())
         .await?;
