@@ -12,10 +12,14 @@
 //! rounded first (exactly, by `round_to`) and written with no more places than
 //! the rounding scale, not padded to the currency's.
 //!
-//! This module has no arithmetic and is not proved.
+//! This module has no arithmetic and is not proved. The options and
+//! `formatted_with` are not in the Creusot build at all (like `CurrencyInfo`):
+//! their derives would be proof obligations the module has no use for.
 
+#[cfg(not(creusot))]
+use crate::{AnyScale, Overflow, Rounding};
 use crate::{
-    AnyScale, Currency, CurrencyCode, FixedPoint, Overflow, Quantity, Rounding, Scale, Sign,
+    Currency, CurrencyCode, FixedPoint, Quantity, Scale, Sign,
     format_table::{Region, style},
     raw,
 };
@@ -24,8 +28,8 @@ use crate::{
 use creusot_std::macros::trusted;
 
 /// How many places of the amount are written.
-#[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(not(creusot), derive(PartialEq, Eq))]
+#[cfg(not(creusot))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DisplayPlaces {
     /// Every digit the amount holds, and at least the places of the currency:
     /// `$12,345.67`.
@@ -42,8 +46,8 @@ pub enum DisplayPlaces {
 }
 
 /// How a negative amount is written.
-#[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(not(creusot), derive(PartialEq, Eq))]
+#[cfg(not(creusot))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 pub enum NegativeStyle {
     /// `-$1,234.56`
@@ -54,8 +58,8 @@ pub enum NegativeStyle {
 }
 
 /// What [`FormatMoney::formatted_with`] writes. The default is `formatted`.
-#[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(not(creusot), derive(PartialEq, Eq))]
+#[cfg(not(creusot))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FormatOptions {
     /// How many places are written.
     pub places: DisplayPlaces,
@@ -118,7 +122,7 @@ fn formatted(
     exponent: u8,
     pad_to: u8,
     code: CurrencyCode,
-    style_of_negative: NegativeStyle,
+    parentheses: bool,
 ) -> String {
     let (region, symbol, symbol_first) = style(code);
     let (group, point, step) = match region {
@@ -142,10 +146,10 @@ fn formatted(
         format!("{amount}{symbol}")
     };
     // A value that is zero has no sign, however it came to be.
-    match (negative && units != 0, style_of_negative) {
+    match (negative && units != 0, parentheses) {
         (false, _) => text,
-        (true, NegativeStyle::Minus) => format!("-{text}"),
-        (true, NegativeStyle::Parentheses) => format!("({text})"),
+        (true, false) => format!("-{text}"),
+        (true, true) => format!("({text})"),
     }
 }
 
@@ -173,6 +177,7 @@ pub trait FormatMoney {
     /// text, symbol included: `($1,234.56)`, `(15.000000 USDC)`.
     ///
     /// `Overflow` only when rounding up does not fit, at the top of the range.
+    #[cfg(not(creusot))]
     fn formatted_with(&self, options: FormatOptions) -> Result<String, Overflow>;
 }
 
@@ -198,11 +203,11 @@ impl<C: Currency, Sc: Scale, S: Sign> FormatMoney for Quantity<C, FixedPoint<Sc,
             n.stored_exponent(),
             code.minor_scale().unsigned_abs(),
             code,
-            NegativeStyle::Minus,
+            false,
         )
     }
 
-    #[cfg_attr(creusot, trusted)]
+    #[cfg(not(creusot))]
     fn formatted_with(&self, options: FormatOptions) -> Result<String, Overflow> {
         let n = self.number();
         let code = self.currency();
@@ -213,7 +218,7 @@ impl<C: Currency, Sc: Scale, S: Sign> FormatMoney for Quantity<C, FixedPoint<Sc,
                 n.stored_exponent(),
                 code.minor_scale().unsigned_abs(),
                 code,
-                options.negative,
+                options.negative == NegativeStyle::Parentheses,
             )),
             DisplayPlaces::Rounded { scale, rounding } => {
                 let r = n.round_to(scale, rounding)?;
@@ -223,7 +228,7 @@ impl<C: Currency, Sc: Scale, S: Sign> FormatMoney for Quantity<C, FixedPoint<Sc,
                     r.stored_exponent(),
                     0,
                     code,
-                    options.negative,
+                    options.negative == NegativeStyle::Parentheses,
                 ))
             }
         }
