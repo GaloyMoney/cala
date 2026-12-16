@@ -96,41 +96,31 @@ impl CelExpression {
         })?)
     }
 
+    #[instrument(name = "cel.evaluate", level = "debug", skip_all, fields(expression = %self.source, context = tracing::field::Empty, result = tracing::field::Empty), err(level = tracing::Level::WARN))]
     pub fn evaluate(&self, ctx: &CelContext) -> Result<CelValue, CelConversionRejection> {
-        let span = tracing::debug_span!(
-            "cel.evaluate",
-            expression = %self.source,
-            context = tracing::field::Empty,
-            result = tracing::field::Empty,
-        );
-        let _enter = span.enter();
-        let enabled = !span.is_disabled();
-        if enabled {
+        let span = tracing::enabled!(tracing::Level::DEBUG)
+            .then(tracing::Span::current)
+            .filter(|s| {
+                !s.is_disabled() && s.metadata().is_some_and(|m| m.name() == "cel.evaluate")
+            });
+        if let Some(span) = &span {
             let context_debug = ctx.debug_context();
             if !context_debug.is_empty() {
                 span.record("context", &context_debug);
             }
         }
 
-        let outcome = (|| {
-            let value = self
-                .program
-                .execute(ctx.inner())
-                .map_err(|e| CelConversionRejection::from_execution(e, &self.source))?;
-            CelValue::from_cel_value(value, &self.source)
-        })();
+        let value = self
+            .program
+            .execute(ctx.inner())
+            .map_err(|e| CelConversionRejection::from_execution(e, &self.source))?;
+        let result = CelValue::from_cel_value(value, &self.source)?;
 
-        match &outcome {
-            Ok(result) if enabled => {
-                span.record("result", format!("{:?}", result));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(error = %error);
-            }
+        if let Some(span) = &span {
+            span.record("result", format!("{:?}", result));
         }
 
-        outcome
+        Ok(result)
     }
 }
 
