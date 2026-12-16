@@ -29,6 +29,7 @@ schemars = { workspace = true, optional = true }
 [dev-dependencies]
 anyhow = { workspace = true }
 criterion = { version = "0.8", features = ["html_reports"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [[bench]]
 name = "cel_eval"
