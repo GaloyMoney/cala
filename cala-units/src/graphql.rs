@@ -4,8 +4,8 @@
 //! |---|---|---|---|
 //! | `scalar Decimal` | [`SignedDecimal`] and nothing else | the decimal text, `"1234.56"`; trailing zeros are kept | a string, or an integer; never a float |
 //! | `scalar CurrencyCode` | [`CurrencyCode`] | the code, `"USD"` | a string holding a known code |
-//! | `type Money` | [`Money`], built `From` any stored quantity of a currency | `number` (major units, exact), `currency` (a `Currency`), `formatted` (text for a person) | |
-//! | `type Currency` | [`CurrencyInfo`] and nothing else | `code`, `decimalPlaces` (2 for USD), `isIso` | |
+//! | `type Money` | [`Money`], built `From` any stored quantity of a currency | `number` (major units, exact), `currency` (a `Currency`), `formatted(rounding, negative)` (text for a person, see [`MoneyRounding`] and [`NegativeStyle`]), `isZero`, `isNegative` | |
+//! | `type Currency` | [`CurrencyInfo`] and nothing else | `code`, `decimalPlaces` (2 for USD), `isIso`, `symbol`, `symbolFirst` | |
 //! | `input MoneyInput` | [`MoneyInput`], read `TryFrom` into a quantity of a currency | | `number` and `currency` |
 //! | one scalar per declared unit | `Quantity<U, DecimalAt<N>>` for a [`NamedUnit`] `U` declared `scale = N` | the number at the unit's scale, `"80.000000000000"` | a string, or an integer; never a float |
 //! | `Signed…` scalar of a unit | `Quantity<U, DecimalAt<N, Signed>>` | `"-1.500000000000"` | as above, negative allowed |
@@ -91,14 +91,15 @@ use std::borrow::Cow;
 use std::fmt;
 
 use async_graphql::{
-    InputObject, InputValueError, InputValueResult, Object, Scalar, ScalarType, SimpleObject,
-    TypeName, Value,
+    ComplexObject, Enum, InputObject, InputValueError, InputValueResult, Object, Scalar,
+    ScalarType, SimpleObject, TypeName, Value,
 };
 
 use crate::serde_impls::{DecimalText, FromDecimalInput};
 use crate::{
-    AnyScale, AtScale, Currency, CurrencyCode, CurrencyInfo, FixedPoint, FormatMoney, NamedUnit,
-    NumberWire, Quantity, Scale, Sign, Signed, SignedDecimal, SubUnitScale, UnitScale, UnitWire,
+    AnyScale, AtScale, Currency, CurrencyCode, CurrencyInfo, DisplayPlaces, FixedPoint,
+    FormatMoney, FormatOptions, NamedUnit, NegativeStyle, NumberWire, Quantity, Rounding, Scale,
+    Sign, Signed, SignedDecimal, SubUnitScale, UnitScale, UnitWire,
 };
 
 /// Reads a decimal from a GraphQL string or integer. A float is not read.
@@ -268,19 +269,92 @@ impl CurrencyInfo {
     async fn field_is_iso(&self) -> bool {
         self.is_iso()
     }
+
+    /// The symbol written with an amount: $, €, ₿, or the code where the
+    /// currency has none.
+    #[graphql(name = "symbol")]
+    async fn field_symbol(&self) -> &'static str {
+        self.symbol()
+    }
+
+    /// Whether the symbol goes before the amount ($1.00) or after it
+    /// (1.00 USDC).
+    #[graphql(name = "symbolFirst")]
+    async fn field_symbol_first(&self) -> bool {
+        self.symbol_first()
+    }
+}
+
+/// How an amount is rounded for `Money.formatted`.
+#[derive(Enum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MoneyRounding {
+    /// As held, with the currency's places: $12,345.67.
+    #[default]
+    Exact,
+    /// To whole units, half away from zero: $12,346.
+    Whole,
+    /// To thousands, half away from zero: $12,000.
+    Thousand,
+}
+
+impl MoneyRounding {
+    /// What `formatted` writes for this rounding.
+    fn places(self) -> DisplayPlaces {
+        let rounded = |scale| DisplayPlaces::Rounded {
+            scale,
+            rounding: Rounding::HalfAwayFromZero,
+        };
+        match self {
+            MoneyRounding::Exact => DisplayPlaces::Exact,
+            MoneyRounding::Whole => rounded(AnyScale::zero_scale()),
+            // `-3` is inside `-38..=38`, so `from_raw` holds.
+            MoneyRounding::Thousand => rounded(AnyScale::from_raw(-3)),
+        }
+    }
 }
 
 /// An amount of a currency.
 #[derive(SimpleObject, Clone, Debug, PartialEq, Eq)]
+#[graphql(complex)]
 pub struct Money {
     /// The amount in major units at the precision it is held, exact:
     /// "1234.56".
     pub number: SignedDecimal,
     /// The currency of the amount.
     pub currency: CurrencyInfo,
+}
+
+impl Money {
+    fn quantity(&self) -> Quantity<CurrencyCode, SignedDecimal> {
+        Quantity::new(self.number, self.currency.code())
+    }
+}
+
+#[ComplexObject]
+impl Money {
     /// The amount for a person to read, written as is usual for its currency:
     /// `$1,234.56`, `€1.234,56`. Not for a program to read; use `number`.
-    pub formatted: String,
+    async fn formatted(
+        &self,
+        #[graphql(default)] rounding: MoneyRounding,
+        #[graphql(default)] negative: NegativeStyle,
+    ) -> async_graphql::Result<String> {
+        let options = FormatOptions {
+            places: rounding.places(),
+            negative,
+        };
+        Ok(self.quantity().formatted_with(options)?)
+    }
+
+    /// Whether the amount is exactly zero.
+    async fn is_zero(&self) -> bool {
+        self.quantity().is_zero()
+    }
+
+    /// Whether the amount is below zero.
+    async fn is_negative(&self) -> bool {
+        self.quantity().is_negative()
+    }
 }
 
 impl<C: Currency, Sc: Scale, S: Sign> From<Quantity<C, FixedPoint<Sc, S>>> for Money {
@@ -294,7 +368,6 @@ impl<C: Currency, Sc: Scale, S: Sign> From<Quantity<C, FixedPoint<Sc, S>>> for M
                 AnyScale::from_raw(n.scale()),
             ),
             currency: money.currency().into(),
-            formatted: money.formatted(),
         }
     }
 }
