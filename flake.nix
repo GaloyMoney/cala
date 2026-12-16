@@ -57,6 +57,12 @@
       };
       craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
+      # Offline sqlx cache used for every crate in the build, including
+      # registry crates such as `job`. A registry crate's own shipped cache
+      # goes stale whenever es-entity changes the SQL it generates, while
+      # `cargo sqlx prepare` in cala-ledger records those queries too.
+      sqlxOfflineDir = "${./cala-ledger/.sqlx}";
+
       rustSource = pkgs.lib.cleanSourceWith {
         src = craneLib.path ./.;
         filter = path: type:
@@ -79,6 +85,7 @@
         // {
           src = rustSource;
           SQLX_OFFLINE = "true";
+          SQLX_OFFLINE_DIR = sqlxOfflineDir;
         };
       creusotPkg = creusot.packages.${system}.free;
       # For `packages.cala-units-creusot`: the Rust sources plus the prover
@@ -336,6 +343,7 @@
         set -e
 
         export SQLX_OFFLINE=true
+        export SQLX_OFFLINE_DIR="${sqlxOfflineDir}"
         export PATH="${pkgs.lib.makeBinPath [
           pkgs.sqlx-cli
           pkgs.coreutils
@@ -430,6 +438,7 @@
       fuzz-runner = pkgs.writeShellScriptBin "fuzz" ''
         set -e
         export SQLX_OFFLINE=true
+        export SQLX_OFFLINE_DIR="${sqlxOfflineDir}"
         export PATH="${pkgs.lib.makeBinPath [
           rustToolchain
           pkgs.cargo-fuzz
@@ -445,6 +454,7 @@
         set -e
 
         export SQLX_OFFLINE=true
+        export SQLX_OFFLINE_DIR="${sqlxOfflineDir}"
         export PATH="${pkgs.lib.makeBinPath [
           pkgs.sqlx-cli
           pkgs.cargo-nextest
