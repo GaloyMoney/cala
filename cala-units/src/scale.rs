@@ -431,6 +431,7 @@ impl UnitScale {
     /// The scale `scale`, read from a unit; in `-38..=38`.
     #[cfg_attr(creusot, requires(-38 <= scale@ && scale@ <= 38))]
     #[cfg_attr(creusot, ensures(result.scale_log() == scale@))]
+    #[cfg_attr(not(feature = "serde"), allow(dead_code))]
     pub(crate) const fn from_raw(scale: i8) -> Self {
         Self(scale)
     }
