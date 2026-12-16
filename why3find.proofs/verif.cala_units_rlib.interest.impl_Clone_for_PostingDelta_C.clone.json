@@ -1,0 +1,14 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_PostingDelta_C": { "prover": "alt-ergo", "time": 0.007 },
+      "vc_clone_Quantity_C_FixedPoint_NaturalScale_Unsigned": {
+        "prover": "alt-ergo",
+        "time": 0.004
+      },
+      "vc_elim_Accrue": { "prover": "alt-ergo", "time": 0.004 },
+      "vc_elim_Reverse": { "prover": "alt-ergo", "time": 0.006 }
+    }
+  }
+}

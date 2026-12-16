@@ -22,8 +22,8 @@
 //! - `rate_per(base)`: the rate between two quantities of any units.
 //! - `number.of(unit)`: a quantity, written in the order it is read.
 //!
-//! Nothing here rounds: a value that leaves a calculation is rounded once,
-//! explicitly, with `round`.
+//! Nothing here rounds: a value that leaves a calculation is rounded in one
+//! explicit step, with `round`.
 
 // As in `rational`: `match` is written out so the proofs can attach to each arm.
 #![allow(clippy::manual_map, clippy::question_mark)]

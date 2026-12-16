@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_same_scale_same_marker_AnyScale": {
+        "prover": "alt-ergo",
+        "time": 0.007
+      }
+    }
+  }
+}

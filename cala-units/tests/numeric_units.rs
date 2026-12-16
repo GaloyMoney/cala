@@ -7,7 +7,7 @@ use cala_units::{
     AnnualRate, AnnualRateRejection, AnyScale, AtScale, BasisPoints, CurrencyCode, DayCount,
     DecimalAt, DivRejection, FixedPoint, Money, NamedUnit, NotNumeric, NumericUnit, Per, Percent,
     Quantity, QuantityDivRejection, Rational, RescaleRejection, Rounding, Scale, Share, Sign,
-    StaticCurrency, StaticUnit, SubUnitScale, Unit, Unsigned,
+    StaticCurrency, StaticUnit, SubUnitScale, Unit, Unsigned, YearLength,
     currencies::{Btc, Usd},
     dec, define_currency, qty, sdec,
 };
@@ -198,7 +198,7 @@ fn a_rate_in_any_numeric_unit_is_an_annual_rate() {
     let pct = Quantity::new("5".parse().unwrap(), Percent);
     let from_pct = AnnualRate::from_percent(pct, DayCount::Actual360).unwrap();
     assert_eq!(from_bp, from_pct);
-    assert_eq!(from_bp.factor(360), ratio(1, 20));
+    assert_eq!(from_bp.factor(360, YearLength::Common), ratio(1, 20));
     // A value that is no decimal percent is refused, not rounded.
     let third = Quantity::new("1".parse().unwrap(), Thirds);
     assert!(matches!(

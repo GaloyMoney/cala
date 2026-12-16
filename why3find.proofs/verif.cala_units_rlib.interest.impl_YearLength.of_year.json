@@ -1,0 +1,6 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": { "vc_of_year": { "prover": "alt-ergo", "time": 0.01 } }
+  }
+}

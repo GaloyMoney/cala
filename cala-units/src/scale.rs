@@ -410,6 +410,46 @@ pub trait GrainScale: Scale + Join<Self, Out = Self> {}
 impl<const N: i8> GrainScale for AtScale<N> {}
 impl GrainScale for UnitScale {}
 
+/// A scale interest can be accrued at: [`AtScale`] (fixed by the type),
+/// [`SubUnitScale`] (the currency's minor scale plus an offset) and
+/// [`AnyScale`] (chosen at run time). Two amounts at such a scale add to an
+/// amount at it.
+pub trait AccrualScale: Scale + Join<Self, Out = Self> {
+    /// Two markers of this scale with the same scale are the same marker. True
+    /// of every impl; the proofs of a sum use it to say the sum keeps the marker.
+    #[cfg(creusot)]
+    #[logic]
+    #[ensures(a.scale_log() == b.scale_log() ==> a == b)]
+    fn same_scale_same_marker(a: Self, b: Self) -> bool;
+}
+
+impl<const N: i8> AccrualScale for AtScale<N> {
+    #[cfg(creusot)]
+    #[logic(open)]
+    #[ensures(a.scale_log() == b.scale_log() ==> a == b)]
+    fn same_scale_same_marker(a: Self, b: Self) -> bool {
+        true
+    }
+}
+
+impl<const X: u8> AccrualScale for SubUnitScale<X> {
+    #[cfg(creusot)]
+    #[logic(open)]
+    #[ensures(a.scale_log() == b.scale_log() ==> a == b)]
+    fn same_scale_same_marker(a: Self, b: Self) -> bool {
+        true
+    }
+}
+
+impl AccrualScale for AnyScale {
+    #[cfg(creusot)]
+    #[logic(open)]
+    #[ensures(a.scale_log() == b.scale_log() ==> a == b)]
+    fn same_scale_same_marker(a: Self, b: Self) -> bool {
+        true
+    }
+}
+
 /// The scale a unit chosen at run time dictates, carried on the instance:
 /// stored as [`AnyScale`] is, a scale in `-38..=38`. A number at this scale
 /// exists only as the number of a quantity whose unit dictated it (the
@@ -497,6 +537,34 @@ impl<const X: u8> Invariant for SubUnitScale<X> {
 }
 
 impl<const X: u8> SubUnitScale<X> {
+    /// Refuses at build time an offset some currency could not take: a currency's
+    /// minor scale is at most `MAX_MINOR_SCALE` and a scale at most `MAX_SCALE`.
+    #[cfg_attr(creusot, trusted)]
+    pub(crate) const FITS_EVERY_CURRENCY: () = assert!(
+        X <= (MAX_SCALE - crate::MAX_MINOR_SCALE) as u8,
+        "a sub-unit offset used for every currency is at most 12"
+    );
+
+    /// The sub-unit scale of a currency whose minor scale is `minor`. Total: an
+    /// offset above 12, which `FITS_EVERY_CURRENCY` refuses at build time, is
+    /// taken as zero.
+    #[cfg_attr(creusot, requires(0 <= minor@ && minor@ <= 26))]
+    #[cfg_attr(creusot, ensures(
+        (X@ <= 12 ==> result.scale_log() == minor@ + X@)
+        && minor@ <= result.scale_log() && result.scale_log() <= 38
+    ))]
+    // `X <= 12` and `minor <= 26`: the sum and the cast cannot overflow, and
+    // Creusot proves it.
+    #[allow(clippy::arithmetic_side_effects, clippy::cast_possible_wrap)]
+    pub(crate) fn of_minor_scale(minor: i8) -> Self {
+        let () = Self::FITS_EVERY_CURRENCY;
+        if X > 12 {
+            Self(minor)
+        } else {
+            Self(minor + X as i8)
+        }
+    }
+
     /// The unit's natural scale `natural` plus `X`. `ScaleOutOfRange` exactly
     /// when the sum is outside `-38..=38`.
     #[cfg_attr(creusot, requires(-38 <= natural@ && natural@ <= 38))]
@@ -608,5 +676,34 @@ impl<const X: u8> creusot_std::model::DeepModel for SubUnitScale<X> {
     #[logic(open)]
     fn deep_model(self) -> Int {
         self.scale_log()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Currency, CurrencyCode};
+
+    #[test]
+    fn the_total_resolver_agrees_with_the_fallible_one() {
+        for code in [
+            CurrencyCode::USD,
+            CurrencyCode::Jpy,
+            CurrencyCode::Kwd,
+            CurrencyCode::Usdc,
+            CurrencyCode::BTC,
+            CurrencyCode::Eth,
+        ] {
+            let minor = code.minor_marker().scale();
+            assert_eq!(
+                SubUnitScale::<4>::of_minor_scale(minor).scale(),
+                SubUnitScale::<4>::resolve_from(minor).unwrap().scale()
+            );
+            assert_eq!(
+                SubUnitScale::<12>::of_minor_scale(minor).scale(),
+                SubUnitScale::<12>::resolve_from(minor).unwrap().scale()
+            );
+            assert_eq!(SubUnitScale::<0>::of_minor_scale(minor).scale(), minor);
+        }
     }
 }

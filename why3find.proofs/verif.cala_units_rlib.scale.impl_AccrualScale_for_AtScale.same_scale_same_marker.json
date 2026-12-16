@@ -2,9 +2,9 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_clone_InterestAccrual_U_Sc": {
+      "vc_same_scale_same_marker_AtScale": {
         "prover": "alt-ergo",
-        "time": 0.006
+        "time": 0.005
       }
     }
   }

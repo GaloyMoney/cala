@@ -1,15 +1,14 @@
 //! The public API as an application uses it: money whose currency is in the type
 //! or carried at run time, through one set of functions; exact arithmetic on
-//! fractions and rates; and interest accrued over periods and rounded once.
+//! fractions and rates. Interest is in `interest.rs`.
 
 use std::cmp::Ordering;
 
 use cala_units::{
-    AccrualRejection, AnnualRate, AnyCurrency, AnyRate, AnyScale, AtScale, BasisPoints, Currency,
-    CurrencyCode, DayCount, Decimal, DecimalAt, FixedPoint, FormatMoney, InterestAccrual, Leftover,
-    Money, Per, Percent, Polarity, Quantity, QuantityRejection, QuantitySubRejection, Rate,
-    Rational, RescaleRejection, Rounding, RoundingSpec, Share, Signed, SignedDecimal,
-    StaticCurrency, Unit, UnitMismatch, UnitScale, Unsigned,
+    AnyCurrency, AnyRate, AnyScale, AtScale, BasisPoints, Currency, CurrencyCode, Decimal,
+    DecimalAt, FixedPoint, FormatMoney, Leftover, Money, Per, Percent, Polarity, Quantity,
+    QuantityRejection, QuantitySubRejection, Rate, Rational, RescaleRejection, Rounding,
+    RoundingSpec, Share, Signed, SignedDecimal, StaticCurrency, UnitMismatch, UnitScale, Unsigned,
     currencies::{Btc, Usd},
     dec, sdec,
 };
@@ -39,10 +38,6 @@ fn signed_cents(negative: bool, units: u128) -> SignedCents {
 
 fn exact(num: u128, den: u128) -> Rational {
     Rational::try_new(num, den).unwrap()
-}
-
-fn rate(percent: Decimal, day_count: DayCount) -> AnnualRate {
-    AnnualRate::from_percent(Quantity::new(percent, Percent), day_count).unwrap()
 }
 
 // ------------------------------------------------------------------ money
@@ -541,140 +536,6 @@ fn percent_and_basis_points_convert_exactly() {
     assert!(huge.try_with_unit::<Percent>().is_err());
     assert!(huge.of(Percent).try_with_unit::<BasisPoints>().is_err());
     assert!(exact(1, u128::MAX).of(Percent).try_into_ratio().is_err());
-}
-
-// ------------------------------------------------------------------ interest
-
-#[test]
-fn a_daily_accrual_equals_the_period_and_rounds_once() {
-    let balance = Cents::from_minor(100_000);
-    let twelve = rate(dec!(12), DayCount::Actual360);
-    let simple: Cents = balance
-        .simple_interest(twelve, 30)
-        .unwrap()
-        .round(Rounding::HalfAwayFromZero)
-        .unwrap();
-    assert_eq!(simple.number().unscaled(), 1000);
-
-    let mut accrual = InterestAccrual::new(Usd, AtScale::<2>, 2, DayCount::Actual360).unwrap();
-    assert!(accrual.is_zero());
-    for _ in 0..30 {
-        accrual = accrual.accrue(balance, twelve, 1).unwrap();
-    }
-    let total: Cents = accrual
-        .total()
-        .unwrap()
-        .round(Rounding::HalfAwayFromZero)
-        .unwrap();
-    assert_eq!(total, simple);
-    assert_eq!(accrual.rate_scale(), 2);
-
-    // One dollar at 10 percent for a year is ten cents. A day's interest is
-    // 0.027 cents, so rounding each day and adding gives nothing.
-    let dollar = Cents::from_minor(100);
-    let ten = rate(dec!(10), DayCount::Actual365Fixed);
-    let mut exact_accrual =
-        InterestAccrual::new(Usd, AtScale::<2>, 0, DayCount::Actual365Fixed).unwrap();
-    let mut rounded_daily = Cents::zero();
-    for _ in 0..365 {
-        exact_accrual = exact_accrual.accrue(dollar, ten, 1).unwrap();
-        let day: Cents = dollar
-            .simple_interest(ten, 1)
-            .unwrap()
-            .round(Rounding::HalfAwayFromZero)
-            .unwrap();
-        rounded_daily = rounded_daily.checked_add(day).unwrap();
-    }
-    let year: Cents = exact_accrual
-        .total()
-        .unwrap()
-        .round(Rounding::HalfAwayFromZero)
-        .unwrap();
-    assert_eq!(year.number().unscaled(), 10);
-    assert_eq!(rounded_daily.number().unscaled(), 0);
-}
-
-#[test]
-fn an_accrual_takes_changing_balances_and_rates() {
-    // Ten days at 12 percent, then twenty at 12.5: 1,027.77 cents.
-    let balance = Cents::from_minor(100_000);
-    let accrual = InterestAccrual::new(Usd, AtScale::<2>, 1, DayCount::Actual360)
-        .unwrap()
-        .accrue(balance, rate(dec!(12), DayCount::Actual360), 10)
-        .unwrap()
-        .accrue(balance, rate(dec!(12.5), DayCount::Actual360), 20)
-        .unwrap();
-    let total = accrual.total().unwrap();
-    let at = |r| -> Cents { total.round(r).unwrap() };
-    assert_eq!(at(Rounding::TowardZero).number().unscaled(), 1027);
-    assert_eq!(at(Rounding::AwayFromZero).number().unscaled(), 1028);
-    assert_eq!(at(Rounding::HalfAwayFromZero).number().unscaled(), 1028);
-
-    // What to post against what was posted: an accrual, then a reversal.
-    let due = at(Rounding::HalfAwayFromZero);
-    let first = due.signed_sub(Cents::from_minor(1000)).unwrap();
-    assert_eq!(
-        (first.is_negative(), first.number().unscaled()),
-        (false, 28)
-    );
-    let second = due.signed_sub(Cents::from_minor(1100)).unwrap();
-    assert_eq!(
-        (second.is_negative(), second.number().unscaled()),
-        (true, 72)
-    );
-}
-
-#[test]
-fn an_accrual_rejects_exactly_what_it_cannot_hold() {
-    let balance = Cents::from_minor(100_000);
-    let day = DayCount::Actual360;
-    let coarse = InterestAccrual::new(Usd, AtScale::<2>, 0, day).unwrap();
-    assert!(matches!(
-        coarse.accrue(balance, rate(dec!(12.5), day), 1),
-        Err(AccrualRejection::ScaleOutOfRange(_))
-    ));
-    assert!(coarse.accrue(balance, rate(dec!(12), day), 1).is_ok());
-    assert!(InterestAccrual::new(Usd, AtScale::<2>, 33, day).is_ok());
-    assert!(InterestAccrual::new(Usd, AtScale::<2>, 34, day).is_err());
-
-    // No days, no balance or no rate add nothing, whatever the other factors.
-    let big = Cents::from_minor(u128::MAX);
-    assert!(
-        coarse
-            .accrue(big, rate(dec!(12), day), 0)
-            .unwrap()
-            .is_zero()
-    );
-    assert!(
-        coarse
-            .accrue(big, AnnualRate::zero(day), 30)
-            .unwrap()
-            .is_zero()
-    );
-    assert!(
-        coarse
-            .accrue(Cents::zero(), rate(dec!(12), day), u32::MAX)
-            .unwrap()
-            .is_zero()
-    );
-    assert!(matches!(
-        coarse.accrue(big, rate(dec!(12), day), 1),
-        Err(AccrualRejection::Overflow(_))
-    ));
-
-    let runtime = InterestAccrual::new(USD, USD.natural_scale(), 2, day).unwrap();
-    assert!(matches!(
-        runtime.accrue(any(BTC, 1), rate(dec!(12), day), 1),
-        Err(AccrualRejection::UnitMismatch(_))
-    ));
-    let accrued: AnyMoney = runtime
-        .accrue(any(USD, 100_000), rate(dec!(12), day), 30)
-        .unwrap()
-        .total()
-        .unwrap()
-        .round(Rounding::TowardZero)
-        .unwrap();
-    assert_eq!(accrued, any(USD, 1000));
 }
 
 // ------------------------------------------------------- minor-unit conversions

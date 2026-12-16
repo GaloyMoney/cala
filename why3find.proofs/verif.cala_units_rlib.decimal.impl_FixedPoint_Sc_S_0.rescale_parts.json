@@ -6,7 +6,10 @@
       "vc_for_sign": { "prover": "alt-ergo", "time": 0.006 },
       "vc_from_stored_Sc": { "prover": "alt-ergo", "time": 0.011 },
       "vc_from_stored_T": { "prover": "alt-ergo", "time": 0.009 },
-      "vc_rescale_parts_Sc": { "prover": "cvc5", "time": 2.1 },
+      "vc_rescale_parts_Sc": {
+        "tactic": "compute_specified",
+        "children": [ { "prover": "cvc5", "time": 3.0 } ]
+      },
       "vc_rescale_stored": { "prover": "alt-ergo", "time": 0.008 },
       "vc_scale_Sc": { "prover": "alt-ergo", "time": 0.005 },
       "vc_scale_T": { "prover": "alt-ergo", "time": 0.005 },

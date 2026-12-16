@@ -43,6 +43,12 @@ pub struct DivisionByZero;
 #[error("scale outside -38..=38")]
 pub struct ScaleOutOfRange;
 
+/// The scale is coarser than the currency's minor unit.
+#[derive(Debug, errlanes::Rejection)]
+#[rejection(creusot, code = "UNITS_SCALE_TOO_COARSE")]
+#[error("the scale is coarser than the currency's minor unit")]
+pub struct ScaleTooCoarse;
+
 /// Two runtime units differ (for money: two currencies), or a runtime unit is
 /// not the static one.
 #[derive(Debug, errlanes::Rejection)]
@@ -263,7 +269,7 @@ pub enum AccrualRejection {
     UnitMismatch(UnitMismatch),
     #[error("{0}")]
     #[rejection(delegate, from)]
-    ScaleOutOfRange(ScaleOutOfRange),
+    ScaleTooCoarse(ScaleTooCoarse),
     #[error("{0}")]
     #[rejection(delegate, from)]
     Overflow(Overflow),
@@ -311,6 +317,9 @@ pub enum CalcError {
     #[error("{0}")]
     #[rejection(delegate, from)]
     AboveWhole(AboveWhole),
+    #[error("{0}")]
+    #[rejection(delegate, from)]
+    ScaleTooCoarse(ScaleTooCoarse),
 }
 
 // Every rejection made of those leaves widens into `CalcError`, variant by
@@ -384,6 +393,6 @@ calc_error_from!(AnnualRateRejection {
 });
 calc_error_from!(AccrualRejection {
     UnitMismatch,
-    ScaleOutOfRange,
+    ScaleTooCoarse,
     Overflow
 });

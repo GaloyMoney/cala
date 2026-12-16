@@ -443,6 +443,27 @@ in `PascalCase`, so `name` must be unique within a schema. `Money` and
   cents.allocate(&[1; 6], Leftover::Spread)?; // 16, 17, 17, 16, 17, 17
   cents.allocate(&[1, 2], Leftover::ToLast)?; // 33, 67
   ```
-- `AnnualRate`, `DayCount` and `InterestAccrual`: interest accrued exactly
-  (`accrue` a period, then `total`) and rounded once.
+- `AnnualRate`, `DayCount` and `InterestAccrual`: exact simple interest under
+  a day count, including a calendar-year one (`DayCount::ActualActual`, with
+  the length of the year the days fall in as a `YearLength`); an accrual that
+  rounds each day's interest at a scale the caller chooses (`AtScale<N>`, a
+  scale relative to the minor unit `SubUnitScale<X>`, or a floating `AnyScale`)
+  and adds it to a total; and that total rounded to minor units and compared
+  with what was posted. The rounding mode is always an argument:
+
+  ```rust
+  let rate = AnnualRate::from_percent(Quantity::new(dec!(12), Percent), DayCount::Actual365Fixed)?;
+  let balance = Money::<Usd>::from_minor(100_000); // 1,000.00
+  let rounding = Rounding::HalfAwayFromZero;
+
+  // Six places for dollars: the minor scale plus four.
+  let accrual = InterestAccrual::<Usd, SubUnitScale<4>>::zero(Usd)
+      .accrue(balance, rate, 30, YearLength::Common, rounding)?;
+  accrual.amount().number().to_string(); // "9.863010"
+  accrual.to_minor(rounding)?;           // 9.86
+
+  // What is still to be posted against what was posted before.
+  accrual.posting_delta(Money::<Usd>::from_minor(900), rounding)?;
+  // Accrue(0.86)
+  ```
 - Features `serde`, `sqlx`, `json-schema` and `graphql`.

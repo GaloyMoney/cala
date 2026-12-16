@@ -2,11 +2,11 @@
   "profile": [],
   "proofs": {
     "Coma": {
-      "vc_debug_struct_fields_finish": {
+      "vc_debug_struct_field1_finish": {
         "prover": "alt-ergo",
         "time": 0.004
       },
-      "vc_fmt_InterestAccrual_U_Sc": { "prover": "alt-ergo", "time": 0.007 }
+      "vc_fmt_InterestAccrual_C_Sc": { "prover": "alt-ergo", "time": 0.008 }
     }
   }
 }
