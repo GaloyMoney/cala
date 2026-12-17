@@ -151,6 +151,8 @@ mod serde_calc;
 mod serde_impls;
 
 pub use format::FormatMoney;
+#[cfg(not(creusot))]
+pub use format::{DisplayPlaces, FormatOptions, NegativeStyle};
 #[cfg(feature = "serde")]
 pub use serde_calc::{decimal_number, signed_decimal_number};
 #[cfg(feature = "serde")]

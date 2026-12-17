@@ -124,7 +124,18 @@ fn the_schema_builds_with_a_unit_and_its_signed_form() {
     }
     assert!(sdl.contains("number: Decimal!"));
     assert!(sdl.contains("currency: Currency!"));
-    assert!(sdl.contains("formatted: String!"));
+    assert!(
+        sdl.contains(
+            "formatted(rounding: MoneyRounding! = EXACT, negative: NegativeStyle! = MINUS): String!"
+        ),
+        "{sdl}"
+    );
+    assert!(sdl.contains("enum MoneyRounding {"), "{sdl}");
+    assert!(sdl.contains("enum NegativeStyle {"), "{sdl}");
+    assert!(sdl.contains("isZero: Boolean!"), "{sdl}");
+    assert!(sdl.contains("isNegative: Boolean!"), "{sdl}");
+    assert!(sdl.contains("symbol: String!"), "{sdl}");
+    assert!(sdl.contains("symbolFirst: Boolean!"), "{sdl}");
     assert!(!sdl.contains("display"), "{sdl}");
     assert!(sdl.contains("type Currency {"), "{sdl}");
     assert!(sdl.contains("decimalPlaces: Int!"));
@@ -135,34 +146,80 @@ fn the_schema_builds_with_a_unit_and_its_signed_form() {
 
 #[test]
 fn money_rows_are_number_currency_and_formatted() {
-    let response = run("{ rows { number currency { code decimalPlaces isIso } formatted } }");
+    let response = run(
+        "{ rows { number currency { code decimalPlaces isIso } formatted \
+         thousand: formatted(rounding: THOUSAND, negative: PARENTHESES) } }",
+    );
     assert!(response.errors.is_empty(), "{:?}", response.errors);
     let data = response.data.into_json().unwrap();
-    let row = |number, code, places, iso, formatted| {
+    let row = |number, code, places, iso, formatted, thousand| {
         json!({"number": number,
                "currency": {"code": code, "decimalPlaces": places, "isIso": iso},
-               "formatted": formatted})
+               "formatted": formatted,
+               "thousand": thousand})
     };
     assert_eq!(
         data["rows"],
         json!([
-            row("2500.00", "USD", 2, true, "$2,500.00"),
-            row("0.00000001", "BTC", 8, false, "₿0.00000001"),
-            row("-0.05", "USD", 2, true, "-$0.05"),
+            row("2500.00", "USD", 2, true, "$2,500.00", "$3,000"),
+            row("0.00000001", "BTC", 8, false, "₿0.00000001", "₿0"),
+            row("-0.05", "USD", 2, true, "-$0.05", "$0"),
             row(
                 "184467440737095516.15",
                 "USD",
                 2,
                 true,
-                "$184,467,440,737,095,516.15"
+                "$184,467,440,737,095,516.15",
+                "$184,467,440,737,096,000"
             ),
-            row("54.945000000000", "USD", 2, true, "$54.945000000000"),
-            row("1234.56", "EUR", 2, true, "€1.234,56"),
-            row("1500", "JPY", 0, true, "¥1,500"),
-            row("15.000000", "USDC", 6, false, "15.000000USDC"),
-            // No symbol: the code follows the amount with no space. Whether
-            // that stays is pending a decision; see the PR description.
+            row("54.945000000000", "USD", 2, true, "$54.945000000000", "$0"),
+            row("1234.56", "EUR", 2, true, "€1.234,56", "€1.000"),
+            row("1500", "JPY", 0, true, "¥1,500", "¥2,000"),
+            // The code is the symbol: it follows the amount, set apart by a space.
+            row("15.000000", "USDC", 6, false, "15.000000 USDC", "0 USDC"),
         ])
+    );
+}
+
+#[test]
+fn money_rounds_signs_and_flags_through_a_query() {
+    let response = run(
+        "{ rows { isZero isNegative currency { symbol symbolFirst } \
+         whole: formatted(rounding: WHOLE) \
+         accounting: formatted(negative: PARENTHESES) \
+         both: formatted(rounding: WHOLE, negative: PARENTHESES) } }",
+    );
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    let data = response.data.into_json().unwrap();
+    let rows = data["rows"].as_array().unwrap();
+    // The third row is -0.05 USD.
+    assert_eq!(
+        rows[2],
+        json!({"isZero": false, "isNegative": true,
+               "currency": {"symbol": "$", "symbolFirst": true},
+               "whole": "$0", "accounting": "($0.05)", "both": "$0"})
+    );
+    assert_eq!(
+        rows[0],
+        json!({"isZero": false, "isNegative": false,
+               "currency": {"symbol": "$", "symbolFirst": true},
+               "whole": "$2,500", "accounting": "$2,500.00", "both": "$2,500"})
+    );
+    assert_eq!(
+        rows[7],
+        json!({"isZero": false, "isNegative": false,
+               "currency": {"symbol": "USDC", "symbolFirst": false},
+               "whole": "15 USDC", "accounting": "15.000000 USDC", "both": "15 USDC"})
+    );
+    // A zero with places.
+    let response = run_with(
+        "query($m: MoneyInput!) { echoMoney(input: $m) { isZero isNegative formatted } }",
+        json!({"m": {"number": "0.00", "currency": "USD"}}),
+    );
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data.into_json().unwrap(),
+        json!({"echoMoney": {"isZero": true, "isNegative": false, "formatted": "$0.00"}})
     );
 }
 
@@ -336,4 +393,42 @@ fn values_pass_through_a_query() {
     );
     // A float literal is rejected.
     assert!(!run("{ ltv(value: 80.5) }").errors.is_empty());
+}
+
+#[test]
+fn zero_and_sign_flags_follow_the_exact_number() {
+    for (number, zero, negative) in [
+        ("0.00", true, false),
+        ("-0.05", false, true),
+        ("0.00000001", false, false),
+    ] {
+        let response = run_with(
+            "query($m: MoneyInput!) { echoMoney(input: $m) { isZero isNegative } }",
+            json!({"m": {"number": number, "currency": "BTC"}}),
+        );
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(
+            response.data.into_json().unwrap(),
+            json!({"echoMoney": {"isZero": zero, "isNegative": negative}}),
+            "{number}"
+        );
+    }
+}
+
+#[test]
+fn a_currency_has_its_symbol_and_where_it_goes() {
+    for (code, symbol, first) in [
+        ("USD", "$", true),
+        ("EUR", "€", true),
+        ("BTC", "₿", true),
+        ("AED", "د.إ", false),
+        ("USDC", "USDC", false),
+    ] {
+        let info = CurrencyInfo::from(code.parse::<CurrencyCode>().unwrap());
+        assert_eq!(
+            (info.symbol(), info.symbol_first()),
+            (symbol, first),
+            "{code}"
+        );
+    }
 }

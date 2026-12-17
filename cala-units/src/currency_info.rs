@@ -37,6 +37,18 @@ impl CurrencyInfo {
     pub const fn is_iso(self) -> bool {
         self.code.is_iso4217()
     }
+
+    /// The symbol written with an amount: `$`, `€`, `₿`, or the code itself
+    /// where the currency has none.
+    pub fn symbol(self) -> &'static str {
+        crate::format_table::style(self.code).1
+    }
+
+    /// Whether the symbol is written before the amount (`$1.00`) or after it
+    /// (`1.00 USDC`).
+    pub fn symbol_first(self) -> bool {
+        crate::format_table::style(self.code).2
+    }
 }
 
 impl From<CurrencyCode> for CurrencyInfo {
