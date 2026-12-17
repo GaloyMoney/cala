@@ -3,6 +3,11 @@ NIX_DEPS_DIR := .nix-deps
 # Seconds each fuzz target runs in `make fuzz`.
 FUZZ_TIME := 60
 
+# Offline sqlx cache for every crate, including registry crates such as `job`
+# whose own shipped cache goes stale when es-entity changes generated SQL.
+# Only the SQLX_OFFLINE=true recipes below read it; `sqlx prepare` writes its own.
+SQLX_OFFLINE_DIR := $(CURDIR)/cala-ledger/.sqlx
+
 .PHONY: next-watch start-deps clean-deps setup-db reset-deps reset-deps-perf rust-example check-code build sqlx-prepare event-schemas check-event-schemas fuzz creusot-prove creusot-replay
 
 next-watch:
@@ -44,14 +49,14 @@ check-code:
 	nix flake check
 
 build:
-	SQLX_OFFLINE=true cargo build --locked
+	SQLX_OFFLINE=true SQLX_OFFLINE_DIR=$(SQLX_OFFLINE_DIR) cargo build --locked
 
 sqlx-prepare:
 	dev/bin/sqlx-prepare.sh
-	SQLX_OFFLINE=true cargo doc --no-deps
+	SQLX_OFFLINE=true SQLX_OFFLINE_DIR=$(SQLX_OFFLINE_DIR) cargo doc --no-deps
 
 event-schemas:
-	SQLX_OFFLINE=true cargo run -p cala-ledger --bin event-schemas --features json-schema
+	SQLX_OFFLINE=true SQLX_OFFLINE_DIR=$(SQLX_OFFLINE_DIR) cargo run -p cala-ledger --bin event-schemas --features json-schema
 
 check-event-schemas: event-schemas
 	git diff --exit-code cala-ledger/schemas
@@ -64,7 +69,7 @@ check-event-schemas: event-schemas
 # fuzz/seeds/<target>/ into fuzz/corpus/<target>/ before each run. The corpus
 # lives in fuzz/corpus/ (gitignored); seeds are committed.
 fuzz:
-	SQLX_OFFLINE=true FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
+	SQLX_OFFLINE=true SQLX_OFFLINE_DIR=$(SQLX_OFFLINE_DIR) FUZZ_SECONDS=$(FUZZ_TIME) bash ci/vendor/tasks/fuzz.sh
 
 # Creusot proofs of the cala-units and cala-core contracts
 # (cala-units/VERIFICATION.md, cala-core/VERIFICATION.md).

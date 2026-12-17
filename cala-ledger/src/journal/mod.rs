@@ -146,7 +146,7 @@ impl Journals {
     ) -> Result<Journal, Fail<JournalCodeNotFound, lanes!(Transient, Fatal)>> {
         Ok(self
             .repo
-            .maybe_find_by_code(Some(code.clone()))
+            .maybe_find_by_code(&code)
             .await?
             .ok_or(JournalCodeNotFound(code))?)
     }

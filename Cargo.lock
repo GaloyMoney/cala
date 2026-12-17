@@ -955,9 +955,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.3"
+version = "0.24.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cd4729e739ef78a92194c8394c7cfdd40042fdae1cd912b289d81605231e7dc"
+checksum = "b0f12d083185815a21898964d1c0c9862d22ac57e033bfd0ac2e919abf94525d"
 dependencies = [
  "creusot-std",
  "errlanes-derive",
@@ -968,9 +968,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.3"
+version = "0.24.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33cc6c585e20aa074aa736311fb5fa3d6b01e15167863952939f5d18e355dfa3"
+checksum = "56ca1da7c681fad63b1553259d98008a4e38938349be832411fc6ee32c7bb27a"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -982,9 +982,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.3"
+version = "0.24.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28fd6f82dbe7da20436bb4f9731cd0d62caf92b26c1bcb1db0a58512c9fee340"
+checksum = "64eff1fdbc903563b09f79a734bd66a9341b3ecad2121439c44045e1c18b82f5"
 dependencies = [
  "async-stream",
  "chrono",
@@ -1009,9 +1009,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.3"
+version = "0.24.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "266de083bdecbe534994c779350d79f09417c0e54e1ea455bdda493f1b51a961"
+checksum = "0490a6659d4846dc9a8c7cf6722622edd6fea922e6395e467eee65208ef82dcc"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
