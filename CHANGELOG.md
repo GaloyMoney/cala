@@ -1,3 +1,19 @@
+# [cala release v0.40.2](https://github.com/GaloyMoney/cala/releases/tag/0.40.2)
+
+
+
+### Features
+
+- Graphql money formats rounded and in accounting style (#978)
+
+### Miscellaneous Tasks
+
+- Bump es-entity to 0.24.4 (#977)
+
+### Performance
+
+- Record cel.evaluate at debug level (#974)
+
 # [cala release v0.40.1](https://github.com/GaloyMoney/cala/releases/tag/0.40.1)
 
 
