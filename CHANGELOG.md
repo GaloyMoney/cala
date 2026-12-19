@@ -1,3 +1,11 @@
+# [cala release v0.40.3](https://github.com/GaloyMoney/cala/releases/tag/0.40.3)
+
+
+
+### Miscellaneous Tasks
+
+- Bump obix to 0.22.1 (#980)
+
 # [cala release v0.40.2](https://github.com/GaloyMoney/cala/releases/tag/0.40.2)
 
 
