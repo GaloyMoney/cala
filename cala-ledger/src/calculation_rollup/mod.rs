@@ -69,8 +69,15 @@ pub(crate) const CALCULATION_ROLLUP_JOB: JobType = JobType::new("cala.calculatio
 
 /// Maximum number of collected events (transactions + their entries)
 /// folded into a single commit, by the tip and by a catch-up alike.
-const MAX_EVENTS_PER_BATCH: usize = 1_000;
+const MAX_EVENTS_PER_BATCH: usize = 10_000;
 const MAX_CONCURRENT_CATCH_UPS_PER_PROCESS: usize = 2;
+
+fn calculation_rollup_job_config() -> JoinableSubscriberConfig {
+    JoinableSubscriberConfig::new(CALCULATION_ROLLUP_JOB)
+        .with_max_batch_size(MAX_EVENTS_PER_BATCH)
+        .with_catch_up_max_batch_size(MAX_EVENTS_PER_BATCH)
+        .with_max_concurrent_catch_ups_per_process(MAX_CONCURRENT_CATCH_UPS_PER_PROCESS)
+}
 
 /// The address of the rollup's catch-ups: `Calculations` starts one per
 /// backfilled unit.
@@ -100,10 +107,7 @@ pub(crate) async fn register_calculation_rollup(
     let handle = outbox
         .register_joinable_subscriber(
             jobs,
-            JoinableSubscriberConfig::new(CALCULATION_ROLLUP_JOB)
-                .with_max_batch_size(MAX_EVENTS_PER_BATCH)
-                .with_catch_up_max_batch_size(MAX_EVENTS_PER_BATCH)
-                .with_max_concurrent_catch_ups_per_process(MAX_CONCURRENT_CATCH_UPS_PER_PROCESS),
+            calculation_rollup_job_config(),
             CalculationRollupHandler {
                 calculations: calculations.clone(),
                 entries: entries.clone(),
@@ -255,5 +259,21 @@ impl CalculationRollupStatus {
 
     pub fn is_caught_up(&self) -> bool {
         self.applied >= self.frontier
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calculation_rollup_job_config_uses_large_batches() {
+        let config = calculation_rollup_job_config();
+        assert_eq!(config.max_batch_size, MAX_EVENTS_PER_BATCH);
+        assert_eq!(config.catch_up_max_batch_size, MAX_EVENTS_PER_BATCH);
+        assert_eq!(
+            config.max_concurrent_catch_ups_per_process,
+            Some(MAX_CONCURRENT_CATCH_UPS_PER_PROCESS)
+        );
     }
 }

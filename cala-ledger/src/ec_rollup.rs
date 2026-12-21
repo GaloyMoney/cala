@@ -47,7 +47,10 @@ use crate::error::CalaFault;
 use chrono::{DateTime, NaiveDate, Utc};
 use es_entity::errlanes::{lanes, Fail, ResultExt};
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use job::{JobType, Jobs};
 use obix::{
@@ -74,7 +77,19 @@ const EC_BALANCE_ROLLUP_JOB: JobType = JobType::new("cala.ec_balance_rollup");
 /// folded into a single commit. Bounds per-transaction memory/WAL/lock
 /// hold-time. The per-statement insert is additionally sub-chunked inside
 /// `insert_new_snapshots`.
-const MAX_EVENTS_PER_BATCH: usize = 1_000;
+const MAX_EVENTS_PER_BATCH: usize = 10_000;
+
+/// Fixed first-collect coalescing window for steady-state live traffic.
+/// Keeps single-transaction latency low while collapsing concurrent postings
+/// into one commit; full batches land immediately without waiting.
+const BATCH_WINDOW: Duration = Duration::from_millis(50);
+
+fn ec_rollup_job_config() -> OutboxEventJobConfig {
+    OutboxEventJobConfig::new(EC_BALANCE_ROLLUP_JOB)
+        .with_max_batch_size(MAX_EVENTS_PER_BATCH)
+        .with_batch_window(BATCH_WINDOW)
+        .with_full_batches_during_catch_up()
+}
 
 /// Register the streaming EC-balance rollup and spawn its single instance.
 ///
@@ -91,8 +106,7 @@ pub(crate) async fn register_ec_balance_rollup(
     outbox
         .register_singleton_subscriber(
             jobs,
-            OutboxEventJobConfig::new(EC_BALANCE_ROLLUP_JOB)
-                .with_max_batch_size(MAX_EVENTS_PER_BATCH),
+            ec_rollup_job_config(),
             EcBalanceRollupHandler {
                 balances: balances.clone(),
                 entries: entries.clone(),
@@ -407,5 +421,18 @@ impl EcRollupStatus {
 
     pub fn is_caught_up(&self) -> bool {
         self.applied >= self.frontier
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ec_rollup_job_config_enables_batch_coalescing_and_catch_up_full_batches() {
+        let config = ec_rollup_job_config();
+        assert_eq!(config.max_batch_size, MAX_EVENTS_PER_BATCH);
+        assert_eq!(config.batch_window, BATCH_WINDOW);
+        assert!(config.full_batches_during_catch_up);
     }
 }

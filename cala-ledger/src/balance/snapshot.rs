@@ -86,12 +86,12 @@ impl Snapshots {
     )]
     pub(crate) fn from_ec_entries<'a>(
         time: DateTime<Utc>,
-        current_balances: HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
+        current_balances: &mut HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
         entries: impl IntoIterator<Item = &'a EntryValues>,
         ec_mappings: &HashMap<AccountId, Vec<AccountSetId>>,
         ec_leaves: &HashSet<AccountId>,
     ) -> Result<Vec<BalanceSnapshot>, FoldFail> {
-        let mut fold = SnapshotFold::new(time, current_balances);
+        let mut snapshots = Vec::new();
         for entry in entries {
             for set in ec_mappings
                 .get(&entry.account_id)
@@ -99,14 +99,39 @@ impl Snapshots {
                 .flatten()
                 .map(AccountId::from)
             {
-                fold.apply(set, entry)?;
+                apply_ec_entry(time, current_balances, &mut snapshots, set, entry)?;
             }
             if ec_leaves.contains(&entry.account_id) {
-                fold.apply(entry.account_id, entry)?;
+                apply_ec_entry(
+                    time,
+                    current_balances,
+                    &mut snapshots,
+                    entry.account_id,
+                    entry,
+                )?;
             }
         }
-        Ok(fold.into_snapshots())
+        Ok(snapshots)
     }
+}
+
+fn apply_ec_entry(
+    time: DateTime<Utc>,
+    current_balances: &mut HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
+    snapshots: &mut Vec<BalanceSnapshot>,
+    account_id: AccountId,
+    entry: &EntryValues,
+) -> Result<(), FoldFail> {
+    let Some(slot) = current_balances.get_mut(&(account_id, entry.currency)) else {
+        return Ok(());
+    };
+    let next = match slot.take() {
+        Some(balance) => Snapshots::update_snapshot(time, balance, entry)?,
+        None => Snapshots::new_snapshot(time, account_id, entry)?,
+    };
+    snapshots.push(next.clone());
+    *slot = Some(next);
+    Ok(())
 }
 
 /// Mutable accumulator that folds a batch of entry deltas into a chain of
@@ -505,7 +530,7 @@ mod tests {
 
             let snapshots = Snapshots::from_ec_entries(
                 Utc::now(),
-                current,
+                &mut current,
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
@@ -547,7 +572,7 @@ mod tests {
 
             let snapshots = Snapshots::from_ec_entries(
                 Utc::now(),
-                current,
+                &mut current,
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
@@ -589,7 +614,7 @@ mod tests {
 
             let snapshots = Snapshots::from_ec_entries(
                 Utc::now(),
-                current,
+                &mut current,
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
@@ -610,11 +635,12 @@ mod tests {
         fn skips_members_without_ec_ancestors() {
             let entries = vec![credit_entry(SignedDecimal::from(10), AccountId::new())];
             let ec_mappings: HashMap<AccountId, Vec<AccountSetId>> = HashMap::new();
-            let current: HashMap<(AccountId, Currency), Option<BalanceSnapshot>> = HashMap::new();
+            let mut current: HashMap<(AccountId, Currency), Option<BalanceSnapshot>> =
+                HashMap::new();
 
             let snapshots = Snapshots::from_ec_entries(
                 Utc::now(),
-                current,
+                &mut current,
                 &entries,
                 &ec_mappings,
                 &no_leaves(),
@@ -645,9 +671,14 @@ mod tests {
             current.insert((set_account, usd), None);
             current.insert((leaf, usd), None);
 
-            let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
-                    .unwrap();
+            let snapshots = Snapshots::from_ec_entries(
+                Utc::now(),
+                &mut current,
+                &entries,
+                &ec_mappings,
+                &ec_leaves,
+            )
+            .unwrap();
 
             // Both the leaf and its EC ancestor are written — and only those.
             let leaf_final = snapshots
@@ -689,9 +720,14 @@ mod tests {
                 HashMap::new();
             current.insert((leaf, usd), None);
 
-            let snapshots =
-                Snapshots::from_ec_entries(Utc::now(), current, &entries, &ec_mappings, &ec_leaves)
-                    .unwrap();
+            let snapshots = Snapshots::from_ec_entries(
+                Utc::now(),
+                &mut current,
+                &entries,
+                &ec_mappings,
+                &ec_leaves,
+            )
+            .unwrap();
 
             assert_eq!(snapshots.len(), 1);
             assert_eq!(snapshots[0].account_id(), leaf);
