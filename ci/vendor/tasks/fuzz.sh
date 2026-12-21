@@ -142,8 +142,19 @@ fi
 
 if [ "$rc" -ne 0 ]; then
   echo "==== FUZZ FAILURE DETECTED ===="
-  find fuzz/artifacts -type f -print || true
 fi
+
+#! The Concourse Nix image and the fuzz runners don't provide find.
+#! Ignore empty target directories when deciding whether to upload artifacts.
+shopt -s globstar nullglob dotglob
+has_artifacts=false
+for artifact in fuzz/artifacts/**/*; do
+  [[ -f "$artifact" ]] || continue
+  has_artifacts=true
+  if [ "$rc" -ne 0 ]; then
+    echo "$artifact"
+  fi
+done
 
 #! Always package the corpus and any crash artifacts — even when a target
 #! crashed. A discovery must not discard the run's coverage gains or the
@@ -155,8 +166,7 @@ if [ -n "${CORPUS_TARBALL_OUT:-}" ]; then
   tar -czf "$CORPUS_TARBALL_OUT" -C fuzz corpus
   echo "packaged corpus -> $CORPUS_TARBALL_OUT"
 fi
-if [ -n "${ARTIFACTS_TARBALL_OUT:-}" ] && [ -d fuzz/artifacts ] && \
-   [ -n "$(find fuzz/artifacts -type f 2>/dev/null | head -1)" ]; then
+if [ -n "${ARTIFACTS_TARBALL_OUT:-}" ] && [ "$has_artifacts" = true ]; then
   mkdir -p "$(dirname "$ARTIFACTS_TARBALL_OUT")"
   tar -czf "$ARTIFACTS_TARBALL_OUT" -C fuzz artifacts
   echo "packaged artifacts -> $ARTIFACTS_TARBALL_OUT"

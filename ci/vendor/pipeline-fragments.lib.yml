@@ -462,12 +462,12 @@ source:
 #@ end
 
 #! ── Fuzzing (cargo-fuzz / libFuzzer) ────────────────────────────────
-#! A self-bootstrapping nightly fuzz job. The corpus is persisted to GCS via
+#! A self-bootstrapping weekly fuzz job. The corpus is persisted to GCS via
 #! gsutil (NOT a Concourse gcs-resource — nixpkgs google-cloud-sdk's gsutil is
 #! broken with an EVP_MD_CTX_new crypto mismatch, so GCS access uses the
 #! google/cloud-sdk image). First run finds no corpus and fuzzes from scratch.
 #!
-#! A repo adopts fuzzing by shipping a `fuzz/` cargo-fuzz crate and including
+#! A repo adopts fuzzing by providing `nix run .#fuzz` and including
 #! `fuzz_job()` plus the fuzz-time + zenduty resources/types below. Credentials:
 #! reuses the shared `staging-gcp-creds` (same as bundled_deps_resource); swap
 #! for a dedicated fuzz credential in the job if that isn't available.
@@ -574,15 +574,13 @@ plan:
       - |
         set -euo pipefail
         cd repo
-        nix -L develop . -c sh -exc '
-          set -euo pipefail
-          export CARGO_HOME=$PWD/../cargo-home
-          export CARGO_TARGET_DIR=$PWD/../cargo-target-dir
-          export CORPUS_TARBALL_IN="../corpus/*.tgz"
-          export CORPUS_TARBALL_OUT="../corpus-out/corpus-v$(date -u +%Y%m%d-%H%M%S).tgz"
-          export ARTIFACTS_TARBALL_OUT="../artifacts-out/artifacts-v$(date -u +%Y%m%d-%H%M%S).tgz"
-          bash ci/vendor/tasks/fuzz.sh
-        '
+        timestamp=$(date -u +%Y%m%d-%H%M%S)
+        export CARGO_HOME=$PWD/../cargo-home
+        export CARGO_TARGET_DIR=$PWD/../cargo-target-dir
+        export CORPUS_TARBALL_IN="../corpus/*.tgz"
+        export CORPUS_TARBALL_OUT="../corpus-out/corpus-v${timestamp}.tgz"
+        export ARTIFACTS_TARBALL_OUT="../artifacts-out/artifacts-v${timestamp}.tgz"
+        nix -L run .#fuzz
     params:
       FUZZ_SECONDS: #@ fuzz_seconds
   ensure:
