@@ -1,3 +1,19 @@
+# [cala release v0.40.4](https://github.com/GaloyMoney/cala/releases/tag/0.40.4)
+
+
+
+### Bug Fixes
+
+- EC rollup of locked accounts and account-set normal balance type (#985)
+
+### Miscellaneous Tasks
+
+- Bump obix to 0.22.4 (#986)
+
+### Performance
+
+- Increase ec_rollup & calculation_rollup batching and fold EC snapshots in-place (#983)
+
 # [cala release v0.40.3](https://github.com/GaloyMoney/cala/releases/tag/0.40.3)
 
 
