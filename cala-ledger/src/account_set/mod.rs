@@ -230,7 +230,7 @@ impl AccountSets {
         self.repo.update_in_op(db, account_set).await.lift()?;
 
         self.accounts
-            .update_velocity_context_values_in_op(db, account_set.values())
+            .sync_backing_account_in_op(db, account_set.values())
             .await?;
 
         Ok(())

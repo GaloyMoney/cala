@@ -1365,3 +1365,121 @@ async fn streaming_rollup_matches_inline_set_effective_history_with_backdating(
     assert_eq!(ec_range.period.snapshot.version(), total as u64);
     Ok(())
 }
+
+#[tokio::test]
+async fn streaming_rollup_folds_entries_of_account_locked_after_post() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_isolated_pool().await?;
+    let (fixture, mut jobs) = setup(pool, helpers::test_journal()).await?;
+
+    let locked = create_ec_plain_account(&fixture.cala, "EC locked leaf").await?;
+    let other = create_ec_plain_account(&fixture.cala, "EC other leaf").await?;
+
+    post_to(&fixture, locked.id(), 1).await?;
+
+    let mut op = fixture.cala.begin_operation().await?;
+    fixture
+        .cala
+        .accounts()
+        .lock_in_op(&mut op, locked.id())
+        .await?;
+    op.commit().await?;
+
+    post_to(&fixture, other.id(), 1).await?;
+
+    jobs.start_poll().await?;
+
+    let expected = posts_total(1);
+    helpers::wait_for_settled(
+        &fixture.cala,
+        fixture.journal_id,
+        locked.id(),
+        usd,
+        expected,
+    )
+    .await?;
+    helpers::wait_for_settled(&fixture.cala, fixture.journal_id, other.id(), usd, expected).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn streaming_rollup_folds_entries_posted_and_locked_in_one_operation() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_isolated_pool().await?;
+    let (fixture, mut jobs) = setup(pool, helpers::test_journal()).await?;
+
+    let locked = create_ec_plain_account(&fixture.cala, "EC closing leaf").await?;
+    let other = create_ec_plain_account(&fixture.cala, "EC unrelated leaf").await?;
+
+    let mut params = Params::new();
+    params.insert("journal_id", fixture.journal_id.to_string());
+    params.insert("sender", fixture.sender.id());
+    params.insert("recipient", locked.id());
+    params.insert("amount", post_amount());
+    let mut op = fixture.cala.begin_operation().await?;
+    fixture
+        .cala
+        .post_transaction_in_op(&mut op, TransactionId::new(), &fixture.tx_code, params)
+        .await?;
+    fixture
+        .cala
+        .accounts()
+        .lock_in_op(&mut op, locked.id())
+        .await?;
+    op.commit().await?;
+
+    post_to(&fixture, other.id(), 1).await?;
+
+    jobs.start_poll().await?;
+
+    let expected = posts_total(1);
+    helpers::wait_for_settled(
+        &fixture.cala,
+        fixture.journal_id,
+        locked.id(),
+        usd,
+        expected,
+    )
+    .await?;
+    helpers::wait_for_settled(&fixture.cala, fixture.journal_id, other.id(), usd, expected).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn streaming_rollup_folds_locked_ec_leaf_into_its_ec_set() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_isolated_pool().await?;
+    let (fixture, mut jobs) = setup(pool, helpers::test_journal()).await?;
+
+    let leaf = create_ec_plain_account(&fixture.cala, "EC locked member leaf").await?;
+    let ec_set = create_ec_set(&fixture.cala, fixture.journal_id, "parent of locked leaf").await?;
+    fixture
+        .cala
+        .account_sets()
+        .add_member(ec_set.id(), leaf.id())
+        .await?;
+
+    post_to(&fixture, leaf.id(), 1).await?;
+
+    let mut op = fixture.cala.begin_operation().await?;
+    fixture
+        .cala
+        .accounts()
+        .lock_in_op(&mut op, leaf.id())
+        .await?;
+    op.commit().await?;
+
+    jobs.start_poll().await?;
+
+    let expected = posts_total(1);
+    helpers::wait_for_settled(&fixture.cala, fixture.journal_id, leaf.id(), usd, expected).await?;
+    helpers::wait_for_settled(
+        &fixture.cala,
+        fixture.journal_id,
+        ec_set.id(),
+        usd,
+        expected,
+    )
+    .await?;
+    Ok(())
+}

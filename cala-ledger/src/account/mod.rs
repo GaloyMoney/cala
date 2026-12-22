@@ -343,16 +343,16 @@ impl Accounts {
 
     #[es_entity::errlanes::instrument(
         level = "debug",
-        name = "cala_ledger.accounts.update_velocity_context_values_in_op",
+        name = "cala_ledger.accounts.sync_backing_account_in_op",
         skip_all
     )]
-    pub(crate) async fn update_velocity_context_values_in_op(
+    pub(crate) async fn sync_backing_account_in_op(
         &self,
         db: &mut impl es_entity::AtomicOperation,
         values: impl Into<VelocityContextAccountValues>,
     ) -> Result<(), CalaFault> {
         self.repo
-            .update_velocity_context_values_in_op(db, values.into())
+            .sync_backing_account_in_op(db, values.into())
             .await
     }
 
