@@ -1,0 +1,21 @@
+#@ load("@ytt:overlay", "overlay")
+#@ load("pipeline-fragments.lib.yml", "gcp_wif_var_source")
+
+#! Adds the Concourse idtoken var source to every pipeline rendered together
+#! with these vendored files (`ytt -f ci`), so jobs from
+#! pipeline-fragments.lib.yml that reference ((concourse-gcp-wif:token)) work
+#! without each repository declaring `var_sources` itself. A token is only
+#! minted when a step asks for one, and it grants nothing until a service
+#! account trusts that specific job.
+
+#! `ytt -f ci` also renders vendir.yml and its lock; only touch the pipeline.
+#@ def is_pipeline(index, left, right):
+#@   return "jobs" in left
+#@ end
+
+#@overlay/match by=is_pipeline, expects="0+"
+---
+#@overlay/match missing_ok=True
+var_sources:
+#@overlay/append
+- #@ gcp_wif_var_source()

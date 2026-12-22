@@ -461,16 +461,55 @@ source:
   repository: timotto/concourse-npm-resource
 #@ end
 
+#! ── Google Cloud access without service-account keys ───────────────
+#! Concourse signs a short-lived OIDC token for each step; Google exchanges it
+#! for the identity of a service account that trusts that exact job (Workload
+#! Identity Federation). gcp-wif-var-source.yml adds this var source to every
+#! pipeline that vendors these files; tasks pass `((concourse-gcp-wif:token))`
+#! as GCP_OIDC_TOKEN and run tasks/gcp-wif-login.sh.
+
+#@ def gcp_wif_var_source():
+name: concourse-gcp-wif
+type: idtoken
+config:
+  audience:
+  - https://ci.galoy.io/gcp-wif
+  subject_scope: job
+  expires_in: 1h
+#@ end
+
 #! ── Fuzzing (cargo-fuzz / libFuzzer) ────────────────────────────────
-#! A self-bootstrapping weekly fuzz job. The corpus is persisted to GCS via
-#! gsutil (NOT a Concourse gcs-resource — nixpkgs google-cloud-sdk's gsutil is
-#! broken with an EVP_MD_CTX_new crypto mismatch, so GCS access uses the
-#! google/cloud-sdk image). First run finds no corpus and fuzzes from scratch.
+#! A self-bootstrapping weekly fuzz job. The corpus is persisted to GCS with
+#! `gcloud storage` (NOT a Concourse gcs-resource — nixpkgs google-cloud-sdk's
+#! gsutil is broken with an EVP_MD_CTX_new crypto mismatch, so GCS access uses
+#! the google/cloud-sdk image). First run finds no corpus and fuzzes from
+#! scratch.
 #!
 #! A repo adopts fuzzing by providing `nix run .#fuzz` and including
-#! `fuzz_job()` plus the fuzz-time + zenduty resources/types below. Credentials:
-#! reuses the shared `staging-gcp-creds` (same as bundled_deps_resource); swap
-#! for a dedicated fuzz credential in the job if that isn't available.
+#! `fuzz_job()` plus the fuzz-time + zenduty resources/types below.
+#! Credentials: the job federates into the service account below, which can
+#! only add and read objects in the fuzz bucket. The account trusts the `fuzz`
+#! job of each listed pipeline, so a new repo must also be added to
+#! `fuzz_artifacts_pipelines` in galoy-deployments
+#! (gcp/galoy-staging/inception/fuzz-artifacts.tf).
+
+#@ def fuzz_artifacts_bucket():
+#@   return "galoystaging-fuzz-artifacts"
+#@ end
+
+#@ def fuzz_artifacts_service_account():
+#@   return "galoy-staging-fuzz-artifacts@galoystaging.iam.gserviceaccount.com"
+#@ end
+
+#@ def fuzz_gcs_params(prefix):
+GCS_BUCKET: #@ fuzz_artifacts_bucket()
+GCS_PREFIX: #@ data.values.gh_repository + "-artifacts/" + prefix
+GCP_SERVICE_ACCOUNT: #@ fuzz_artifacts_service_account()
+GCP_OIDC_TOKEN: ((concourse-gcp-wif:token))
+#! The account may add objects but not delete them; composite uploads delete
+#! their temporary parts, so keep every upload a single object.
+CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED: "False"
+#@ end
 
 #@ def fuzz_time_resource():
 name: fuzz-time
@@ -521,12 +560,11 @@ plan:
     image_resource:
       type: registry-image
       source: { repository: google/cloud-sdk }
+    inputs:
+    - { name: pipeline-tasks }
     outputs:
     - { name: corpus }
-    params:
-      GCS_BUCKET: ((staging-gcp-creds.bucket_name))
-      GCS_CREDS: ((staging-gcp-creds.creds_json))
-      GCS_PREFIX: #@ data.values.gh_repository + "-artifacts/fuzz-corpus"
+    params: #@ fuzz_gcs_params("fuzz-corpus")
     run:
       path: sh
       args:
@@ -534,13 +572,15 @@ plan:
       - |
         set -euo pipefail
         mkdir -p corpus
-        printf '%s' "$GCS_CREDS" > /tmp/key.json
-        gcloud auth activate-service-account --key-file=/tmp/key.json >/dev/null
+        pipeline-tasks/ci/vendor/tasks/gcp-wif-login.sh
+        # Fail here, before a day of fuzzing, if the bucket is not reachable;
+        # the wildcard listing below cannot tell that from "no corpus yet".
+        gcloud storage ls "gs://$GCS_BUCKET/" >/dev/null
         prefix="gs://$GCS_BUCKET/$GCS_PREFIX"
-        latest="$(gsutil ls "$prefix/corpus-v*.tgz" 2>/dev/null | sort | tail -1 || true)"
+        latest="$(gcloud storage ls "$prefix/corpus-v*.tgz" 2>/dev/null | sort | tail -1 || true)"
         if [ -n "$latest" ]; then
           echo "restoring corpus from $latest"
-          gsutil cp "$latest" corpus/
+          gcloud storage cp "$latest" corpus/
         else
           echo "no existing corpus; bootstrapping from scratch"
         fi
@@ -593,10 +633,8 @@ plan:
           source: { repository: google/cloud-sdk }
         inputs:
         - { name: corpus-out }
-        params:
-          GCS_BUCKET: ((staging-gcp-creds.bucket_name))
-          GCS_CREDS: ((staging-gcp-creds.creds_json))
-          GCS_PREFIX: #@ data.values.gh_repository + "-artifacts/fuzz-corpus"
+        - { name: pipeline-tasks }
+        params: #@ fuzz_gcs_params("fuzz-corpus")
         run:
           path: sh
           args:
@@ -604,9 +642,8 @@ plan:
           - |
             set -euo pipefail
             if ! ls corpus-out/*.tgz >/dev/null 2>&1; then echo "no corpus to store; nothing was packaged"; exit 0; fi
-            printf '%s' "$GCS_CREDS" > /tmp/key.json
-            gcloud auth activate-service-account --key-file=/tmp/key.json >/dev/null
-            gsutil cp corpus-out/corpus-v*.tgz "gs://$GCS_BUCKET/$GCS_PREFIX/"
+            pipeline-tasks/ci/vendor/tasks/gcp-wif-login.sh
+            gcloud storage cp corpus-out/corpus-v*.tgz "gs://$GCS_BUCKET/$GCS_PREFIX/"
             echo "stored corpus"
     - task: store-artifacts
       config:
@@ -616,10 +653,8 @@ plan:
           source: { repository: google/cloud-sdk }
         inputs:
         - { name: artifacts-out }
-        params:
-          GCS_BUCKET: ((staging-gcp-creds.bucket_name))
-          GCS_CREDS: ((staging-gcp-creds.creds_json))
-          GCS_PREFIX: #@ data.values.gh_repository + "-artifacts/fuzz-artifacts"
+        - { name: pipeline-tasks }
+        params: #@ fuzz_gcs_params("fuzz-artifacts")
         run:
           path: sh
           args:
@@ -627,9 +662,8 @@ plan:
           - |
             set -euo pipefail
             if ! ls artifacts-out/*.tgz >/dev/null 2>&1; then echo "no artifacts to store"; exit 0; fi
-            printf '%s' "$GCS_CREDS" > /tmp/key.json
-            gcloud auth activate-service-account --key-file=/tmp/key.json >/dev/null
-            gsutil cp artifacts-out/artifacts-v*.tgz "gs://$GCS_BUCKET/$GCS_PREFIX/"
+            pipeline-tasks/ci/vendor/tasks/gcp-wif-login.sh
+            gcloud storage cp artifacts-out/artifacts-v*.tgz "gs://$GCS_BUCKET/$GCS_PREFIX/"
             echo "stored artifacts"
 on_failure: #@ zenduty_notification_hook()
 on_error: #@ zenduty_notification_hook()
