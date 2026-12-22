@@ -250,6 +250,17 @@ impl AccountSets {
         Ok(account_set)
     }
 
+    /// Add `member` to `account_set_id` within `op`.
+    ///
+    /// **Set members stall postings.** For a set member this takes the
+    /// set-membership fence (`AccountSetRepo::lock_for_set_membership_op`):
+    /// it first waits for every open posting to commit, then holds back
+    /// *every* new posting, not only those under the member set, until `op`
+    /// commits. If it cannot get the fence within 2 s it fails in the
+    /// `Transient` lane and `op` must be retried. Put set-to-set membership
+    /// changes in their own short operation, or last in one. Posting and then
+    /// changing set structure in the same operation works, but two such
+    /// operations at once can deadlock, and one is aborted (retryable).
     #[es_entity::errlanes::instrument(
         level = "debug",
         name = "cala_ledger.account_sets.add_member_in_op",
@@ -307,35 +318,12 @@ impl AccountSets {
             }
         };
 
-        match member {
-            AccountSetMemberId::Account(_) => {
-                self.assert_member_history_empty_in_op(
-                    op,
-                    account_set_id,
-                    account_set.values().journal_id,
-                    member_id,
-                )
-                .await
-                .lift()?;
-            }
-            AccountSetMemberId::AccountSet(id) => {
-                self.assert_member_sets_inactive_in_op(
-                    op,
-                    &[(
-                        account_set.values().journal_id,
-                        SetMembership {
-                            account_set_id,
-                            member_account_set_id: id,
-                        },
-                    )],
-                )
-                .await
-                .lift()?;
-            }
-        }
-
+        let journal_id = account_set.values().journal_id;
         match member {
             AccountSetMemberId::Account(id) => {
+                self.assert_member_history_empty_in_op(op, account_set_id, journal_id, member_id)
+                    .await
+                    .lift()?;
                 self.repo.lock_graph_shared_in_op(&mut *op).await?;
                 self.account_set_members
                     .lock_members_in_op(&mut *op, &[id])
@@ -360,7 +348,9 @@ impl AccountSets {
                     account_set_id,
                     member_account_set_id: id,
                 };
-                self.repo.lock_for_set_membership_op(op).await?;
+                self.lock_and_check_member_sets_in_op(op, &[(journal_id, edge)])
+                    .await
+                    .lift()?;
                 self.set_graph_cache
                     .assert_valid_set_memberships_in_op(op, &[edge])
                     .await
@@ -501,6 +491,9 @@ impl AccountSets {
     /// held for the whole op, so very large batches will block other
     /// structure and account-member writers for the duration of
     /// validation and insert.
+    ///
+    /// **Set members stall postings**: this takes the set-membership fence,
+    /// with the costs described on [`add_member_in_op`](Self::add_member_in_op).
     #[es_entity::errlanes::instrument(
         level = "debug",
         name = "cala_ledger.account_sets.add_member_sets_in_op",
@@ -521,9 +514,12 @@ impl AccountSets {
         let members: Vec<SetMembership> =
             members.iter().copied().map(SetMembership::from).collect();
 
-        self.check_new_member_sets_in_op(&mut *op, &members).await?;
-
-        self.repo.lock_for_set_membership_op(op).await?;
+        let edges = self
+            .resolve_new_member_sets_in_op(&mut *op, &members)
+            .await?;
+        self.lock_and_check_member_sets_in_op(op, &edges)
+            .await
+            .lift()?;
         self.set_graph_cache
             .assert_valid_set_memberships_in_op(op, &members)
             .await
@@ -536,6 +532,9 @@ impl AccountSets {
     /// Idempotent [`add_member_sets_in_op`](Self::add_member_sets_in_op):
     /// existing memberships are skipped, and the result is `Found` when none
     /// were added.
+    ///
+    /// **Set members stall postings**: this takes the set-membership fence,
+    /// with the costs described on [`add_member_in_op`](Self::add_member_in_op).
     #[es_entity::errlanes::instrument(
         level = "debug",
         name = "cala_ledger.account_sets.ensure_member_sets_in_op",
@@ -561,8 +560,13 @@ impl AccountSets {
         if new_edges.is_empty() {
             return Ok(Ensured::Found(()));
         }
-        self.check_new_member_sets_in_op(&mut *op, &new_edges)
+        let edges = self
+            .resolve_new_member_sets_in_op(&mut *op, &new_edges)
             .await?;
+        // Unlocked fast rejection, so a doomed call does not stall postings.
+        self.reject_member_sets_with_leaf_entries_in_op(op, &edges)
+            .await
+            .lift()?;
 
         self.repo.lock_for_set_membership_op(op).await?;
         // Re-read under the lock to catch a concurrently committed edge.
@@ -570,6 +574,14 @@ impl AccountSets {
         if new_edges.is_empty() {
             return Ok(Ensured::Found(()));
         }
+        let still_new: HashSet<SetMembership> = new_edges.iter().copied().collect();
+        let edges: Vec<(JournalId, SetMembership)> = edges
+            .into_iter()
+            .filter(|(_, edge)| still_new.contains(edge))
+            .collect();
+        self.assert_member_sets_inactive_in_op(op, &edges)
+            .await
+            .lift()?;
         self.set_graph_cache
             .assert_valid_set_memberships_in_op(op, &new_edges)
             .await
@@ -593,12 +605,17 @@ impl AccountSets {
             .collect())
     }
 
-    /// Checks shared by `add_member_sets_in_op` and `ensure_member_sets_in_op`.
-    async fn check_new_member_sets_in_op(
+    /// Resolution shared by `add_member_sets_in_op` and
+    /// `ensure_member_sets_in_op`: both ends of every edge exist and share a
+    /// journal. Returns each edge paired with that journal.
+    async fn resolve_new_member_sets_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         members: &[SetMembership],
-    ) -> Result<(), Fail<AddSetMembersRejection, lanes!(Transient, Fatal)>> {
+    ) -> Result<
+        Vec<(JournalId, SetMembership)>,
+        Fail<AddSetMembersRejection, lanes!(Transient, Fatal)>,
+    > {
         let account_set_ids: Vec<AccountSetId> = {
             let mut ids: Vec<AccountSetId> = members
                 .iter()
@@ -628,11 +645,29 @@ impl AccountSets {
 
             edges.push((account_set.values().journal_id, *edge));
         }
+        Ok(edges)
+    }
 
-        self.assert_member_sets_inactive_in_op(op, &edges)
-            .await
-            .lift()?;
-        Ok(())
+    /// The set-membership fence and the activity check under it, for a
+    /// structure change. In order:
+    ///
+    /// 1. The subtree check, unlocked. Only a fast rejection: a call that is
+    ///    going to be rejected anyway does not stall postings first.
+    /// 2. [`AccountSetRepo::lock_for_set_membership_op`]: the exclusive
+    ///    membership-graph lock, then ACCESS EXCLUSIVE on the epoch table,
+    ///    which waits for every open posting to commit and holds back every
+    ///    new one until this operation commits.
+    /// 3. The full check, own id and subtree. This is the run that counts:
+    ///    under the fence no posting under the member sets is in flight.
+    async fn lock_and_check_member_sets_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        edges: &[(JournalId, SetMembership)],
+    ) -> Result<(), Fail<MemberHasBalanceHistory, lanes!(Transient, Fatal)>> {
+        self.reject_member_sets_with_leaf_entries_in_op(op, edges)
+            .await?;
+        self.repo.lock_for_set_membership_op(op).await?;
+        self.assert_member_sets_inactive_in_op(op, edges).await
     }
 
     /// The no-history rule for **set** members (see
@@ -758,6 +793,11 @@ impl AccountSets {
         Ok(account_set)
     }
 
+    /// Remove `member` from `account_set_id` within `op`.
+    ///
+    /// **Set members stall postings**: for a set member this takes the
+    /// set-membership fence, with the costs described on
+    /// [`add_member_in_op`](Self::add_member_in_op).
     #[es_entity::errlanes::instrument(
         level = "debug",
         name = "cala_ledger.account_sets.remove_member_in_op",
@@ -799,35 +839,12 @@ impl AccountSets {
             }
         };
 
-        match member {
-            AccountSetMemberId::Account(_) => {
-                self.assert_member_history_empty_in_op(
-                    op,
-                    account_set_id,
-                    account_set.values().journal_id,
-                    member_id,
-                )
-                .await
-                .lift()?;
-            }
-            AccountSetMemberId::AccountSet(id) => {
-                self.assert_member_sets_inactive_in_op(
-                    op,
-                    &[(
-                        account_set.values().journal_id,
-                        SetMembership {
-                            account_set_id,
-                            member_account_set_id: id,
-                        },
-                    )],
-                )
-                .await
-                .lift()?;
-            }
-        }
-
+        let journal_id = account_set.values().journal_id;
         match member {
             AccountSetMemberId::Account(id) => {
+                self.assert_member_history_empty_in_op(op, account_set_id, journal_id, member_id)
+                    .await
+                    .lift()?;
                 self.repo.lock_graph_shared_in_op(op).await?;
                 self.account_set_members
                     .lock_members_in_op(op, &[id])
@@ -837,6 +854,13 @@ impl AccountSets {
                     .await?;
             }
             AccountSetMemberId::AccountSet(id) => {
+                let edge = SetMembership {
+                    account_set_id,
+                    member_account_set_id: id,
+                };
+                self.lock_and_check_member_sets_in_op(op, &[(journal_id, edge)])
+                    .await
+                    .lift()?;
                 self.repo.remove_member_set(op, account_set_id, id).await?;
             }
         }

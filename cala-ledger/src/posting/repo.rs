@@ -57,6 +57,25 @@
 //! consumes it. Duplicate pairs re-acquire the same locks — a no-op within one
 //! transaction.
 //!
+//! **The set-membership fence is implicit here.** Class-1 locks cover leaf
+//! members only; no poster ever locks a set id. Set-to-set membership changes
+//! are fenced instead by the epoch read in
+//! [`PostingRepo::read_posting_state_in_op`]: reading
+//! `cala_account_set_graph_epoch` takes ACCESS SHARE on it, held to commit,
+//! and a structure change takes ACCESS EXCLUSIVE on it
+//! (`AccountSetRepo::lock_for_set_membership_op`). A posting that has read
+//! therefore holds structure changes off until it commits, and one that has
+//! not read yet waits at that read and resumes with a snapshot taken after the
+//! wait. **That read must stay inside the posting transaction** and must not
+//! move to the pool or to an in-process cache, or set membership changes stop
+//! being fenced against postings. `attach_posting_fence.rs` pins it in
+//! `pg_locks`.
+//!
+//! One consequence: an operation that has posted holds ACCESS SHARE, so if it
+//! then changes set structure itself it upgrades to ACCESS EXCLUSIVE. Two
+//! such operations at once deadlock; PostgreSQL detects it and aborts one in
+//! the retryable lane.
+//!
 //! **This is also what makes batching safe.** A batch takes ONE sorted, deduped
 //! union fence covering every posting's entry pairs, then ONE sorted ancestor
 //! batch — two phases over disjoint key classes (entry accounts are never

@@ -305,3 +305,405 @@ async fn poster_blocks_on_open_synchronous_attach_then_fans_into_new_parent() ->
 
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Set-to-set membership changes vs postings under the member set.
+//
+// No poster ever locks a set id, so the class-1 fence above cannot cover a
+// set member. Instead a structure change takes ACCESS EXCLUSIVE on
+// `cala_account_set_graph_epoch`, which every posting reads (ACCESS SHARE,
+// held to commit) in the statement that reads its memberships. A posting
+// that has read waits the structure change out; one that has not yet read
+// waits at that read and resumes with a fresh snapshot that includes the
+// new edge.
+// ---------------------------------------------------------------------------
+
+struct SetFixture {
+    cala: CalaLedger,
+    _jobs: job::Jobs,
+    pool: sqlx::PgPool,
+    journal_id: JournalId,
+    tx_code: String,
+    sender: AccountId,
+}
+
+impl SetFixture {
+    async fn init() -> anyhow::Result<Self> {
+        let pool = helpers::init_isolated_pool().await?;
+        let (cala, jobs) = init_cala(pool.clone()).await?;
+        let journal = cala.journals().create(helpers::test_journal()).await?;
+        let tx_code = create_template(&cala).await?;
+        let sender = cala
+            .accounts()
+            .create(new_account("sender", BalanceRollup::Synchronous))
+            .await?
+            .id();
+        Ok(Self {
+            cala,
+            _jobs: jobs,
+            pool,
+            journal_id: journal.id(),
+            tx_code,
+            sender,
+        })
+    }
+
+    async fn sync_set(&self, name: &str) -> anyhow::Result<cala_ledger::account_set::AccountSet> {
+        Ok(self
+            .cala
+            .account_sets()
+            .create(new_set(self.journal_id, name, BalanceRollup::Synchronous))
+            .await?)
+    }
+
+    async fn sync_leaf_in(&self, set_id: AccountSetId) -> anyhow::Result<AccountId> {
+        let leaf = self
+            .cala
+            .accounts()
+            .create(new_account("leaf", BalanceRollup::Synchronous))
+            .await?;
+        self.cala
+            .account_sets()
+            .add_member(set_id, leaf.id())
+            .await?;
+        Ok(leaf.id())
+    }
+
+    fn params_to(&self, recipient: AccountId) -> Params {
+        posting_params(self.journal_id, self.sender, recipient, dec("5"))
+    }
+
+    fn spawn_post_to(&self, recipient: AccountId) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+        let cala = self.cala.clone();
+        let code = self.tx_code.clone();
+        let params = self.params_to(recipient);
+        tokio::spawn(async move {
+            cala.post_transaction(TransactionId::new(), &code, params)
+                .await?;
+            Ok(())
+        })
+    }
+
+    async fn settled(
+        &self,
+        id: impl Into<AccountId> + std::fmt::Debug,
+    ) -> anyhow::Result<Option<money::SignedDecimal>> {
+        let usd = "USD".parse::<Currency>()?;
+        match self.cala.balances().find(self.journal_id, id, usd).await {
+            Ok(balance) => Ok(Some(balance.balances().settled().number())),
+            Err(cala_ledger::errlanes::Fail::Rejected(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+async fn assert_pending<T>(task: &mut tokio::task::JoinHandle<T>, what: &str) {
+    assert!(
+        tokio::time::timeout(MUST_STILL_BE_PENDING, task)
+            .await
+            .is_err(),
+        "{what}"
+    );
+}
+
+/// A posting to an existing leaf of C while `add_member_in_op(P, C)` is
+/// open waits for the attach, then fans into P as well as C.
+#[tokio::test]
+async fn poster_blocks_on_open_set_attach_then_fans_into_new_parent() -> anyhow::Result<()> {
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let leaf = f.sync_leaf_in(child.id()).await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .account_sets()
+        .add_member_in_op(&mut op, parent.id(), child.id())
+        .await?;
+
+    let mut poster = f.spawn_post_to(leaf);
+    assert_pending(&mut poster, "a posting under an attaching set must wait").await;
+
+    op.commit().await?;
+    poster.await??;
+
+    assert_eq!(f.settled(child.id()).await?, Some(dec("5")));
+    assert_eq!(f.settled(parent.id()).await?, Some(dec("5")));
+    Ok(())
+}
+
+/// A leaf created inside C with `initial_account_set` while the attach of
+/// C is open, then posted to: the posting waits and fans into P.
+#[tokio::test]
+async fn new_leaf_posting_blocks_on_open_set_attach_then_fans_into_new_parent() -> anyhow::Result<()>
+{
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .account_sets()
+        .add_member_in_op(&mut op, parent.id(), child.id())
+        .await?;
+
+    let cala = f.cala.clone();
+    let code = f.tx_code.clone();
+    let (journal_id, sender, child_id) = (f.journal_id, f.sender, child.id());
+    let mut work = tokio::spawn(async move {
+        let code_suffix = Alphanumeric.sample_string(&mut rand::rng(), 32);
+        let leaf = cala
+            .accounts()
+            .create(
+                NewAccount::builder()
+                    .id(uuid::Uuid::now_v7())
+                    .name(format!("new leaf {code_suffix}"))
+                    .code(code_suffix)
+                    .initial_account_set(child_id)
+                    .build(),
+            )
+            .await?;
+        cala.post_transaction(
+            TransactionId::new(),
+            &code,
+            posting_params(journal_id, sender, leaf.id(), dec("5")),
+        )
+        .await?;
+        anyhow::Ok(())
+    });
+    assert_pending(&mut work, "a posting under an attaching set must wait").await;
+
+    op.commit().await?;
+    work.await??;
+
+    assert_eq!(f.settled(child.id()).await?, Some(dec("5")));
+    assert_eq!(f.settled(parent.id()).await?, Some(dec("5")));
+    Ok(())
+}
+
+/// A posting to a leaf of C is open when `add_member(P, C)` starts: the
+/// attach waits for it, then sees its entries and is rejected.
+#[tokio::test]
+async fn set_attach_blocks_on_open_posting_then_rejects() -> anyhow::Result<()> {
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let leaf = f.sync_leaf_in(child.id()).await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .post_transaction_in_op(&mut op, TransactionId::new(), &f.tx_code, f.params_to(leaf))
+        .await?;
+
+    let cala = f.cala.clone();
+    let (parent_id, child_id) = (parent.id(), child.id());
+    let mut attach =
+        tokio::spawn(async move { cala.account_sets().add_member(parent_id, child_id).await });
+    assert_pending(&mut attach, "a set attach must wait for an open posting").await;
+
+    op.commit().await?;
+    match attach.await? {
+        Err(cala_ledger::errlanes::Fail::Rejected(
+            AddMemberRejection::MemberHasBalanceHistory(MemberHasBalanceHistory { .. }),
+        )) => {}
+        Err(other) => panic!("expected MemberHasBalanceHistory, got {other:?}"),
+        Ok(_) => panic!("attach must be rejected once the posting has committed"),
+    }
+    assert_eq!(f.settled(parent.id()).await?, None);
+    Ok(())
+}
+
+/// A posting to a leaf of C while `remove_member_in_op(P, C)` is open
+/// waits for the removal, then writes C and not P.
+#[tokio::test]
+async fn poster_blocks_on_open_set_removal_then_skips_old_parent() -> anyhow::Result<()> {
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let leaf = f.sync_leaf_in(child.id()).await?;
+    f.cala
+        .account_sets()
+        .add_member(parent.id(), child.id())
+        .await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .account_sets()
+        .remove_member_in_op(&mut op, parent.id(), child.id())
+        .await?;
+
+    let mut poster = f.spawn_post_to(leaf);
+    assert_pending(&mut poster, "a posting under a detaching set must wait").await;
+
+    op.commit().await?;
+    poster.await??;
+
+    assert_eq!(f.settled(child.id()).await?, Some(dec("5")));
+    assert_eq!(f.settled(parent.id()).await?, None);
+    Ok(())
+}
+
+/// The batch path: a posting under C while `add_member_sets_in_op` with
+/// `(P, C)` is open waits, then fans into P.
+#[tokio::test]
+async fn poster_blocks_on_open_batch_set_attach_then_fans_into_new_parent() -> anyhow::Result<()> {
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let leaf = f.sync_leaf_in(child.id()).await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .account_sets()
+        .add_member_sets_in_op(&mut op, &[(parent.id(), child.id())])
+        .await?;
+
+    let mut poster = f.spawn_post_to(leaf);
+    assert_pending(&mut poster, "a posting under an attaching set must wait").await;
+
+    op.commit().await?;
+    poster.await??;
+
+    assert_eq!(f.settled(child.id()).await?, Some(dec("5")));
+    assert_eq!(f.settled(parent.id()).await?, Some(dec("5")));
+    Ok(())
+}
+
+/// A structure change that cannot get the fence within the lock timeout
+/// fails in the `Transient` lane instead of stalling postings behind it;
+/// a posting queued behind it then completes, and a retry succeeds once
+/// the open posting commits.
+#[tokio::test]
+async fn set_attach_times_out_as_transient_behind_open_posting() -> anyhow::Result<()> {
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let unrelated_a = f
+        .cala
+        .accounts()
+        .create(new_account("unrelated a", BalanceRollup::Synchronous))
+        .await?
+        .id();
+    let unrelated_b = f
+        .cala
+        .accounts()
+        .create(new_account("unrelated b", BalanceRollup::Synchronous))
+        .await?
+        .id();
+    let other_sender = f
+        .cala
+        .accounts()
+        .create(new_account("other sender", BalanceRollup::Synchronous))
+        .await?
+        .id();
+    // A posting outside the hierarchy, held open past the lock timeout.
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .post_transaction_in_op(
+            &mut op,
+            TransactionId::new(),
+            &f.tx_code,
+            f.params_to(unrelated_a),
+        )
+        .await?;
+
+    let cala = f.cala.clone();
+    let (parent_id, child_id) = (parent.id(), child.id());
+    let mut attach =
+        tokio::spawn(async move { cala.account_sets().add_member(parent_id, child_id).await });
+    assert_pending(&mut attach, "the attach must wait for the open posting").await;
+
+    // Queued behind the waiting attach. Its accounts share nothing with
+    // the open posting, so the fence is the only thing it can wait on.
+    let cala = f.cala.clone();
+    let code = f.tx_code.clone();
+    let params = posting_params(f.journal_id, other_sender, unrelated_b, dec("5"));
+    let mut queued = tokio::spawn(async move {
+        cala.post_transaction(TransactionId::new(), &code, params)
+            .await
+    });
+    assert_pending(&mut queued, "a posting queues behind the waiting attach").await;
+
+    match attach.await? {
+        Err(cala_ledger::errlanes::Fail::Transient(transient)) => {
+            assert_eq!(
+                transient.kind,
+                cala_ledger::errlanes::TransientKind::Congestion
+            );
+        }
+        Err(other) => panic!("expected a Transient lock timeout, got {other:?}"),
+        Ok(_) => panic!("the attach must not get the fence while a posting is open"),
+    }
+    // The queued posting completes while the first is still open.
+    tokio::time::timeout(Duration::from_secs(5), &mut queued).await???;
+
+    op.commit().await?;
+    f.cala
+        .account_sets()
+        .add_member(parent.id(), child.id())
+        .await?;
+    Ok(())
+}
+
+/// The fence is implicit on the posting side: it exists only because the
+/// posting reads the epoch table inside its transaction. Pin that, and the
+/// structure side's table lock, in `pg_locks`.
+#[tokio::test]
+async fn posting_and_structure_change_hold_the_epoch_table_locks() -> anyhow::Result<()> {
+    use cala_ledger::es_entity::AtomicOperation;
+
+    async fn epoch_table_lock_modes(pool: &sqlx::PgPool, pid: i32) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT mode FROM pg_locks
+            WHERE locktype = 'relation'
+              AND relation = 'cala_account_set_graph_epoch'::regclass
+              AND pid = $1
+              AND granted
+            "#,
+        )
+        .bind(pid)
+        .fetch_all(pool)
+        .await?)
+    }
+
+    let f = SetFixture::init().await?;
+    let child = f.sync_set("child").await?;
+    let parent = f.sync_set("parent").await?;
+    let leaf = f
+        .cala
+        .accounts()
+        .create(new_account("leaf", BalanceRollup::Synchronous))
+        .await?
+        .id();
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .post_transaction_in_op(&mut op, TransactionId::new(), &f.tx_code, f.params_to(leaf))
+        .await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(op.as_executor())
+        .await?;
+    let modes = epoch_table_lock_modes(&f.pool, pid).await?;
+    assert!(
+        modes.iter().any(|m| m == "AccessShareLock"),
+        "a posting must hold ACCESS SHARE on the epoch table until commit, got {modes:?}"
+    );
+    op.commit().await?;
+
+    let mut op = f.cala.begin_operation().await?;
+    f.cala
+        .account_sets()
+        .add_member_in_op(&mut op, parent.id(), child.id())
+        .await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(op.as_executor())
+        .await?;
+    let modes = epoch_table_lock_modes(&f.pool, pid).await?;
+    assert!(
+        modes.iter().any(|m| m == "AccessExclusiveLock"),
+        "a structure change must hold ACCESS EXCLUSIVE on the epoch table, got {modes:?}"
+    );
+    op.commit().await?;
+    Ok(())
+}
