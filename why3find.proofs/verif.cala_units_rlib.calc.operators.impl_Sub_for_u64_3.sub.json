@@ -7,6 +7,7 @@
         "prover": "alt-ergo",
         "time": 0.009
       },
+      "vc_checked_sub_Share": { "prover": "alt-ergo", "time": 0.008 },
       "vc_from_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.009 },
       "vc_sub_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.011 },
       "vc_sub_u64": { "prover": "z3", "time": 0.015 }

@@ -19,6 +19,22 @@ use crate::spec::{lemma_pow10_add, lemma_pow10_pos, pow10_spec};
 #[cfg(creusot)]
 use creusot_std::prelude::*;
 
+// The verifier's Rust nightly derives Debug for this five-variant enum using
+// a string table that Creusot 0.16 cannot verify. Match the same names directly
+// in the proof build, as errlanes does for its fieldless enums.
+#[cfg(creusot)]
+impl fmt::Debug for crate::Rounding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TowardZero => "TowardZero",
+            Self::AwayFromZero => "AwayFromZero",
+            Self::HalfAwayFromZero => "HalfAwayFromZero",
+            Self::Ceiling => "Ceiling",
+            Self::Floor => "Floor",
+        })
+    }
+}
+
 /// An ASCII digit, `0` to `9`.
 #[cfg(creusot)]
 #[logic(open)]

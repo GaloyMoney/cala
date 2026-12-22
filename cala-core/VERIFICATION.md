@@ -164,8 +164,8 @@ with `match`, so no proof depends on `PartialEq`.
 The account scale ceiling check is `cala_units::FixedPoint::fits_scale`, proved in
 `cala-units` (its `VERIFICATION.md`); the ledger calls it directly.
 
-Totals: 228 certificate files for `cala-core`, 145 of them for the graph
-module (1562 in `why3find.proofs/` with `cala-units`'s 1334).
+Totals: 226 certificate files for `cala-core`, 145 of them for the graph
+module (1894 in `why3find.proofs/` with `cala-units`'s 1668).
 
 ## The membership graph
 
