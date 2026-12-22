@@ -33,7 +33,7 @@ serde_json = { workspace = true }
 # so a normal build never compiles this LGPL crate (see VERIFICATION.md).
 # The version must match cala-units and the flake input.
 [target.'cfg(creusot)'.dependencies]
-creusot-std = "0.15.0"
+creusot-std = "0.16.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

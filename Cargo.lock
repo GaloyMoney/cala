@@ -443,7 +443,7 @@ dependencies = [
  "futures",
  "job",
  "obix",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "schemars 1.2.3",
  "serde",
@@ -477,7 +477,7 @@ version = "0.40.6-dev"
 dependencies = [
  "anyhow",
  "cala-ledger",
- "rand 0.10.4",
+ "rand 0.10.5",
  "sqlx",
  "tokio",
 ]
@@ -490,7 +490,7 @@ dependencies = [
  "cala-ledger",
  "chrono",
  "criterion",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "sqlx",
@@ -574,9 +574,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "num-traits",
@@ -699,18 +699,18 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "creusot-std"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
+checksum = "5a590a6dbe4bf42449983fc7824c0585930dd84439ff22c6788c35250c14a630"
 dependencies = [
  "creusot-std-proc",
 ]
 
 [[package]]
 name = "creusot-std-proc"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
+checksum = "e5c4957a99ce9212ad309be4cef3798f6a723b3defc9ca279cd94ebc1a8c4355"
 dependencies = [
  "pearlite-syn",
  "proc-macro2",
@@ -955,9 +955,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f12d083185815a21898964d1c0c9862d22ac57e033bfd0ac2e919abf94525d"
+checksum = "68aa1ebbe16829484721e53b45e3a52221f75c92101efb651375044a3688abc5"
 dependencies = [
  "creusot-std",
  "errlanes-derive",
@@ -968,9 +968,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56ca1da7c681fad63b1553259d98008a4e38938349be832411fc6ee32c7bb27a"
+checksum = "a04cd1e9464b2c928f62f21ba6289afb1c2a2bc470f1328b0aa2163e94918419"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -982,9 +982,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64eff1fdbc903563b09f79a734bd66a9341b3ecad2121439c44045e1c18b82f5"
+checksum = "f6c4c41ae9c30604d77f95f398b4f52fdc9881dddde646b1ae9fe437698c1ac7"
 dependencies = [
  "async-stream",
  "chrono",
@@ -1009,9 +1009,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0490a6659d4846dc9a8c7cf6722622edd6fea922e6395e467eee65208ef82dcc"
+checksum = "ed7060379c2aeeff6ff36dea6d858c706fbf3a5331204047f55ec82a616623f0"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1633,7 +1633,7 @@ dependencies = [
  "es-entity",
  "futures",
  "opentelemetry",
- "rand 0.10.4",
+ "rand 0.10.5",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -1986,9 +1986,9 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pearlite-syn"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+checksum = "d75b792496bc561f515ea8c9d3fc08d47f4f1613cb3ad763f0653cd28b7f6d94"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2220,9 +2220,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -2444,9 +2444,9 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -2454,18 +2454,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2485,9 +2485,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -2784,7 +2784,7 @@ dependencies = [
  "log",
  "md-5",
  "memchr",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "sha2",
@@ -3006,9 +3006,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",

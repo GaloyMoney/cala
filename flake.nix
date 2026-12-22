@@ -16,11 +16,11 @@
     };
     crane.url = "github:ipetkov/crane";
     process-compose-flake.url = "github:Platonic-Systems/process-compose-flake";
-    # The Creusot verifier, release v0.15.0. Used by `devShells.creusot` and
+    # The Creusot verifier, release v0.16.0. Used by `devShells.creusot` and
     # `packages.cala-units-creusot`; see cala-units/VERIFICATION.md and
     # cala-core/VERIFICATION.md. The version must match `creusot-std`
     # in cala-units/Cargo.toml and cala-core/Cargo.toml.
-    creusot.url = "github:creusot-rs/creusot/fd4d85b2c237ef93147e99f6a0c04acfc89a6a17";
+    creusot.url = "github:creusot-rs/creusot/bd2a1c60706e73bbf0ab720f2399467d5d22ec8c";
   };
   outputs = {
     self,

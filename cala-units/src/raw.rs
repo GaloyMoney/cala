@@ -104,8 +104,8 @@ const POWERS_OF_TEN: [u128; 39] = [
 ///
 /// Text form (feature `strum`, and the serde and schema forms): `toward_zero`,
 /// `away_from_zero`, `half_away_from_zero`, `ceiling`, `floor`.
-#[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(creusot), derive(PartialEq, Eq, Hash))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(creusot), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(
     all(feature = "strum", not(creusot)),
     derive(

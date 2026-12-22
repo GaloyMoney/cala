@@ -7,7 +7,7 @@ library; see "The membership graph".
 `cala-core` holds the rules that decide whether money is right: the
 double-entry check, the arithmetic of a balance, and the rules of the
 account-set membership graph. They carry contracts for
-the [Creusot](https://github.com/creusot-rs/creusot) verifier (v0.15.0) and are
+the [Creusot](https://github.com/creusot-rs/creusot) verifier (v0.16.0) and are
 proved for **all inputs**, against the contracts of `cala-units`
 (`cala-units/VERIFICATION.md`), across the crate boundary. The conventions are
 the same as `cala-units`'s.
@@ -164,8 +164,8 @@ with `match`, so no proof depends on `PartialEq`.
 The account scale ceiling check is `cala_units::FixedPoint::fits_scale`, proved in
 `cala-units` (its `VERIFICATION.md`); the ledger calls it directly.
 
-Totals: 228 certificate files for `cala-core`, 145 of them for the graph
-module (1562 in `why3find.proofs/` with `cala-units`'s 1334).
+Totals: 226 certificate files for `cala-core`, 145 of them for the graph
+module (1894 in `why3find.proofs/` with `cala-units`'s 1668).
 
 ## The membership graph
 
@@ -295,7 +295,7 @@ terminating and proved.
 
 ### Assumed contracts of the standard library
 
-Creusot 0.15.0 gives `HashMap` and `HashSet` a logical view (a finite map or
+Creusot 0.16.0 gives `HashMap` and `HashSet` a logical view (a finite map or
 set over the keys' models) and specifies iteration, `contains` and `clone`,
 but not creation, lookup or insertion. `src/std_spec.rs` states those. Each
 says that the operation acts on the view as the finite-map or finite-set

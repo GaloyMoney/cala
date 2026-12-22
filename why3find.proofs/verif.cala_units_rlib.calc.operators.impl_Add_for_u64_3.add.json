@@ -9,6 +9,7 @@
         "prover": "alt-ergo",
         "time": 0.011
       },
+      "vc_checked_add_Unsigned": { "prover": "alt-ergo", "time": 0.01 },
       "vc_from_Rational_Unsigned": { "prover": "alt-ergo", "time": 0.009 }
     }
   }

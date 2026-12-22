@@ -25,7 +25,7 @@ schemars = { workspace = true, optional = true }
 # Contracts for the Creusot verifier. Only `cargo creusot` sets `cfg(creusot)`,
 # so a normal build never compiles this LGPL crate (see VERIFICATION.md).
 [target.'cfg(creusot)'.dependencies]
-creusot-std = "0.15.0"
+creusot-std = "0.16.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

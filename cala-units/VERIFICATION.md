@@ -1,10 +1,10 @@
 # Verification of `cala-units`
 
 `cala-units` carries contracts for the [Creusot](https://github.com/creusot-rs/creusot)
-verifier (v0.15.0). They prove the arithmetic correct for **all inputs**: every
+verifier (v0.16.0). They prove the arithmetic correct for **all inputs**: every
 result is exact, or a rejection says exactly when and why it is not. This file
 is the guide to what is proved, what is trusted, and how to run it. It follows
-the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.2).
+the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.5).
 
 Nothing here affects a normal build. `cfg(creusot)` is set only by
 `cargo creusot`; without it every contract attribute disappears and
@@ -72,7 +72,8 @@ macro-generated function carries a contract.
 | Item | Why there is no contract |
 |---|---|
 | `From<…Code> for &'static str`, 27 impls from the `errlanes::Rejection` derive: the stable code of each rejection | String content has no specification, as for `CurrencyCode::as_str`. The strings are the `code = …` literals in `error.rs`. |
-| Derived `Clone` (61 impls, on `Copy` types), `Debug` (93) and `Eq` (28 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed` and `Unsigned` | Derive output. `Debug` writes text; a zero-sized marker has one value. |
+| Derived `Clone` (61 impls, on `Copy` types), `Debug` (92) and `Eq` (16 `assert_fields_are_eq`), and `Default` on the zero-sized markers `AtScale`, `Signed` and `Unsigned` | Derive output. `Debug` writes text and a zero-sized marker has one value. |
+| `Debug` for `Rounding` | The nightly compiler generates a string table that Creusot cannot verify. For proof builds, `text.rs` writes each variant name explicitly. |
 | `raw::POWERS_OF_TEN` | Data. `raw::pow10` reads it and is proved to return `10^k`, which checks every entry. |
 | The logic functions `gcd_log`, `pow10_spec`, `pow2`, `total_weight`, `sum_units`, `digits_value` and `days_before_month_log` | Definitions. The only goal is that they terminate (`variant`). |
 
@@ -103,7 +104,7 @@ are in `pg/bigint.rs`, which is always compiled and proved (P1).
 ## What is proved
 
 "Proved" means Creusot proves the contract for all inputs; certificates are in
-`why3find.proofs/`: 1680 files for `cala-units` (1908 with `cala-core`'s 228).
+`why3find.proofs/`: 1668 files for `cala-units` (1894 with `cala-core`'s 226).
 `FixedPoint::fits_scale` is the account scale ceiling check, with two guarantees:
 `result ==` (the scale is not finer than the target, or the stored units are a
 multiple of `10^(exponent - scale)`), and a value that fits is a whole count of
@@ -194,7 +195,7 @@ One-directional `Overflow` sides that remain, with the reason:
 
 ## errlanes
 
-`cala-units` uses the released errlanes (0.24.2), the same copy the rest of the
+`cala-units` uses the released errlanes (0.24.5), the same copy the rest of the
 workspace reaches through `es-entity`. Keep the `errlanes` and `es-entity`
 versions in `Cargo.toml` in step.
 
