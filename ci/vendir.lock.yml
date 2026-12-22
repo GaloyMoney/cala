@@ -2,14 +2,16 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: 'Merge pull request #37 from GaloyMoney/fix/fuzz-runner-zenduty...'
-      sha: 608a6313c21c8e0cc00791a05bd6898a414bae29
+      commitTitle: 'feat(ci): reach GCS through Concourse WIF instead of the staging
+        key (#38)...'
+      sha: 6c0c7c229be09e689e608fd9c89ea424ecd878ff
     path: .
   path: ../.github/workflows/vendor
 - contents:
   - git:
-      commitTitle: 'Merge pull request #37 from GaloyMoney/fix/fuzz-runner-zenduty...'
-      sha: 608a6313c21c8e0cc00791a05bd6898a414bae29
+      commitTitle: 'feat(ci): reach GCS through Concourse WIF instead of the staging
+        key (#38)...'
+      sha: 6c0c7c229be09e689e608fd9c89ea424ecd878ff
     path: .
   path: vendor
 kind: LockConfig
