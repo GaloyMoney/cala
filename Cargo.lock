@@ -1814,9 +1814,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c57ed65ad0640f35befcb68abcb2b9b5bef0e43c8c5dba65cb4b811f69a171a"
+checksum = "a40cbc4ff7d22e385cfbe5c4e5570cc23db1ee673c8d67f63d69a94593918542"
 dependencies = [
  "async-trait",
  "bon",
@@ -1836,9 +1836,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "052ef8fc0a7a7bd8d5eb591aa335e5e5de35d060522f3d22f9a16b316cc3021a"
+checksum = "42e3f4c2e4fdc0cc47d764bd8b0ea388cce84973646188634f8e5ee269d9365d"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
