@@ -307,14 +307,32 @@ impl AccountSets {
             }
         };
 
-        self.assert_member_history_empty_in_op(
-            op,
-            account_set_id,
-            account_set.values().journal_id,
-            member_id,
-        )
-        .await
-        .lift()?;
+        match member {
+            AccountSetMemberId::Account(_) => {
+                self.assert_member_history_empty_in_op(
+                    op,
+                    account_set_id,
+                    account_set.values().journal_id,
+                    member_id,
+                )
+                .await
+                .lift()?;
+            }
+            AccountSetMemberId::AccountSet(id) => {
+                self.assert_member_sets_inactive_in_op(
+                    op,
+                    &[(
+                        account_set.values().journal_id,
+                        SetMembership {
+                            account_set_id,
+                            member_account_set_id: id,
+                        },
+                    )],
+                )
+                .await
+                .lift()?;
+            }
+        }
 
         match member {
             AccountSetMemberId::Account(id) => {
@@ -595,7 +613,7 @@ impl AccountSets {
             .find_all_in_op::<AccountSet>(&mut *op, &account_set_ids)
             .await?;
 
-        let mut check_pairs = Vec::with_capacity(members.len());
+        let mut edges = Vec::with_capacity(members.len());
         for edge in members {
             let account_set = sets
                 .get(&edge.account_set_id)
@@ -608,35 +626,89 @@ impl AccountSets {
                 return Err(AccountSetJournalIdMismatch.into());
             }
 
-            check_pairs.push((
-                account_set.values().journal_id,
-                AccountId::from(edge.member_account_set_id),
-            ));
+            edges.push((account_set.values().journal_id, *edge));
         }
 
+        self.assert_member_sets_inactive_in_op(op, &edges)
+            .await
+            .lift()?;
+        Ok(())
+    }
+
+    /// The no-history rule for **set** members (see
+    /// [`Self::assert_member_history_empty_in_op`] for why it exists).
+    ///
+    /// A set member has activity when the set itself has balance history or
+    /// entries (the own-id check, which catches a synchronous child), **or**
+    /// when any leaf anywhere in its subtree has an entry in the journal. The
+    /// second half is what catches an eventually-consistent child whose
+    /// leaves have posted but whose rollup has not run yet: such a set has
+    /// no history of its own, and attaching or detaching it then would leave
+    /// the parent permanently out of step with its members.
+    ///
+    /// `edges` pairs each proposed edge with the journal of its sets.
+    async fn assert_member_sets_inactive_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        edges: &[(JournalId, SetMembership)],
+    ) -> Result<(), Fail<MemberHasBalanceHistory, lanes!(Transient, Fatal)>> {
+        let own: Vec<(JournalId, AccountId)> = edges
+            .iter()
+            .map(|(journal_id, edge)| (*journal_id, AccountId::from(edge.member_account_set_id)))
+            .collect();
         let with_history = self
             .balances
-            .members_with_balance_history_in_op(op, &check_pairs)
+            .members_with_balance_history_in_op(op, &own)
             .await?;
         if let Some(member_id) = with_history.into_iter().next() {
-            // The history query returns only ids it was given.
-            let Some(edge) = members
-                .iter()
-                .find(|edge| AccountId::from(edge.member_account_set_id) == member_id)
-            else {
-                return Err(es_entity::errlanes::Fatal::new(
-                    es_entity::errlanes::FatalKind::Invariant,
-                )
-                .with_context("member with balance history is not in the input")
-                .into());
-            };
-            return Err(MemberHasBalanceHistory {
+            return Err(Self::member_set_has_history(edges, member_id));
+        }
+        self.reject_member_sets_with_leaf_entries_in_op(op, edges)
+            .await
+    }
+
+    /// The subtree half of
+    /// [`Self::assert_member_sets_inactive_in_op`]. Takes no locks.
+    async fn reject_member_sets_with_leaf_entries_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        edges: &[(JournalId, SetMembership)],
+    ) -> Result<(), Fail<MemberHasBalanceHistory, lanes!(Transient, Fatal)>> {
+        let subtrees: Vec<(JournalId, AccountSetId)> = edges
+            .iter()
+            .map(|(journal_id, edge)| (*journal_id, edge.member_account_set_id))
+            .collect();
+        let with_entries = self
+            .balances
+            .member_sets_with_leaf_entries_in_op(op, &subtrees)
+            .await?;
+        if let Some(member_set_id) = with_entries.into_iter().next() {
+            return Err(Self::member_set_has_history(
+                edges,
+                AccountId::from(member_set_id),
+            ));
+        }
+        Ok(())
+    }
+
+    fn member_set_has_history(
+        edges: &[(JournalId, SetMembership)],
+        member_id: AccountId,
+    ) -> Fail<MemberHasBalanceHistory, lanes!(Transient, Fatal)> {
+        // The activity queries return only ids they were given.
+        match edges
+            .iter()
+            .find(|(_, edge)| AccountId::from(edge.member_account_set_id) == member_id)
+        {
+            Some((_, edge)) => MemberHasBalanceHistory {
                 account_set_id: edge.account_set_id,
                 member_id,
             }
-            .into());
+            .into(),
+            None => es_entity::errlanes::Fatal::new(es_entity::errlanes::FatalKind::Invariant)
+                .with_context("member with balance history is not in the input")
+                .into(),
         }
-        Ok(())
     }
 
     /// `cala_balance_history` row in `journal_id`. Folding existing
@@ -727,14 +799,32 @@ impl AccountSets {
             }
         };
 
-        self.assert_member_history_empty_in_op(
-            op,
-            account_set_id,
-            account_set.values().journal_id,
-            member_id,
-        )
-        .await
-        .lift()?;
+        match member {
+            AccountSetMemberId::Account(_) => {
+                self.assert_member_history_empty_in_op(
+                    op,
+                    account_set_id,
+                    account_set.values().journal_id,
+                    member_id,
+                )
+                .await
+                .lift()?;
+            }
+            AccountSetMemberId::AccountSet(id) => {
+                self.assert_member_sets_inactive_in_op(
+                    op,
+                    &[(
+                        account_set.values().journal_id,
+                        SetMembership {
+                            account_set_id,
+                            member_account_set_id: id,
+                        },
+                    )],
+                )
+                .await
+                .lift()?;
+            }
+        }
 
         match member {
             AccountSetMemberId::Account(id) => {

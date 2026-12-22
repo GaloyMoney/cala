@@ -260,6 +260,25 @@ impl Balances {
             .await
     }
 
+    /// Of `pairs` (`(journal_id, member_set_id)`), the member sets with a
+    /// posted entry in that journal on any leaf in their subtree. See
+    /// `BalanceRepo::member_sets_with_leaf_entries_in_op`.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.member_sets_with_leaf_entries_in_op",
+        skip(self, op, pairs),
+        fields(count = pairs.len())
+    )]
+    pub(crate) async fn member_sets_with_leaf_entries_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        pairs: &[(JournalId, AccountSetId)],
+    ) -> Result<Vec<AccountSetId>, CalaFault> {
+        self.repo
+            .member_sets_with_leaf_entries_in_op(op, pairs)
+            .await
+    }
+
     /// Streaming EC rollup for a batch of committed transactions.
     ///
     /// Mirror of [`Self::update_balances_in_op`] but for the ancestor
