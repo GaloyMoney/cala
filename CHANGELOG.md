@@ -1,3 +1,11 @@
+# [cala release v0.40.5](https://github.com/GaloyMoney/cala/releases/tag/0.40.5)
+
+
+
+### Bug Fixes
+
+- Fence set-to-set membership changes against postings under the member set (#987)
+
 # [cala release v0.40.4](https://github.com/GaloyMoney/cala/releases/tag/0.40.4)
 
 
