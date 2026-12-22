@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT commit_xid, sequence AS \"sequence!: i64\", id, payload,\n                   tracing_context, event_context, recorded_at\n            FROM cala_persistent_outbox_events\n            WHERE commit_xid = ANY($1) AND sequence >= $2 AND payload IS NOT NULL\n            ORDER BY commit_xid, sequence",
+  "query": "\n            SELECT commit_xid, sequence AS \"sequence!: i64\", id,\n                   payload AS \"payload?: obix::PayloadJson\",\n                   tracing_context AS \"tracing_context?: obix::PayloadJson\",\n                   event_context, recorded_at\n            FROM cala_persistent_outbox_events\n            WHERE commit_xid = ANY($1) AND sequence >= $2 AND payload IS NOT NULL\n            ORDER BY commit_xid, sequence",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "payload",
+        "name": "payload?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "tracing_context",
+        "name": "tracing_context?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -97,5 +97,5 @@
       false
     ]
   },
-  "hash": "3ae51ae2da37a11bcbe26dd82a567b179e81c7507bdeaba026923119d73624d5"
+  "hash": "92e4b286a6311d19277c62ab72487cfecb9e87eee11ec49bee9ce6d19bd2f94b"
 }

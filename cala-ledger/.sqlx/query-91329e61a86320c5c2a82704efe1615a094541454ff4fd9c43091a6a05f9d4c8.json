@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO cala_persistent_outbox_events (sequence)\n            SELECT unnest($1::bigint[]) AS sequence\n            ON CONFLICT (sequence) DO NOTHING\n            RETURNING id, sequence AS \"sequence!: i64\", payload, tracing_context, event_context, recorded_at, commit_xid AS \"commit_xid!\"",
+  "query": "\n            INSERT INTO cala_persistent_outbox_events (sequence)\n            SELECT unnest($1::bigint[]) AS sequence\n            ON CONFLICT (sequence) DO NOTHING\n            RETURNING id, sequence AS \"sequence!: i64\",\n                      payload AS \"payload?: obix::PayloadJson\",\n                      tracing_context AS \"tracing_context?: obix::PayloadJson\",\n                      event_context, recorded_at, commit_xid AS \"commit_xid!\"",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "payload",
+        "name": "payload?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "tracing_context",
+        "name": "tracing_context?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -96,5 +96,5 @@
       false
     ]
   },
-  "hash": "6f617ba44f3430673ed562dc06a6bcf3f7f9223bc594af80db186275e778e700"
+  "hash": "91329e61a86320c5c2a82704efe1615a094541454ff4fd9c43091a6a05f9d4c8"
 }
