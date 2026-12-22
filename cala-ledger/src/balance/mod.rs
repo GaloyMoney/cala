@@ -28,6 +28,14 @@
 //! while a poster that starts after an attach took its EXCLUSIVE blocks
 //! *before* reading set mappings and resumes seeing the new membership.
 //!
+//! This fence covers **leaf** members only: no poster locks a set id. A
+//! set member is fenced by the set-membership fence instead, ACCESS
+//! EXCLUSIVE on `cala_account_set_graph_epoch` against the ACCESS SHARE
+//! every posting holds from its epoch read
+//! (`AccountSetRepo::lock_for_set_membership_op`), and its activity check
+//! covers every leaf in its subtree
+//! (`member_sets_with_leaf_entries_in_op`).
+//!
 //! The create-inside-set fast path (`NewAccount::initial_account_set`)
 //! is exempt from the fence: the account row is uncommitted so no
 //! balance history can exist (the guard is vacuously satisfied), and no
@@ -257,6 +265,25 @@ impl Balances {
     ) -> Result<Vec<AccountId>, CalaFault> {
         self.repo
             .members_with_balance_history_in_op(op, pairs)
+            .await
+    }
+
+    /// Of `pairs` (`(journal_id, member_set_id)`), the member sets with a
+    /// posted entry in that journal on any leaf in their subtree. See
+    /// `BalanceRepo::member_sets_with_leaf_entries_in_op`.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.member_sets_with_leaf_entries_in_op",
+        skip(self, op, pairs),
+        fields(count = pairs.len())
+    )]
+    pub(crate) async fn member_sets_with_leaf_entries_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        pairs: &[(JournalId, AccountSetId)],
+    ) -> Result<Vec<AccountSetId>, CalaFault> {
+        self.repo
+            .member_sets_with_leaf_entries_in_op(op, pairs)
             .await
     }
 

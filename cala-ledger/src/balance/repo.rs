@@ -312,8 +312,13 @@ impl BalanceRepo {
     /// history, and the rollup would then fold those pre-/post-membership
     /// entries into the wrong sets. Checking entries closes that window,
     /// bringing EC leaves to parity with synchronous accounts (which write
-    /// both). Account sets carry no entries (the set-guard FK forbids it), so
-    /// the history check still covers set members.
+    /// both).
+    ///
+    /// For a **set** member this check alone is not enough: a set carries no
+    /// entries (the set-guard FK forbids it), and an EC set has no history
+    /// until the rollup runs, so a set whose leaves have posted can pass it.
+    /// Set members are additionally checked with
+    /// [`Self::member_sets_with_leaf_entries_in_op`].
     ///
     /// The EXCLUSIVE on the member is what makes the existence check
     /// stable: any in-flight poster on `member_id` holds SHARED on it
@@ -434,6 +439,75 @@ impl BalanceRepo {
             .into_iter()
             .map(|row| AccountId::from(row.account_id))
             .collect())
+    }
+
+    /// Of `pairs` (`(journal_id, member_set_id)`), the member sets with a
+    /// posted entry in that journal on any leaf account anywhere in their
+    /// subtree.
+    ///
+    /// This is the activity check for a **set** member. A set never carries
+    /// entries itself, and an eventually-consistent set gets balance history
+    /// only when the streaming rollup runs, so the own-id check in
+    /// [`Self::members_with_balance_history_in_op`] can pass for a set
+    /// whose leaves have already posted. Entries, by contrast, are written by
+    /// the poster for every leaf, EC or not, in the posting transaction, so
+    /// this check is always current with committed postings.
+    ///
+    /// Takes no locks. Run unlocked it is only a fast rejection; the run that
+    /// counts happens under the set-membership fence
+    /// (`AccountSetRepo::lock_for_set_membership_op`), which waits for every
+    /// open posting to commit.
+    ///
+    /// Cost: one walk down the set-to-set edges, then one index probe per
+    /// direct account member of each set in the subtree.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balances.member_sets_with_leaf_entries_in_op",
+        skip_all,
+        fields(count = pairs.len())
+    )]
+    pub(super) async fn member_sets_with_leaf_entries_in_op(
+        &self,
+        op: &mut impl es_entity::AtomicOperation,
+        pairs: &[(JournalId, AccountSetId)],
+    ) -> Result<Vec<AccountSetId>, CalaFault> {
+        if pairs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let journal_ids: Vec<JournalId> = pairs.iter().map(|(j, _)| *j).collect();
+        let set_ids: Vec<AccountSetId> = pairs.iter().map(|(_, s)| *s).collect();
+
+        // UNION (not UNION ALL) dedups the walk per root, so shared
+        // descendants are visited once and the recursion terminates even if
+        // the graph were ever malformed.
+        let rows = sqlx::query!(
+            r#"
+            WITH RECURSIVE subtree AS (
+                SELECT v.set_id AS root_id, v.journal_id, v.set_id
+                FROM UNNEST($1::uuid[], $2::uuid[]) AS v(journal_id, set_id)
+                UNION
+                SELECT s.root_id, s.journal_id, e.member_account_set_id
+                FROM subtree s
+                JOIN cala_account_set_member_account_sets e
+                  ON e.account_set_id = s.set_id
+            )
+            SELECT DISTINCT s.root_id AS "set_id!: AccountSetId"
+            FROM subtree s
+            WHERE EXISTS (
+                SELECT 1
+                FROM cala_account_set_member_accounts m
+                JOIN cala_entries en
+                  ON en.account_id = m.member_account_id
+                 AND en.journal_id = s.journal_id
+                WHERE m.account_set_id = s.set_id
+            )
+            "#,
+            &journal_ids as &[JournalId],
+            &set_ids as &[AccountSetId],
+        )
+        .fetch_all(op.as_executor())
+        .await?;
+        Ok(rows.into_iter().map(|row| row.set_id).collect())
     }
 
     #[es_entity::errlanes::instrument(

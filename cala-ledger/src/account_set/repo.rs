@@ -1,5 +1,5 @@
 use crate::error::CalaFault;
-use es_entity::errlanes::{lanes, Fail};
+use es_entity::errlanes::{lanes, Fail, Transient, TransientKind};
 use es_entity::*;
 use sqlx::PgPool;
 
@@ -70,6 +70,18 @@ use super::{
 ///   argument lives on the `NewAccount::initial_account_set` field
 ///   docs.
 ///
+/// - Set-structure mutations additionally take the **set-membership
+///   fence**, ACCESS EXCLUSIVE on `cala_account_set_graph_epoch`, right
+///   after this lock and before their activity check (both in
+///   [`AccountSetRepo::lock_for_set_membership_op`]). Posters take part
+///   only implicitly: they read the epoch table inside their transaction
+///   (`PostingRepo::read_posting_state_in_op`), which holds ACCESS SHARE
+///   to commit. That read must stay in the posting transaction. Nothing a
+///   structure change awaits may read the epoch table on a *different*
+///   connection: PostgreSQL cannot see that wait, and it would hang. (The
+///   set-graph cache's pool refresh is spawned, never awaited, so it only
+///   waits for the commit.)
+///
 /// Ordering: the coarse lock is always acquired before the per-member
 /// lock. An operation must never wait on the coarse lock while holding
 /// a per-member lock — under PostgreSQL's FIFO lock queueing that can
@@ -98,6 +110,33 @@ const GRAPH_LOCK_CLASS: i32 = 3;
 /// `classid` namespaces for the `AccountSets::ensure_in_op` key locks.
 const ID_LOCK_CLASS: i32 = 4;
 const EXTERNAL_ID_LOCK_CLASS: i32 = 5;
+
+/// The set-membership fence (see [`AccountSetRepo::lock_for_set_membership_op`]),
+/// in one round trip: set `lock_timeout`, take the lock, restore the caller's
+/// value. `set_config(.., true)` is transaction-local, like `SET LOCAL`. If the
+/// lock times out the transaction is aborted, so nothing is left to restore.
+///
+/// The timeout is 2 s. It bounds both how long a structure change waits for
+/// open postings and how long new postings queue behind a waiting structure
+/// change. `NOWAIT` would not work: under steady posting the table is almost
+/// always share-locked.
+const SET_MEMBERSHIP_FENCE_SQL: &str = r#"
+DO $$
+DECLARE previous text := current_setting('lock_timeout');
+BEGIN
+    PERFORM set_config('lock_timeout', '2s', true);
+    LOCK TABLE cala_account_set_graph_epoch IN ACCESS EXCLUSIVE MODE;
+    PERFORM set_config('lock_timeout', previous, true);
+END
+$$
+"#;
+
+/// `lock_not_available`: raised when `lock_timeout` expires.
+fn is_lock_timeout(e: &sqlx::Error) -> bool {
+    e.as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "55P03")
+}
 
 /// What `AccountSets::ensure_in_op` reads before writing.
 #[derive(Default)]
@@ -245,8 +284,33 @@ impl AccountSetRepo {
         Ok(())
     }
 
-    /// Take the exclusive membership-graph lock for a structure mutation.
-    /// Held until `db` commits or rolls back.
+    /// Take the locks of a structure mutation, held until `db` commits or
+    /// rolls back: the exclusive membership-graph lock (see
+    /// [`ADDVISORY_LOCK_ID`]), then the set-membership fence, ACCESS
+    /// EXCLUSIVE on `cala_account_set_graph_epoch`.
+    ///
+    /// **The fence.** No poster locks a set id, so the class-1 attach fence
+    /// cannot cover a set member. Instead every posting reads the epoch
+    /// table inside its transaction, in the statement that reads its direct
+    /// memberships (`PostingRepo::read_posting_state_in_op`), and so holds
+    /// ACCESS SHARE on it until commit. ACCESS EXCLUSIVE therefore
+    ///
+    /// - waits for every open posting that has read, so the activity check
+    ///   that follows sees its entries, and
+    /// - holds back every posting that has not read yet at that read, until
+    ///   this operation commits. PostgreSQL takes a statement's snapshot
+    ///   after a table-lock wait, so the posting resumes seeing the new
+    ///   edge. (Unlike an advisory-lock wait inside a statement, which keeps
+    ///   the old snapshot.)
+    ///
+    /// The posting path issues no extra statement or lock for this.
+    ///
+    /// **Cost.** While held, the fence stalls *all* postings, not only those
+    /// under the member set, until the operation commits. The wait for it is
+    /// bounded by a 2 s `lock_timeout` ([`SET_MEMBERSHIP_FENCE_SQL`]): on timeout the call
+    /// fails in the `Transient` lane (`Congestion`) and the operation must be
+    /// retried. The timeout applies to this one lock only; the caller's
+    /// `lock_timeout` is restored afterwards.
     pub(super) async fn lock_for_set_membership_op(
         &self,
         db: &mut impl es_entity::AtomicOperation,
@@ -258,7 +322,18 @@ impl AccountSetRepo {
         )
         .execute(db.as_executor())
         .await?;
-        Ok(())
+        match sqlx::raw_sql(SET_MEMBERSHIP_FENCE_SQL)
+            .execute(db.as_executor())
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(e) if is_lock_timeout(&e) => {
+                Err(Transient::from_error(TransientKind::Congestion, e)
+                    .with_context("cala_account_set_graph_epoch: set-membership fence lock timeout")
+                    .into())
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Read the membership-graph epoch in this operation's snapshot.
@@ -582,20 +657,13 @@ impl AccountSetRepo {
         name = "account_set.remove_member_set",
         skip_all
     )]
+    /// Precondition: the caller holds [`Self::lock_for_set_membership_op`].
     pub async fn remove_member_set(
         &self,
         db: &mut impl es_entity::AtomicOperation,
         account_set_id: AccountSetId,
         member_account_set_id: AccountSetId,
     ) -> Result<(), CalaFault> {
-        // Structure mutation: EXCLUSIVE coarse lock (see ADDVISORY_LOCK_ID).
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock($1, $2)",
-            GRAPH_LOCK_CLASS,
-            ADDVISORY_LOCK_ID
-        )
-        .execute(db.as_executor())
-        .await?;
         // Delete the single direct set->set edge. There are no
         // materialized ancestor/member rows to scrub.
         sqlx::query!(
