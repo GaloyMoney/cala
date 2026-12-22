@@ -357,20 +357,12 @@ impl Balances {
         for tx in group.iter() {
             let new_balances = Snapshots::from_ec_entries(
                 tx.created_at,
-                current_balances.clone(),
+                &mut current_balances,
                 tx.entries.iter().copied(),
                 &ec_mappings,
                 &ec_leaves,
             )
             .narrow_rejected()?;
-            for snapshot in new_balances.iter() {
-                // Per pair the highest version lands last, so last-write-wins
-                // leaves the map at each pair's latest snapshot.
-                current_balances.insert(
-                    (snapshot.account_id(), snapshot.currency()),
-                    Some(snapshot.clone()),
-                );
-            }
             all_new.extend(new_balances);
         }
         if !all_new.is_empty() {

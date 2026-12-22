@@ -14,7 +14,7 @@ impl OutboxPublisher {
         let config = obix::MailboxConfig::builder()
             .clock(clock.clone())
             .event_buffer_size(50_000)
-            .event_cache_size(10_000)
+            .event_cache_size(25_000)
             .build();
         let outbox = ObixOutbox::init(pool, config).await?;
         Ok(Self { inner: outbox })
