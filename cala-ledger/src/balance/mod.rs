@@ -350,8 +350,7 @@ impl Balances {
         let mut current_balances = self
             .repo
             .find_ec_balances_for_update(op, journal_id, &(account_ids, currencies))
-            .await
-            .narrow_rejected()?;
+            .await?;
 
         let mut all_new = Vec::new();
         for tx in group.iter() {

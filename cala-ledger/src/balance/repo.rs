@@ -6,15 +6,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     balance::BalanceSnapshot,
-    primitives::{
-        AccountId, AccountSetId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId, Status,
-    },
+    primitives::{AccountId, AccountSetId, BalanceId, Currency, DebitOrCredit, EntryId, JournalId},
 };
 
 use super::{
     account_balance::AccountBalance,
     cursor::{AccountBalanceByCurrencyCursor, AccountBalanceCursor},
-    error::{BalanceAccountLocked, BalanceNotFound},
+    error::BalanceNotFound,
 };
 
 const EC_SET_LOCK_CLASS: i32 = 1;
@@ -642,16 +640,12 @@ impl BalanceRepo {
         name = "cala_ledger.balances.find_ec_balances_for_update",
         skip_all
     )]
-    #[allow(clippy::type_complexity)] // Keep the rejection and fault lanes explicit.
     pub(crate) async fn find_ec_balances_for_update(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         journal_id: JournalId,
         (account_ids, currencies): &(Vec<AccountId>, Vec<&str>),
-    ) -> Result<
-        HashMap<(AccountId, Currency), Option<BalanceSnapshot>>,
-        Fail<BalanceAccountLocked, lanes!(Transient, Fatal)>,
-    > {
+    ) -> Result<HashMap<(AccountId, Currency), Option<BalanceSnapshot>>, CalaFault> {
         // Acquire the shared advisory locks in canonical `AccountId` order
         // so overlapping callers serialize without deadlock. The `ORDER BY`
         // makes acquisition order canonical regardless of input order (see
@@ -674,8 +668,7 @@ impl BalanceRepo {
             SELECT
                 v.account_id AS "account_id!: AccountId",
                 v.currency AS "currency!",
-                b.latest_values,
-                a.status AS "status!: Status"
+                b.latest_values
             FROM UNNEST($2::uuid[], $3::text[]) AS v(account_id, currency)
             JOIN cala_accounts a ON a.id = v.account_id AND a.eventually_consistent = TRUE
             LEFT JOIN cala_current_balances b
@@ -692,9 +685,6 @@ impl BalanceRepo {
 
         let mut ret = HashMap::new();
         for row in rows {
-            if row.status == Status::Locked {
-                return Err(BalanceAccountLocked(row.account_id).into());
-            }
             let snapshot = row
                 .latest_values
                 .map(|v| {
