@@ -462,7 +462,7 @@ name = "cala-ledger-core"
 version = "0.40.4-dev"
 dependencies = [
  "cala-units",
- "creusot-std 0.16.0",
+ "creusot-std",
  "errlanes",
  "schemars 1.2.3",
  "serde",
@@ -505,7 +505,7 @@ name = "cala-units"
 version = "0.40.4-dev"
 dependencies = [
  "async-graphql",
- "creusot-std 0.16.0",
+ "creusot-std",
  "errlanes",
  "futures",
  "schemars 1.2.3",
@@ -699,33 +699,11 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "creusot-std"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
-dependencies = [
- "creusot-std-proc 0.15.0",
-]
-
-[[package]]
-name = "creusot-std"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a590a6dbe4bf42449983fc7824c0585930dd84439ff22c6788c35250c14a630"
 dependencies = [
- "creusot-std-proc 0.16.0",
-]
-
-[[package]]
-name = "creusot-std-proc"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
-dependencies = [
- "pearlite-syn 0.15.0",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "uuid",
+ "creusot-std-proc",
 ]
 
 [[package]]
@@ -734,7 +712,7 @@ version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5c4957a99ce9212ad309be4cef3798f6a723b3defc9ca279cd94ebc1a8c4355"
 dependencies = [
- "pearlite-syn 0.16.0",
+ "pearlite-syn",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -977,11 +955,11 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f12d083185815a21898964d1c0c9862d22ac57e033bfd0ac2e919abf94525d"
+checksum = "68aa1ebbe16829484721e53b45e3a52221f75c92101efb651375044a3688abc5"
 dependencies = [
- "creusot-std 0.15.0",
+ "creusot-std",
  "errlanes-derive",
  "serde_json",
  "sqlx",
@@ -990,9 +968,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56ca1da7c681fad63b1553259d98008a4e38938349be832411fc6ee32c7bb27a"
+checksum = "a04cd1e9464b2c928f62f21ba6289afb1c2a2bc470f1328b0aa2163e94918419"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1004,9 +982,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64eff1fdbc903563b09f79a734bd66a9341b3ecad2121439c44045e1c18b82f5"
+checksum = "f6c4c41ae9c30604d77f95f398b4f52fdc9881dddde646b1ae9fe437698c1ac7"
 dependencies = [
  "async-stream",
  "chrono",
@@ -1031,9 +1009,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.4"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0490a6659d4846dc9a8c7cf6722622edd6fea922e6395e467eee65208ef82dcc"
+checksum = "ed7060379c2aeeff6ff36dea6d858c706fbf3a5331204047f55ec82a616623f0"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -2005,17 +1983,6 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
-
-[[package]]
-name = "pearlite-syn"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "pearlite-syn"

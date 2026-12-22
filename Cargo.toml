@@ -22,10 +22,10 @@ cala-units = { path = "cala-units", version = "0.40.4-dev" }
 cala-core = { path = "cala-core", package = "cala-ledger-core", version = "0.40.4-dev" }
 # The same errlanes es-entity re-exports, named directly by the proved crates,
 # which do not depend on es-entity. Keep its version in step with es-entity's.
-errlanes = "0.24.4"
+errlanes = "0.24.5"
 
 cel = "0.16.0"
-es-entity = { version = "0.24.4", features = ["errlanes-tracing"] }
+es-entity = { version = "0.24.5", features = ["errlanes-tracing"] }
 job = { version = "0.22.0", features = ["es-entity"] }
 obix = { version = "0.22.4", default-features = false }
 

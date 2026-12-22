@@ -1,10 +1,10 @@
 # Verification of `cala-units`
 
 `cala-units` carries contracts for the [Creusot](https://github.com/creusot-rs/creusot)
-verifier (v0.15.0). They prove the arithmetic correct for **all inputs**: every
+verifier (v0.16.0). They prove the arithmetic correct for **all inputs**: every
 result is exact, or a rejection says exactly when and why it is not. This file
 is the guide to what is proved, what is trusted, and how to run it. It follows
-the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.2).
+the conventions of `errlanes/VERIFICATION.md` (errlanes 0.24.5).
 
 Nothing here affects a normal build. `cfg(creusot)` is set only by
 `cargo creusot`; without it every contract attribute disappears and
@@ -194,7 +194,7 @@ One-directional `Overflow` sides that remain, with the reason:
 
 ## errlanes
 
-`cala-units` uses the released errlanes (0.24.2), the same copy the rest of the
+`cala-units` uses the released errlanes (0.24.5), the same copy the rest of the
 workspace reaches through `es-entity`. Keep the `errlanes` and `es-entity`
 versions in `Cargo.toml` in step.
 

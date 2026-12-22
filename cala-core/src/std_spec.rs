@@ -1,6 +1,6 @@
 //! Assumed contracts for `std::collections::{HashMap, HashSet}`.
 //!
-//! creusot-std 0.15.0 gives these types a logical view (a finite map or set
+//! creusot-std 0.16.0 gives these types a logical view (a finite map or set
 //! over the keys' deep models) and specifies iteration, but not creation,
 //! lookup or insertion. The contracts below state that the operations act on
 //! that view as the finite map or set operation of the same name.
