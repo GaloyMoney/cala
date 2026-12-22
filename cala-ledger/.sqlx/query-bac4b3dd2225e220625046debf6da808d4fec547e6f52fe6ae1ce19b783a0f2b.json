@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT event_type, payload, tracing_context, recorded_at\n            FROM cala_ephemeral_outbox_events\n            WHERE event_type = $1\n            ORDER BY recorded_at",
+  "query": "\n            SELECT event_type,\n                   payload AS \"payload!: obix::PayloadJson\",\n                   tracing_context AS \"tracing_context?: obix::PayloadJson\",\n                   recorded_at\n            FROM cala_ephemeral_outbox_events\n            ORDER BY recorded_at",
   "describe": {
     "columns": [
       {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "payload",
+        "name": "payload!: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "tracing_context",
+        "name": "tracing_context?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -49,9 +49,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -60,5 +58,5 @@
       false
     ]
   },
-  "hash": "dc193e6df7de1e3b721f5119e65ee000acf1eafc7a9170d330b5789fddc9b0e2"
+  "hash": "bac4b3dd2225e220625046debf6da808d4fec547e6f52fe6ae1ce19b783a0f2b"
 }

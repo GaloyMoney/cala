@@ -1,22 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT sequence AS \"sequence!: i64\", id AS \"id!\", payload, tracing_context, event_context, recorded_at AS \"recorded_at!\", commit_xid\n            FROM cala_persistent_outbox_events\n            WHERE sequence > $1\n              AND sequence <= $1 + $2\n            ORDER BY sequence ASC\n            LIMIT $2",
+  "query": "\n            SELECT id, sequence,\n                   payload AS \"payload?: obix::PayloadJson\",\n                   tracing_context AS \"tracing_context?: obix::PayloadJson\",\n                   event_context, recorded_at, commit_xid\n            FROM cala_persistent_outbox_events\n            WHERE sequence > $1\n              AND sequence <= $2\n            ORDER BY sequence ASC",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "sequence!: i64",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "cala_persistent_outbox_events",
-            "name": "sequence"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
-        "name": "id!",
+        "name": "id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -26,8 +15,19 @@
         }
       },
       {
+        "ordinal": 1,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cala_persistent_outbox_events",
+            "name": "sequence"
+          }
+        }
+      },
+      {
         "ordinal": 2,
-        "name": "payload",
+        "name": "payload?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "tracing_context",
+        "name": "tracing_context?: obix::PayloadJson",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "recorded_at!",
+        "name": "recorded_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -97,5 +97,5 @@
       false
     ]
   },
-  "hash": "e76f9667f4b878706d4859c61bcac4c865f888deb91ff09b9794a76a88883a08"
+  "hash": "902ccf338104394373352f051244e823175e714f6dfa168fb4d8adc9d2a6038d"
 }
