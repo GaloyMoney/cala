@@ -60,22 +60,24 @@ impl AccountRepo {
 
     #[es_entity::errlanes::instrument(
         level = "debug",
-        name = "account.update_velocity_context_values_in_op",
+        name = "account.sync_backing_account_in_op",
         skip_all
     )]
-    pub async fn update_velocity_context_values_in_op(
+    pub async fn sync_backing_account_in_op(
         &self,
         op: &mut impl es_entity::AtomicOperation,
         latest_values: VelocityContextAccountValues,
     ) -> Result<(), CalaFault> {
         let account_id = latest_values.id;
+        let normal_balance_type = latest_values.normal_balance_type;
 
         sqlx::query!(
             r#"UPDATE cala_accounts
-            SET velocity_context_values = $2
+            SET velocity_context_values = $2, normal_balance_type = $3
             WHERE id = $1"#,
             account_id as AccountId,
-            latest_values as VelocityContextAccountValues
+            latest_values as VelocityContextAccountValues,
+            normal_balance_type as DebitOrCredit
         )
         .execute(op.as_executor())
         .await?;

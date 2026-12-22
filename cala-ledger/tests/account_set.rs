@@ -2441,3 +2441,154 @@ async fn members_by_external_id_continuation_covers_every_member() -> anyhow::Re
 
     Ok(())
 }
+
+struct FlipFixture {
+    cala: CalaLedger,
+    journal_id: JournalId,
+    set: AccountSet,
+    jobs: cala_ledger::job::Jobs,
+}
+
+async fn flip_fixture(
+    pool: sqlx::PgPool,
+    journal: cala_ledger::journal::NewJournal,
+    rollup: BalanceRollup,
+) -> anyhow::Result<FlipFixture> {
+    let mut jobs = helpers::init_jobs(pool.clone()).await?;
+    let cala_config = CalaLedgerConfig::builder()
+        .pool(pool)
+        .exec_migrations(false)
+        .build()?;
+    let cala = CalaLedger::init(cala_config, &mut jobs).await?;
+    let journal = cala.journals().create(journal).await?;
+
+    let (sender, recipient) = helpers::test_accounts();
+    let sender = cala.accounts().create(sender).await?;
+    let recipient = cala.accounts().create(recipient).await?;
+
+    let set = NewAccountSet::builder()
+        .id(AccountSetId::new())
+        .name(Alphanumeric.sample_string(&mut rand::rng(), 32))
+        .journal_id(journal.id())
+        .balance_rollup(rollup)
+        .build();
+    let set = cala.account_sets().create(set).await?;
+    cala.account_sets()
+        .add_member(set.id(), recipient.id())
+        .await?;
+
+    let tx_code = Alphanumeric.sample_string(&mut rand::rng(), 32);
+    cala.tx_templates()
+        .create(helpers::simple_template_with_date_default(&tx_code))
+        .await?;
+    let mut params = Params::new();
+    params.insert("journal_id", journal.id().to_string());
+    params.insert("sender", sender.id());
+    params.insert("recipient", recipient.id());
+    params.insert("amount", helpers::dec("100"));
+    cala.post_transaction(TransactionId::new(), &tx_code, params)
+        .await?;
+
+    Ok(FlipFixture {
+        cala,
+        journal_id: journal.id(),
+        set,
+        jobs,
+    })
+}
+
+async fn flip_to_debit(fixture: &mut FlipFixture) -> anyhow::Result<()> {
+    let update = AccountSetUpdate::builder()
+        .normal_balance_type(DebitOrCredit::Debit)
+        .build();
+    assert!(fixture.set.update(update).did_execute());
+    fixture
+        .cala
+        .account_sets()
+        .persist(&mut fixture.set)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn normal_balance_type_update_flips_synchronous_set_balance() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_pool().await?;
+    let mut fixture =
+        flip_fixture(pool, helpers::test_journal(), BalanceRollup::Synchronous).await?;
+
+    let before = fixture
+        .cala
+        .balances()
+        .find(fixture.journal_id, fixture.set.id(), usd)
+        .await?;
+    assert_eq!(before.balances().settled().number(), helpers::dec("100"));
+
+    flip_to_debit(&mut fixture).await?;
+
+    let after = fixture
+        .cala
+        .balances()
+        .find(fixture.journal_id, fixture.set.id(), usd)
+        .await?;
+    assert_eq!(after.balances().settled().number(), helpers::dec("-100"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn normal_balance_type_update_flips_ec_set_balance() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_isolated_pool().await?;
+    let mut fixture = flip_fixture(
+        pool,
+        helpers::test_journal(),
+        BalanceRollup::EventuallyConsistent,
+    )
+    .await?;
+    fixture.jobs.start_poll().await?;
+
+    helpers::wait_for_settled(
+        &fixture.cala,
+        fixture.journal_id,
+        fixture.set.id(),
+        usd,
+        helpers::dec("100"),
+    )
+    .await?;
+
+    flip_to_debit(&mut fixture).await?;
+
+    helpers::wait_for_settled(
+        &fixture.cala,
+        fixture.journal_id,
+        fixture.set.id(),
+        usd,
+        helpers::dec("-100"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn normal_balance_type_update_flips_effective_balance() -> anyhow::Result<()> {
+    let usd: Currency = "USD".parse().unwrap();
+    let pool = helpers::init_pool().await?;
+    let mut fixture = flip_fixture(
+        pool,
+        helpers::test_journal_with_effective_balances(),
+        BalanceRollup::Synchronous,
+    )
+    .await?;
+    let today = fixture.cala.clock().now().date_naive();
+
+    flip_to_debit(&mut fixture).await?;
+
+    let after = fixture
+        .cala
+        .balances()
+        .effective()
+        .find_cumulative(fixture.journal_id, fixture.set.id(), usd, today)
+        .await?;
+    assert_eq!(after.balances().settled().number(), helpers::dec("-100"));
+    Ok(())
+}
