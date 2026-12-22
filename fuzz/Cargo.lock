@@ -292,10 +292,10 @@ checksum = "f5813789573ae815c8b4be58c4428e0e7ae05f0227678ba9de332ded585b9159"
 
 [[package]]
 name = "cala-cel-interpreter"
-version = "0.37.2-dev"
+version = "0.40.4-dev"
 dependencies = [
  "cached",
- "cala-core",
+ "cala-ledger-core",
  "cala-units",
  "cel",
  "chrono",
@@ -307,20 +307,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "cala-core"
-version = "0.37.2-dev"
-dependencies = [
- "cala-units",
- "creusot-std",
- "errlanes",
- "serde",
- "sqlx",
- "strum",
-]
-
-[[package]]
 name = "cala-fuzz"
-version = "0.37.2-dev"
+version = "0.40.4-dev"
 dependencies = [
  "arbitrary",
  "cala-cel-interpreter",
@@ -334,12 +322,12 @@ dependencies = [
 
 [[package]]
 name = "cala-ledger"
-version = "0.37.2-dev"
+version = "0.40.4-dev"
 dependencies = [
  "bon",
  "cached",
  "cala-cel-interpreter",
- "cala-core",
+ "cala-ledger-core",
  "cala-units",
  "chrono",
  "es-entity",
@@ -357,8 +345,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-ledger-core"
+version = "0.40.4-dev"
+dependencies = [
+ "cala-units",
+ "creusot-std",
+ "errlanes",
+ "serde",
+ "sqlx",
+ "strum",
+]
+
+[[package]]
 name = "cala-units"
-version = "0.37.2-dev"
+version = "0.40.4-dev"
 dependencies = [
  "creusot-std",
  "errlanes",
@@ -488,18 +488,18 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "creusot-std"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c258fc3bed45edeb0509fce569f66565cae19b583d24a827faaa4e1abe51d2b"
+checksum = "5a590a6dbe4bf42449983fc7824c0585930dd84439ff22c6788c35250c14a630"
 dependencies = [
  "creusot-std-proc",
 ]
 
 [[package]]
 name = "creusot-std-proc"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
+checksum = "e5c4957a99ce9212ad309be4cef3798f6a723b3defc9ca279cd94ebc1a8c4355"
 dependencies = [
  "pearlite-syn",
  "proc-macro2",
@@ -670,9 +670,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.3"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cd4729e739ef78a92194c8394c7cfdd40042fdae1cd912b289d81605231e7dc"
+checksum = "68aa1ebbe16829484721e53b45e3a52221f75c92101efb651375044a3688abc5"
 dependencies = [
  "creusot-std",
  "errlanes-derive",
@@ -683,9 +683,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.3"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33cc6c585e20aa074aa736311fb5fa3d6b01e15167863952939f5d18e355dfa3"
+checksum = "a04cd1e9464b2c928f62f21ba6289afb1c2a2bc470f1328b0aa2163e94918419"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -697,9 +697,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.3"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28fd6f82dbe7da20436bb4f9731cd0d62caf92b26c1bcb1db0a58512c9fee340"
+checksum = "f6c4c41ae9c30604d77f95f398b4f52fdc9881dddde646b1ae9fe437698c1ac7"
 dependencies = [
  "async-stream",
  "chrono",
@@ -723,9 +723,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.3"
+version = "0.24.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "266de083bdecbe534994c779350d79f09417c0e54e1ea455bdda493f1b51a961"
+checksum = "ed7060379c2aeeff6ff36dea6d858c706fbf3a5331204047f55ec82a616623f0"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1307,9 +1307,9 @@ dependencies = [
 
 [[package]]
 name = "job"
-version = "0.21.3"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69bccde39d798aedd2e6b795b6b3af3a1d2f45d23c87cfbbac4671d4935c327a"
+checksum = "b66ac5f6f884be07def70094424e02cbde0c987e3a5bd1881bd9e2a24a72adfe"
 dependencies = [
  "async-trait",
  "bon",
@@ -1488,9 +1488,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.21.3"
+version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae621cf83abe0d5f9a4930358534f704d82cf195b81edc76f95e7076c76fdb86"
+checksum = "4c57ed65ad0640f35befcb68abcb2b9b5bef0e43c8c5dba65cb4b811f69a171a"
 dependencies = [
  "async-trait",
  "bon",
@@ -1510,9 +1510,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.21.3"
+version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf5a3f1eb5c4fa1454972ca8de529792704ae7d36a3b6f49fec26647c600ba6e"
+checksum = "052ef8fc0a7a7bd8d5eb591aa335e5e5de35d060522f3d22f9a16b316cc3021a"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -1635,9 +1635,9 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pearlite-syn"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+checksum = "d75b792496bc561f515ea8c9d3fc08d47f4f1613cb3ad763f0653cd28b7f6d94"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1765,7 +1765,7 @@ version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
 dependencies = [
- "toml_edit",
+ "toml_edit 0.25.20+spec-1.1.0",
 ]
 
 [[package]]
@@ -2009,6 +2009,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "serde_with"
 version = "3.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2172,6 +2181,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+ "toml",
  "tracing",
  "url",
  "uuid",
@@ -2511,6 +2521,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "toml"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
+dependencies = [
+ "serde",
+ "serde_spanned",
+ "toml_datetime 0.6.11",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "0.6.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22cddaf88f4fbc13c51aebbf5f8eceb5c7c5a9da2ac40a13519eb5b0a0e8f11c"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "toml_datetime"
 version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2521,14 +2552,28 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
+version = "0.22.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
+dependencies = [
+ "indexmap 2.14.2",
+ "serde",
+ "serde_spanned",
+ "toml_datetime 0.6.11",
+ "toml_write",
+ "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml_edit"
 version = "0.25.20+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e76360e201d6dbd6583e17795ba71a88f47365a9139c8450a7979c32303b8e73"
 dependencies = [
  "indexmap 2.14.2",
- "toml_datetime",
+ "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
- "winnow",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -2537,8 +2582,14 @@ version = "1.1.6+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6769c452d71ba30696c6b37770c439a9cc9110f47f7d5cdbeda79840ef5ea31"
 dependencies = [
- "winnow",
+ "winnow 1.0.5",
 ]
+
+[[package]]
+name = "toml_write"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "tracing"
@@ -2867,6 +2918,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "winnow"
+version = "0.7.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
