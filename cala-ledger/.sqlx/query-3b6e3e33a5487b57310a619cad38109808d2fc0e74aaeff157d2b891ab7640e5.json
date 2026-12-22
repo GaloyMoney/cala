@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                WITH RECURSIVE target AS (\n                    SELECT\n                        a.id,\n                        a.normal_balance_type,\n                        a.eventually_consistent,\n                        a.is_account_set,\n                        c.latest_values\n                    FROM cala_accounts a\n                    LEFT JOIN cala_current_balances c\n                      ON c.journal_id = $1\n                     AND c.account_id = a.id\n                     AND c.currency = $3\n                    WHERE a.id = $2\n                ),\n                distinct_leaves AS (\n                    SELECT DISTINCT p.account_id\n                    FROM cala_ec_pending_entries p\n                    JOIN target t\n                      ON t.eventually_consistent = TRUE\n                     AND t.is_account_set = TRUE\n                    WHERE p.journal_id = $1\n                      AND p.currency = $3\n                ),\n                ancestors AS (\n                    SELECT m.member_account_id AS leaf_id, m.account_set_id\n                    FROM cala_account_set_member_accounts m\n                    JOIN distinct_leaves d ON d.account_id = m.member_account_id\n                    UNION\n                    SELECT a.leaf_id, e.account_set_id\n                    FROM ancestors a\n                    JOIN cala_account_set_member_account_sets e\n                      ON e.member_account_set_id = a.account_set_id\n                ),\n                set_pending_leaves AS (\n                    SELECT DISTINCT a.leaf_id\n                    FROM ancestors a\n                    JOIN cala_account_sets s\n                      ON s.id = a.account_set_id\n                     AND s.journal_id = $1\n                    WHERE a.account_set_id = $2\n                ),\n                pending_entries AS (\n                    SELECT p.entry_id, p.created_at\n                    FROM target t\n                    JOIN cala_ec_pending_entries p\n                      ON t.eventually_consistent = TRUE\n                     AND t.is_account_set = FALSE\n                     AND p.journal_id = $1\n                     AND p.currency = $3\n                     AND p.account_id = t.id\n                    UNION ALL\n                    SELECT p.entry_id, p.created_at\n                    FROM set_pending_leaves l\n                    JOIN cala_ec_pending_entries p\n                      ON p.journal_id = $1\n                     AND p.currency = $3\n                     AND p.account_id = l.leaf_id\n                )\n                SELECT\n                    t.normal_balance_type AS \"normal_balance_type!: DebitOrCredit\",\n                    t.latest_values AS \"latest_values?: serde_json::Value\",\n                    (\n                        SELECT jsonb_agg(\n                            jsonb_build_array(pe.created_at, ev.event -> 'values')\n                            ORDER BY pe.created_at ASC, pe.entry_id ASC\n                        )\n                        FROM pending_entries pe\n                        JOIN cala_entry_events ev\n                          ON ev.id = pe.entry_id\n                         AND ev.sequence = 1\n                    ) AS \"pending_entries\"\n                FROM target t\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "normal_balance_type!: DebitOrCredit",
+        "type_info": {
+          "Custom": {
+            "name": "debitorcredit",
+            "kind": {
+              "Enum": [
+                "debit",
+                "credit"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "cala_accounts",
+            "name": "normal_balance_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "latest_values?: serde_json::Value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "cala_current_balances",
+            "name": "latest_values"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_entries",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3b6e3e33a5487b57310a619cad38109808d2fc0e74aaeff157d2b891ab7640e5"
+}

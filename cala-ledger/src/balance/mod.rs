@@ -137,6 +137,82 @@ impl Balances {
             .await
     }
 
+    /// Read the current balance of `(journal_id, account_id, currency)` including
+    /// any entries not yet folded by `cala.ec_balance_rollup`.
+    ///
+    /// For synchronous accounts and sets this reads `cala_current_balances`
+    /// directly. For eventually-consistent leaves and sets it folds unrolled
+    /// entries from `cala_ec_pending_entries` onto the materialized snapshot in a
+    /// single statement, so under `READ COMMITTED` every committed entry is
+    /// observed exactly once even while a rollup flush is in flight.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.find_consistent",
+        skip(self)
+    )]
+    pub async fn find_consistent(
+        &self,
+        journal_id: JournalId,
+        account_id: impl Into<AccountId> + std::fmt::Debug,
+        currency: Currency,
+    ) -> Result<AccountBalance, Fail<BalanceNotFound, lanes!(Transient, Fatal)>> {
+        self.repo
+            .find_consistent(journal_id, account_id.into(), currency)
+            .await
+    }
+
+    /// [`Self::find_consistent`] within a caller-supplied operation.
+    ///
+    /// Also observes entries posted earlier in the same uncommitted operation
+    /// because `cala_ec_pending_entries` is populated inline with `cala_entries`.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.find_consistent_in_op",
+        skip(self, op)
+    )]
+    pub async fn find_consistent_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        journal_id: JournalId,
+        account_id: impl Into<AccountId> + std::fmt::Debug,
+        currency: Currency,
+    ) -> Result<AccountBalance, Fail<BalanceNotFound, lanes!(Transient, Fatal)>> {
+        self.repo
+            .find_consistent_in_op(op, journal_id, account_id.into(), currency)
+            .await
+    }
+
+    /// Batch variant of [`Self::find_consistent`]: returns a map from each
+    /// [`BalanceId`] that has materialized or unrolled activity to its consistent
+    /// [`AccountBalance`], resolved in a single statement.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.find_all_consistent",
+        skip(self, ids),
+        fields(ids_count = ids.len())
+    )]
+    pub async fn find_all_consistent(
+        &self,
+        ids: &[BalanceId],
+    ) -> Result<HashMap<BalanceId, AccountBalance>, CalaFault> {
+        self.repo.find_all_consistent(ids).await
+    }
+
+    /// [`Self::find_all_consistent`] within a caller-supplied operation.
+    #[es_entity::errlanes::instrument(
+        level = "debug",
+        name = "cala_ledger.balance.find_all_consistent_in_op",
+        skip(self, op, ids),
+        fields(ids_count = ids.len())
+    )]
+    pub async fn find_all_consistent_in_op(
+        &self,
+        op: impl es_entity::IntoOneTimeExecutor<'_>,
+        ids: &[BalanceId],
+    ) -> Result<HashMap<BalanceId, AccountBalance>, CalaFault> {
+        self.repo.find_all_consistent_in_op(op, ids).await
+    }
+
     #[es_entity::errlanes::instrument(level = "debug", name = "cala_ledger.balance.find_all", skip(self, ids), fields(ids_count = ids.len()))]
     pub async fn find_all(
         &self,
@@ -333,12 +409,18 @@ impl Balances {
 
         let empty = Vec::new();
         let mut involved: HashSet<(AccountId, Currency)> = HashSet::new();
+        let mut pending_entry_ids: Vec<EntryId> = Vec::new();
         for entry in group.iter().flat_map(|tx| tx.entries.iter()) {
-            for set_id in ec_mappings.get(&entry.account_id).unwrap_or(&empty) {
+            let sets = ec_mappings.get(&entry.account_id).unwrap_or(&empty);
+            for set_id in sets {
                 involved.insert((AccountId::from(set_id), entry.currency));
             }
-            if ec_leaves.contains(&entry.account_id) {
+            let is_ec_leaf = ec_leaves.contains(&entry.account_id);
+            if is_ec_leaf {
                 involved.insert((entry.account_id, entry.currency));
+            }
+            if !sets.is_empty() || is_ec_leaf {
+                pending_entry_ids.push(entry.id);
             }
         }
         if involved.is_empty() {
@@ -368,6 +450,11 @@ impl Balances {
         if !all_new.is_empty() {
             self.repo
                 .insert_new_snapshots(op, journal_id, all_new)
+                .await?;
+        }
+        if !pending_entry_ids.is_empty() {
+            self.repo
+                .delete_ec_pending_entries(op, &pending_entry_ids)
                 .await?;
         }
 

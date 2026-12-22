@@ -368,7 +368,11 @@ impl Postings {
             let mut values = Vec::with_capacity(new_entries.len());
             for new_entry in new_entries {
                 let entry = rows.push_entry(new_entry, now)?;
-                values.push(entry.into_values());
+                let entry_val = entry.into_values();
+                if Self::entry_has_ec_target(&entry_val, &read, &mappings) {
+                    rows.push_ec_pending_entry(&entry_val);
+                }
+                values.push(entry_val);
             }
             entry_values.push(values);
             hydrated.push(transaction);
@@ -671,6 +675,30 @@ impl Postings {
             }
         }
         Ok(mappings)
+    }
+
+    fn entry_has_ec_target(
+        entry: &EntryValues,
+        read: &PostingState,
+        mappings: &AncestorMappings,
+    ) -> bool {
+        if read
+            .accounts
+            .get(&entry.account_id)
+            .is_some_and(|meta| meta.eventually_consistent)
+        {
+            return true;
+        }
+        mappings
+            .get(&entry.journal_id)
+            .and_then(|per_journal| per_journal.get(&entry.account_id))
+            .is_some_and(|sets| {
+                sets.iter().any(|set_id| {
+                    read.accounts
+                        .get(&AccountId::from(set_id))
+                        .is_some_and(|meta| meta.eventually_consistent)
+                })
+            })
     }
 
     // ------------------------------------------------------------------
