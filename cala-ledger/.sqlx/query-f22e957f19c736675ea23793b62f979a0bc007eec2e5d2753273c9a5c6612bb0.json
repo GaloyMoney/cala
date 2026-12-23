@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH RECURSIVE subtree AS (\n                SELECT v.set_id AS root_id, v.journal_id, v.set_id\n                FROM UNNEST($1::uuid[], $2::uuid[]) AS v(journal_id, set_id)\n                UNION\n                SELECT s.root_id, s.journal_id, e.member_account_set_id\n                FROM subtree s\n                JOIN cala_account_set_member_account_sets e\n                  ON e.account_set_id = s.set_id\n            )\n            SELECT DISTINCT s.root_id AS \"set_id!: AccountSetId\"\n            FROM subtree s\n            CROSS JOIN LATERAL (\n                SELECT 1\n                FROM cala_account_set_member_accounts m\n                WHERE m.account_set_id = s.set_id\n                  AND EXISTS (\n                      SELECT 1\n                      FROM cala_entries en\n                      WHERE en.account_id = m.member_account_id\n                        AND en.journal_id = s.journal_id\n                  )\n                LIMIT 1\n            ) hit\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "set_id!: AccountSetId",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f22e957f19c736675ea23793b62f979a0bc007eec2e5d2753273c9a5c6612bb0"
+}

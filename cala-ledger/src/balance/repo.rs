@@ -480,6 +480,26 @@ impl BalanceRepo {
         // UNION (not UNION ALL) dedups the walk per root, so shared
         // descendants are visited once and the recursion terminates even if
         // the graph were ever malformed.
+        //
+        // The probe is shaped as `CROSS JOIN LATERAL (... LIMIT 1)` with a
+        // nested `EXISTS` on `cala_entries` rather than a flat
+        // `EXISTS (m JOIN en)` or a plain nested `EXISTS`:
+        // - With a flat `EXISTS (m JOIN en)`, the inner join is commutative;
+        //   once `cala_entries` grows large and `n_distinct` underestimates
+        //   set/account cardinality, Postgres estimates thousands of matching
+        //   entries per set and picks `Seq Scan on cala_entries` as the outer
+        //   loop expecting immediate short-circuiting. Empty sets (such as
+        //   newly created product hierarchies) never short-circuit and scan
+        //   the entire `cala_entries` table once per set.
+        // - With a plain nested `EXISTS` (without `LATERAL ... LIMIT 1`),
+        //   Postgres pulls the outer `EXISTS` up into a `Hash Semi Join` that
+        //   seq-scans `cala_account_set_member_accounts` against the inflated
+        //   recursive-CTE row estimate.
+        // - `CROSS JOIN LATERAL (... LIMIT 1)` blocks subquery pull-up so each
+        //   subtree row probes `idx_cala_account_set_member_accounts_set`
+        //   directly, while the nested `EXISTS` makes `m ⋉ en` a
+        //   non-commutative semi-join whose `LIMIT 1` startup cost favors
+        //   `idx_cala_entries_account_id` over scanning/deduping `cala_entries`.
         let rows = sqlx::query!(
             r#"
             WITH RECURSIVE subtree AS (
@@ -493,14 +513,18 @@ impl BalanceRepo {
             )
             SELECT DISTINCT s.root_id AS "set_id!: AccountSetId"
             FROM subtree s
-            WHERE EXISTS (
+            CROSS JOIN LATERAL (
                 SELECT 1
                 FROM cala_account_set_member_accounts m
-                JOIN cala_entries en
-                  ON en.account_id = m.member_account_id
-                 AND en.journal_id = s.journal_id
                 WHERE m.account_set_id = s.set_id
-            )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM cala_entries en
+                      WHERE en.account_id = m.member_account_id
+                        AND en.journal_id = s.journal_id
+                  )
+                LIMIT 1
+            ) hit
             "#,
             &journal_ids as &[JournalId],
             &set_ids as &[AccountSetId],
