@@ -1,3 +1,12 @@
+# [cala release v0.40.6](https://github.com/GaloyMoney/cala/releases/tag/0.40.6)
+
+
+
+### Miscellaneous Tasks
+
+- Bump obix to 0.22.5 (#988)
+- Bump the all-dependencies group across 1 directory with 6 updates (#981)
+
 # [cala release v0.40.5](https://github.com/GaloyMoney/cala/releases/tag/0.40.5)
 
 
