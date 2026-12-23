@@ -1,6 +1,6 @@
 [package]
 name = "cala-fuzz"
-version = "0.40.6"
+version = "0.40.7-dev"
 publish = false
 edition = "2021"
 
