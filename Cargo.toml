@@ -27,7 +27,7 @@ errlanes = "0.24.5"
 cel = "0.16.0"
 es-entity = { version = "0.24.5", features = ["errlanes-tracing"] }
 job = { version = "0.22.0", features = ["es-entity"] }
-obix = { version = "0.22.5", default-features = false }
+obix = { version = "0.22.6", default-features = false }
 
 anyhow = "1.0.99"
 cached = { version = "4.0", features = ["async"] }
