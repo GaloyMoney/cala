@@ -1,3 +1,15 @@
+# [cala release v0.40.7](https://github.com/GaloyMoney/cala/releases/tag/0.40.7)
+
+
+
+### Bug Fixes
+
+- Avoid sequential scan in member_sets_with_leaf_entries_in_op (#989)
+
+### Miscellaneous Tasks
+
+- Bump obix to 0.22.6 (#991)
+
 # [cala release v0.40.6](https://github.com/GaloyMoney/cala/releases/tag/0.40.6)
 
 
