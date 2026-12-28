@@ -1,3 +1,15 @@
+# [cala release v0.40.8](https://github.com/GaloyMoney/cala/releases/tag/0.40.8)
+
+
+
+### Miscellaneous Tasks
+
+- Bump the all-dependencies group across 1 directory with 2 updates (#990)
+
+### Performance
+
+- Cache shared cel::Env::stdlib() across CelContext instances (#992)
+
 # [cala release v0.40.7](https://github.com/GaloyMoney/cala/releases/tag/0.40.7)
 
 
