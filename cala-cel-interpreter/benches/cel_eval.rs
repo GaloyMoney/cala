@@ -67,5 +67,14 @@ fn bench_evaluate(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, bench_parse_cached, bench_evaluate);
+fn bench_context_new(c: &mut Criterion) {
+    c.bench_function("context_new", |b| b.iter(|| black_box(CelContext::new())));
+}
+
+criterion_group!(
+    benches,
+    bench_parse_cached,
+    bench_evaluate,
+    bench_context_new
+);
 criterion_main!(benches);
