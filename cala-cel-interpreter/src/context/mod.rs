@@ -1,9 +1,15 @@
 use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
 
-use cel::Context;
+use cel::{Context, Env};
 use es_entity::clock::{Clock, ClockHandle};
 
 use crate::{builtins, value::CelValue};
+
+fn stdlib_env() -> &'static Arc<Env> {
+    static ENV: OnceLock<Arc<Env>> = OnceLock::new();
+    ENV.get_or_init(|| Arc::new(Env::stdlib()))
+}
 
 pub struct CelContext {
     inner: Context<'static, 'static>,
@@ -57,7 +63,7 @@ impl CelContext {
 
     /// The context, and the names of the functions that failed to register.
     fn build(clock: ClockHandle) -> (Self, Vec<&'static str>) {
-        let mut inner = Context::default();
+        let mut inner = Context::with_env(Arc::clone(stdlib_env()));
         let mut unregistered = Vec::new();
 
         macro_rules! register {
@@ -105,10 +111,42 @@ impl std::fmt::Debug for CelContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CelExpression;
 
     #[test]
     fn every_function_registers() {
         let (_, unregistered) = CelContext::build(Clock::handle().clone());
         assert!(unregistered.is_empty(), "unregistered: {unregistered:?}");
+    }
+
+    #[test]
+    fn shared_stdlib_env_keeps_per_context_clock_and_variables_isolated() {
+        let t1 = chrono::DateTime::parse_from_rfc3339("2025-01-15T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let t2 = chrono::DateTime::parse_from_rfc3339("2026-06-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let (clock1, _) = ClockHandle::manual_at(t1);
+        let (clock2, _) = ClockHandle::manual_at(t2);
+
+        let mut ctx1 = CelContext::new_with_clock(clock1);
+        ctx1.add_variable("tag", "first");
+        let mut ctx2 = CelContext::new_with_clock(clock2);
+        ctx2.add_variable("tag", "second");
+
+        let date_expr: CelExpression = "date().format('%Y-%m-%d')".parse().unwrap();
+        let tag_expr: CelExpression = "tag".parse().unwrap();
+
+        assert_eq!(
+            date_expr.try_evaluate::<String>(&ctx1).unwrap(),
+            "2025-01-15"
+        );
+        assert_eq!(
+            date_expr.try_evaluate::<String>(&ctx2).unwrap(),
+            "2026-06-20"
+        );
+        assert_eq!(tag_expr.try_evaluate::<String>(&ctx1).unwrap(), "first");
+        assert_eq!(tag_expr.try_evaluate::<String>(&ctx2).unwrap(), "second");
     }
 }
