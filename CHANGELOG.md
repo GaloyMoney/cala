@@ -1,3 +1,11 @@
+# [cala release v0.40.9](https://github.com/GaloyMoney/cala/releases/tag/0.40.9)
+
+
+
+### Miscellaneous Tasks
+
+- Bump es-entity, job, obix, async-graphql, and update dependencies (#993)
+
 # [cala release v0.40.8](https://github.com/GaloyMoney/cala/releases/tag/0.40.8)
 
 
