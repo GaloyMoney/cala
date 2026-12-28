@@ -22,12 +22,12 @@ cala-units = { path = "cala-units", version = "0.40.9-dev" }
 cala-core = { path = "cala-core", package = "cala-ledger-core", version = "0.40.9-dev" }
 # The same errlanes es-entity re-exports, named directly by the proved crates,
 # which do not depend on es-entity. Keep its version in step with es-entity's.
-errlanes = "0.24.5"
+errlanes = "0.24.6"
 
 cel = "0.16.0"
-es-entity = { version = "0.24.5", features = ["errlanes-tracing"] }
-job = { version = "0.22.0", features = ["es-entity"] }
-obix = { version = "0.22.6", default-features = false }
+es-entity = { version = "0.24.6", features = ["errlanes-tracing"] }
+job = { version = "0.22.4", features = ["es-entity"] }
+obix = { version = "0.22.7", default-features = false }
 
 anyhow = "1.0.99"
 cached = { version = "4.0", features = ["async"] }
@@ -40,7 +40,7 @@ tracing = "0.1.41"
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 serde = { version = "1.0", features = ["derive"] }
-async-graphql = { version = "8.0.0-rc.3", default-features = false }
+async-graphql = { version = "8.0.0-rc.5", default-features = false }
 serde_json = "1.0"
 strum = { version = "0.28", features = ["derive"] }
 futures = "0.3.29"
