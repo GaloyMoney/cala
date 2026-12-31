@@ -226,7 +226,7 @@ struct EventRows {
     ids: Vec<uuid::Uuid>,
     sequences: Vec<i32>,
     event_types: Vec<String>,
-    events: Vec<serde_json::Value>,
+    events: Vec<es_entity::RawJson>,
 }
 
 impl EventRows {
@@ -237,11 +237,11 @@ impl EventRows {
         &mut self,
         id: uuid::Uuid,
         types: Vec<String>,
-        events: Vec<serde_json::Value>,
+        events: Vec<es_entity::RawJson>,
     ) -> Result<(), Fatal> {
         let (Ok([event_type]), Ok([event])) = (
             <[String; 1]>::try_from(types),
-            <[serde_json::Value; 1]>::try_from(events),
+            <[es_entity::RawJson; 1]>::try_from(events),
         ) else {
             return Err(Fatal::new(FatalKind::Invariant)
                 .with_context("a new posting entity has exactly one initial event"));
@@ -725,7 +725,7 @@ impl PostingRepo {
             &rows.tx_events.ids,
             &rows.tx_events.sequences,
             &rows.tx_events.event_types,
-            &rows.tx_events.events,
+            &rows.tx_events.events as &[es_entity::RawJson],
             &rows.entries.ids as &[EntryId],
             &rows.entries.journal_ids as &[JournalId],
             &rows.entries.account_ids as &[AccountId],
@@ -733,7 +733,7 @@ impl PostingRepo {
             &rows.entry_events.ids,
             &rows.entry_events.sequences,
             &rows.entry_events.event_types,
-            &rows.entry_events.events,
+            &rows.entry_events.events as &[es_entity::RawJson],
             &balances.journal_ids as &[JournalId],
             &balances.account_ids as &[AccountId],
             &balances.currencies as &[String],
