@@ -1,3 +1,11 @@
+# [cala release v0.40.10](https://github.com/GaloyMoney/cala/releases/tag/0.40.10)
+
+
+
+### Miscellaneous Tasks
+
+- Bump es-entity to 0.25.0, job to 0.22.5, and obix to 0.22.8 (#994)
+
 # [cala release v0.40.9](https://github.com/GaloyMoney/cala/releases/tag/0.40.9)
 
 
