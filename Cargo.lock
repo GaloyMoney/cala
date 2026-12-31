@@ -955,9 +955,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errlanes"
-version = "0.24.6"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78818096193c3cf331a21c4f2242b830a002af1f384c220855d6394583ca4b85"
+checksum = "404ed4c0840315f78f97f6cdbbd8df3dbeed680a5202da1f73d0311e727f895e"
 dependencies = [
  "creusot-std",
  "errlanes-derive",
@@ -968,9 +968,9 @@ dependencies = [
 
 [[package]]
 name = "errlanes-derive"
-version = "0.24.6"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3d720ab0423f27339f19884a0699e1eacce4a5fa73e7c49e04264d4f654a74d"
+checksum = "9544c70686ba85237365f87a589dc7cbf7735d73c1cbb1c608f8ded59072cb6a"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -982,9 +982,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity"
-version = "0.24.6"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0269489aa8a43fadf7c60462a5d1c62f990314190dc96f8fdfeeeccafdf0c79b"
+checksum = "f78cd211c2467932b7badfbf34796f7ec5a23506dff5ea31d11257460ccff93a"
 dependencies = [
  "async-stream",
  "chrono",
@@ -1010,9 +1010,9 @@ dependencies = [
 
 [[package]]
 name = "es-entity-macros"
-version = "0.24.6"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a37f03ebd63b2cd6d3b81845f35caef51d1107d09d0dc6a11858b771697824e6"
+checksum = "8ec1f462a3263343a8e33374b8472058e6ec1df4a7b5686c31fef781c19cb748"
 dependencies = [
  "convert_case",
  "darling 0.24.1",
@@ -1624,9 +1624,9 @@ dependencies = [
 
 [[package]]
 name = "job"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3d7c5149fe292c43dac2c414766bd15ab007068da1a1fc3c24123586555a8ac"
+checksum = "7700bc6510c55d5e796f225dc7df5f244562b9c2763066622fbdd3ebfc2e74d2"
 dependencies = [
  "async-trait",
  "bon",
@@ -1816,9 +1816,9 @@ dependencies = [
 
 [[package]]
 name = "obix"
-version = "0.22.7"
+version = "0.22.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a29ec41bb8238bf34027b8b8dba4d09d783bfef0c031adcb4dab0d142b30c49f"
+checksum = "d469b58b69be56d5cbd1585308ae50e1fbff150e0c63ec00f7684d18c0af4037"
 dependencies = [
  "async-trait",
  "bon",
@@ -1838,9 +1838,9 @@ dependencies = [
 
 [[package]]
 name = "obix-macros"
-version = "0.22.7"
+version = "0.22.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab56edf5cc12f12fe4b51aa635cfdbc1411717e20c632408115a67b9984d49b8"
+checksum = "743d657db242e615a19b98addc79f22883b034da9b2d94802b237905092ddf2b"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
